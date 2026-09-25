@@ -4,6 +4,7 @@ import importlib.util
 import io
 import logging
 import os
+import shutil
 import stat
 import sys
 import threading
@@ -956,6 +957,389 @@ def test_bounded_log_queue_stop_joins_after_the_sentinel_lands_on_a_full_queue()
 
     assert not stopper.is_alive(), "QueueListener.stop() hung on a sentinel the full queue lost"
     assert handler.records == [], "the listener consumed a record ahead of the shutdown sentinel"
+
+
+def _record(msg, args=(), home=None):
+    record = logging.LogRecord("agent.t", logging.INFO, __file__, 0, msg, args, None)
+    if home is not None:
+        record.hermes_home = str(home)
+    return record
+
+
+def _file_handler(path, handler_cls=None):
+    handler = (handler_cls or hermes_logging._ManagedRotatingFileHandler)(
+        str(path), maxBytes=1024 * 1024, backupCount=1, encoding="utf-8",
+    )
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    return handler
+
+
+def _stream_raising(err, *ops):
+    """An in-memory stream whose *ops* raise ``OSError(err)`` with no filename, like a device error."""
+
+    def fail(*_a, **_kw):
+        raise OSError(err, os.strerror(err))
+
+    return type("_FailingStream", (io.StringIO,), {op: fail for op in ops})
+
+
+def _replace_handler_open(handler, replacement):
+    # The stdlib handler opens through _builtin_open; concurrent-log-handler (Windows) uses do_open.
+    name = "do_open" if hasattr(handler, "do_open") else "_builtin_open"
+    original = getattr(handler, name)
+    calls = []
+
+    def injected(*args, **kwargs):
+        calls.append(1)
+        return replacement(*args, **kwargs)
+
+    setattr(handler, name, injected)
+
+    def restore():
+        setattr(handler, name, original)
+        assert calls, f"{name} was never reached"
+
+    return restore
+
+
+def _stream_fault(err, *ops):
+    def arrange(tmp_path):
+        path = tmp_path / "agent.log"
+        handler = _file_handler(path)
+        sick = _stream_raising(err, *ops)
+        if handler.stream is not None:
+            handler.stream.close()
+        handler.stream = sick()
+        restore = _replace_handler_open(handler, lambda *_a, **_kw: sick())  # reopen hits it too
+
+        return (lambda msg: handler.handle(_record(msg))), path, restore, handler.close
+
+    return arrange
+
+
+def _reopen_refused(tmp_path):
+    path = tmp_path / "agent.log"
+    handler = _file_handler(path)
+
+    def refuse(*_a, **_kw):
+        raise OSError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+
+    if handler.stream is not None:
+        handler.stream.close()
+    handler.stream = None
+    restore = _replace_handler_open(handler, refuse)
+
+    return (lambda msg: handler.handle(_record(msg))), path, restore, handler.close
+
+
+def _log_dir_replaced_by_a_file(tmp_path):
+    # The open stream would keep writing to the unlinked inode with no notice.
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    path = log_dir / "agent.log"
+    handler = _file_handler(path)
+    handler.handle(_record("before"))
+    shutil.rmtree(log_dir)
+    log_dir.write_text("not a directory\n", encoding="utf-8")
+
+    def restore():
+        log_dir.unlink()
+        log_dir.mkdir()
+
+    return (lambda msg: handler.handle(_record(msg))), path, restore, handler.close
+
+
+@pytest.mark.parametrize("arrange", [
+    _stream_fault(errno.ENOSPC, "flush"),
+    _stream_fault(errno.EIO, "flush"),
+    _stream_fault(errno.ESTALE, "seek", "tell", "write"),
+    _reopen_refused,
+    pytest.param(_log_dir_replaced_by_a_file, marks=pytest.mark.platforms("posix")),
+], ids=[
+    "enospc-on-flush", "eio-on-flush", "estale-on-rollover-check", "eacces-on-reopen",
+    "log-dir-replaced-by-a-file",
+])
+def test_a_failing_log_destination_is_named_once_and_resumes_when_it_recovers(
+    tmp_path, capsys, arrange,
+):
+    """Any error from the handler's own destination pauses it with one notice naming the path,
+    not a traceback per queued record, and the next record after the fault clears lands there."""
+    emit, path, restore, close = arrange(tmp_path)
+    try:
+        for i in range(20):
+            emit(f"lost {i}")
+        err = capsys.readouterr().err
+        assert "--- Logging error ---" not in err
+        assert err.count("hermes_logging:") == 1 and err.count(f"{path} unavailable") == 1
+
+        restore()
+        emit("recovered")
+        assert "recovered" in path.read_text(encoding="utf-8")
+    finally:
+        close()
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores file modes")
+@pytest.mark.parametrize("refused, mode", [("logs/agent.log", 0o000), ("logs", 0o500)],
+                         ids=["unwritable-file", "read-only-logs-dir"])
+def test_an_unwritable_profile_log_pauses_only_that_profile(tmp_path, capsys, refused, mode):
+    """A routed profile whose log cannot be opened is named once. Its records are not copied into
+    another profile's log (that profile's redaction policy would apply), and logging resumes."""
+    root = tmp_path / ".hermes"
+    locked = root / "profiles" / "locked"
+    for directory in (root / "logs", locked / "logs"):
+        directory.mkdir(parents=True)
+    path = locked / "logs" / "agent.log"
+    if refused == "logs/agent.log":
+        path.touch()
+    existing = _file_handler(root / "logs" / "agent.log")
+    router = hermes_logging._ProfileRoutingFileHandler(existing, [root, locked])
+    existing.close()
+    before = (locked / refused).stat().st_mode
+    (locked / refused).chmod(mode)
+    try:
+        for i in range(20):
+            router.handle(_record(f"locked {i}", home=locked))
+        router.handle(_record("launch", home=root))
+        err = capsys.readouterr().err
+        assert "--- Logging error ---" not in err
+        assert err.count("hermes_logging:") == 1 and err.count(f"{path.resolve()} unavailable") == 1
+        assert (root / "logs" / "agent.log").read_text(encoding="utf-8").splitlines() == ["launch"]
+
+        (locked / refused).chmod(before)
+        router.handle(_record("recovered", home=locked))
+        assert path.read_text(encoding="utf-8").splitlines() == ["recovered"]
+    finally:
+        (locked / refused).chmod(before)
+        router.close()
+
+
+@pytest.mark.parametrize("drops_stream_after_write, middle, expected", [
+    (False, "write", (2, 0)),
+    (True, "write", (2, 0)),
+    (False, "record-arg-error", (1, 1)),
+], ids=["written-record", "stream-closed-after-each-write", "record-arg-error"])
+def test_a_paused_log_destination_re_arms_only_after_a_record_reaches_it(
+    tmp_path, capsys, drops_stream_after_write, middle, expected,
+):
+    """outage, outage, <middle>, outage, outage -> (notices, tracebacks). A written record re-arms
+    the notice even on a handler that closes its stream after every write (Windows' concurrent
+    handler). A record arg that raises OSError about another file is foreign code: it keeps its
+    traceback, does not pause the destination and, having written nothing, does not re-arm it."""
+    disk = {"full": False}
+    attempted_writes = []
+
+    class _Disk(io.StringIO):
+        def write(self, text):
+            attempted_writes.append(disk["full"])
+            if disk["full"]:
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            return super().write(text)
+
+    class _Handler(hermes_logging._ManagedRotatingFileHandler):
+        def _open(self):
+            return _Disk()
+
+        def do_open(self, mode=None):  # concurrent-log-handler's open
+            return _Disk()
+
+        def flush(self):
+            super().flush()
+            if drops_stream_after_write and self.stream is not None:
+                self.stream.close()
+                self.stream = None
+
+    class _ArgReadingAnotherFile:
+        def __str__(self):
+            raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(tmp_path / "elsewhere.txt"))
+
+    path = tmp_path / "agent.log"
+    path.touch()
+    handler = _file_handler(path, _Handler)
+    try:
+        for step in ["outage", "outage", middle, "outage", "outage"]:
+            disk["full"] = step == "outage"
+            args = (_ArgReadingAnotherFile(),) if step == "record-arg-error" else (step,)
+            handler.handle(_record("%s", args))
+    finally:
+        handler.close()
+    assert attempted_writes.count(True) == 4
+    assert attempted_writes.count(False) == (1 if middle == "write" else 0)
+    err = capsys.readouterr().err
+    assert (err.count(f"{path} unavailable"), err.count("--- Logging error ---")) == expected
+
+
+@pytest.mark.parametrize("code, error", [(errno.EAGAIN, BlockingIOError), (errno.EINTR, InterruptedError)],
+                         ids=["eagain", "eintr"])
+def test_a_transient_error_creating_a_profile_log_does_not_pause_it(tmp_path, capsys, monkeypatch, code, error):
+    """A retry-me error at lazy construction takes the same error path as on an open handler."""
+    root = tmp_path / ".hermes"
+    profile = root / "profiles" / "busy"
+    for directory in (root / "logs", profile):
+        directory.mkdir(parents=True)
+    existing = _file_handler(root / "logs" / "agent.log")
+    router = hermes_logging._ProfileRoutingFileHandler(existing, [root, profile])
+    existing.close()
+
+    def busy(*_a, **_kw):
+        raise OSError(code, os.strerror(code))
+
+    try:
+        with monkeypatch.context() as patched:
+            patched.setattr(hermes_logging, "_new_file_handler", busy)
+            for i in range(3):
+                router.handle(_record(f"busy {i}", home=profile))
+        err = capsys.readouterr().err
+        assert err.count("--- Logging error ---") == 3 and error.__name__ in err
+        assert "hermes_logging:" not in err
+        router.handle(_record("after", home=profile))
+        assert (profile / "logs" / "agent.log").read_text(encoding="utf-8").splitlines() == ["after"]
+    finally:
+        router.close()
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize("fault", ["replaced-after-open", "replaced-before-first-record", "profile-unsearchable"])
+def test_a_broken_profile_logs_path_never_sends_records_to_another_profiles_log(
+        hermes_home, tmp_path, capsys, monkeypatch, fault):
+    """The launch profile opted out of redaction and the routed one did not. While the routed logs/
+    is a file, its records are dropped: rerouted to the launch logs they would be written raw."""
+    from agent import redact
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    if fault == "profile-unsearchable" and os.geteuid() == 0:
+        pytest.skip("root ignores file modes")
+    monkeypatch.setattr(redact, "_REDACT_ENABLED", False)
+    monkeypatch.setattr(redact, "_ENV_POLICY_BY_HOME", {})
+    monkeypatch.setattr(redact, "_CONFIG_POLICY_BY_HOME", {})
+    routed = (tmp_path / "profile-b").resolve()
+    routed.mkdir()
+    logs = routed / "logs"
+    names = ("agent.log", "errors.log")
+    secret = "sk-proj-ROUTEDPROFILE" + "b" * 24
+    launch_secret = "sk-proj-LAUNCHPROFILE" + "a" * 24
+    logger = logging.getLogger("gateway.broken-profile-logs-test")
+
+    def break_logs():
+        shutil.rmtree(logs, ignore_errors=True)
+        logs.write_text("not a directory\n", encoding="utf-8")
+
+    def emit(message):
+        token = set_hermes_home_override(routed)
+        try:
+            logger.warning("%s key %s", message, secret)
+        finally:
+            reset_hermes_home_override(token)
+        hermes_logging.flush_log_queue()
+
+    def read(directory, name):
+        return (directory / name).read_text(encoding="utf-8")
+
+    if fault == "replaced-before-first-record":
+        break_logs()
+    hermes_logging.setup_logging(hermes_home=hermes_home)
+    assert hermes_logging.enable_profile_log_routing([hermes_home, routed]) is True
+    logger.warning("launch key %s", launch_secret)
+    hermes_logging.flush_log_queue()
+    if fault != "replaced-before-first-record":
+        emit("before")
+        assert all("before key" in read(logs, name) and secret not in read(logs, name) for name in names)
+        break_logs()
+    try:
+        emit("lost first")
+        if fault == "profile-unsearchable":
+            routed.chmod(0o000)  # stat of logs/ is now refused: present as far as anyone can tell
+        for i in range(5):
+            emit(f"lost {i}")
+        err = capsys.readouterr().err
+        for name in names:
+            default = read(hermes_home / "logs", name)
+            assert launch_secret in default, "the launch policy writes secrets raw"
+            assert secret not in default and "lost" not in default
+            assert err.count(f"{logs / name} unavailable") == 1
+        assert err.count("hermes_logging:") == len(names)
+        assert "--- Logging error ---" not in err and secret not in err
+    finally:
+        routed.chmod(0o700)
+
+    logs.unlink()
+    logs.mkdir()
+    emit("resumed")
+    for name in names:
+        assert "resumed key" in read(logs, name) and secret not in read(logs, name)
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize("first_record", ["before-the-fault", "during-the-fault"])
+@pytest.mark.parametrize("fault", ["parent-unsearchable", "home-stat-eperm"])
+def test_a_profile_home_that_cannot_be_inspected_stays_routed(
+        hermes_home, monkeypatch, capsys, liveness_clock, fault, first_record):
+    """A refused stat is not a delete. Released, the home's records would reach the launch logs, and
+    the launch profile opted out of redaction."""
+    from agent import redact
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    if fault == "parent-unsearchable" and os.geteuid() == 0:
+        pytest.skip("root ignores file modes")
+    monkeypatch.setattr(redact, "_REDACT_ENABLED", False)
+    monkeypatch.setattr(redact, "_ENV_POLICY_BY_HOME", {})
+    monkeypatch.setattr(redact, "_CONFIG_POLICY_BY_HOME", {})
+    routed = (hermes_home / "profiles" / "routed").resolve()
+    routed.mkdir(parents=True)
+    names = ("agent.log", "errors.log")
+    secret = "sk-proj-ROUTEDPROFILE" + "b" * 24
+    launch_secret = "sk-proj-LAUNCHPROFILE" + "a" * 24
+    logger = logging.getLogger("gateway.uninspectable-home-test")
+
+    def emit(message):
+        token = set_hermes_home_override(routed)
+        try:
+            logger.warning("%s key %s", message, secret)
+        finally:
+            reset_hermes_home_override(token)
+        hermes_logging.flush_log_queue()
+
+    def read(directory, name):
+        return (directory / name).read_text(encoding="utf-8")
+
+    hermes_logging.setup_logging(hermes_home=hermes_home)
+    assert hermes_logging.enable_profile_log_routing([hermes_home, routed]) is True
+    logger.warning("launch key %s", launch_secret)
+    if first_record == "before-the-fault":
+        emit("before")
+
+    real_stat = os.stat
+
+    def refuse_home(path, *args, **kwargs):
+        if not isinstance(path, int) and os.fspath(path) == str(routed):
+            raise PermissionError(errno.EPERM, os.strerror(errno.EPERM), str(routed))
+        return real_stat(path, *args, **kwargs)
+
+    try:
+        with monkeypatch.context() as patched:
+            if fault == "home-stat-eperm":
+                patched.setattr(os, "stat", refuse_home)
+            else:
+                routed.parent.chmod(0o000)
+            for i in range(3):
+                liveness_clock()
+                emit(f"during {i}")
+    finally:
+        routed.parent.chmod(0o700)
+
+    liveness_clock()
+    emit("resumed")
+    err = capsys.readouterr().err
+    assert "--- Logging error ---" not in err and secret not in err
+    for name in names:
+        default = read(hermes_home / "logs", name)
+        assert launch_secret in default, "the launch policy writes secrets raw"
+        assert secret not in default and "during" not in default and "resumed" not in default
+        own = read(routed / "logs", name)
+        assert "resumed key" in own and secret not in own
+        if first_record == "before-the-fault":  # the open file needs no inspection to take writes
+            assert all(f"during {i} key" in own for i in range(3))
 
 
 class TestSafeStderr:

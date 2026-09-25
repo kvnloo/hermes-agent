@@ -231,13 +231,25 @@ def _warn_windows_lock_timeout_once() -> None:
 
 
 def _is_unavailable_log_stream(exc: BaseException | None) -> bool:
-    """True when a file handler lost its backing stream during teardown or I/O, or its disk is full:
-    every write fails until someone fixes it, and a traceback per record buries the line that says why."""
+    """True when a file handler's own I/O (open, seek, write, flush, rollover) failed.
+
+    Callers pass only exceptions NOT raised while formatting — that is foreign code (formatter,
+    record args) failing on paths of its own. The split is where the error was raised, not the
+    path it names: a write-time ENOSPC carries no filename and a rollover error names a backup.
+    A retry-me error (EAGAIN, EINTR) is not a broken destination and keeps its traceback.
+    """
     return (
         is_disk_full_error(exc)
-        or (isinstance(exc, OSError) and exc.errno == errno.EIO)
+        or (isinstance(exc, OSError) and not isinstance(exc, (BlockingIOError, InterruptedError)))
         or (isinstance(exc, ValueError) and "closed file" in str(exc).lower())
     )
+
+
+def _report_unavailable_log(path: str | Path, exc: BaseException | None) -> None:
+    _quietly(lambda: print(
+        f"hermes_logging: {path} unavailable ({exc}); records for this file are dropped until "
+        "it is writable again",
+        file=_safe_stderr()))
 
 
 # Third-party loggers that are noisy at DEBUG/INFO level.
@@ -492,6 +504,17 @@ def _quietly(fn) -> None:
         pass
 
 
+def _is_absent(path: str) -> bool:
+    """True only when nothing is at *path*: a file in its place or a refused stat is present."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 class _ManagedRotatingFileHandler(RotatingFileHandler):
     """RotatingFileHandler with managed-mode perms and external-rotation detection.
 
@@ -513,6 +536,8 @@ class _ManagedRotatingFileHandler(RotatingFileHandler):
         # Set by _ProfileRoutingFileHandler: once closed (router close, logging.shutdown, a released
         # profile) never reopen. The stdlib reopens an append-mode file on emit after close.
         self._never_reopen_after_close = False
+        self._format_error: Optional[BaseException] = None
+        self._emit_failed = False
         super().__init__(*args, **kwargs)
         self._record_stream_stat()
 
@@ -569,12 +594,14 @@ class _ManagedRotatingFileHandler(RotatingFileHandler):
     def _reopen_if_externally_rotated(self) -> None:
         """Reopen when ``baseFilename`` was renamed, unlinked, or replaced by another inode.
 
-        Silent + best-effort: any error falls back to the existing (possibly stale)
-        stream so logging keeps working instead of dying on a stat failure.
+        A missing path or a parent that is no longer a directory (the log dir removed or
+        replaced by a file) means the open stream writes to an unlinked inode: reopen, and if
+        that fails the stream stays ``None`` so emit names the path once. Any other stat error
+        keeps the existing stream so logging survives a transient failure.
         """
         try:
             st = os.stat(self.baseFilename)
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             self._reopen_stream()  # rotated/unlinked underneath us: recreate at the path
             return
         except OSError:
@@ -599,16 +626,20 @@ class _ManagedRotatingFileHandler(RotatingFileHandler):
             self._reopen_if_externally_rotated()
         # Only when the file is gone (or its reopen just failed), so a healthy emit pays no extra
         # stat. ``stream is None`` alone is not a signal: on Windows concurrent-log-handler closes
-        # the stream after every write.
+        # the stream after every write. Only a logs/ that is gone counts as skipped: one that is
+        # present but unusable pauses here, because the router hands a skipped record to the default
+        # log, which applies another profile's redaction policy.
         if (self.stream is None and (had_stream or not file_exists) and self._skip_write_when_dir_missing
-                and not os.path.isdir(os.path.dirname(self.baseFilename))):
+                and _is_absent(os.path.dirname(self.baseFilename))):
             self.skipped_missing_dir = True
             return
+        self._emit_failed = False
         super().emit(record)
-        # A record actually reached the file: only now has the destination recovered. Resetting
-        # in _open() is wrong — open() succeeds on a device whose write/flush still raise EIO,
-        # which re-armed the report and printed the path once per record.
-        if self.stream is not None:
+        # Only a record that reached the file proves the destination recovered. Neither a
+        # successful open() (a device may still raise EIO on write) nor a live stream does: a
+        # format error keeps the stream without writing, and Windows' concurrent handler closes
+        # its stream after every successful write.
+        if not self._emit_failed:
             self._unavailable_reported = False
 
     def handleError(self, record: logging.LogRecord) -> None:
@@ -620,23 +651,33 @@ class _ManagedRotatingFileHandler(RotatingFileHandler):
         logging system so a wedged lock is visible in the logs instead of a black hole.
         """
         exc = sys.exc_info()[1]
+        self._emit_failed = True
+        # Cleared on every path so a handled exception (and its frames) is not kept alive.
+        raised_by_format, self._format_error = exc is self._format_error, None
         if _is_windows_concurrent_log_lock_timeout(exc):
             _warn_windows_lock_timeout_once()
             return
-        if _is_unavailable_log_stream(exc):
+        if not raised_by_format and _is_unavailable_log_stream(exc):
             # The QueueListener must not turn a failing log destination into a traceback for
             # every queued record. Name the path once, drop the stale stream; the next emit
             # reopens it if the destination has recovered.
             if not self._unavailable_reported:
                 self._unavailable_reported = True
-                _quietly(lambda: print(
-                    f"hermes_logging: {self.baseFilename} unavailable ({exc}); "
-                    "file logging paused until it recovers", file=_safe_stderr()))
+                _report_unavailable_log(self.baseFilename, exc)
             if self.stream is not None:
                 _quietly(self.stream.close)
             self.stream = None  # type: ignore[assignment]
             return
         super().handleError(record)
+
+    def format(self, record: logging.LogRecord) -> str:
+        try:
+            return super().format(record)
+        except Exception as exc:
+            # Formatting is the only foreign code in emit; mark its failure so handleError keeps
+            # the traceback and the stream instead of pausing a destination that is fine.
+            self._format_error = exc
+            raise
 
     def _open(self):
         stream = super()._open()
@@ -710,6 +751,8 @@ class _ProfileRoutingFileHandler(logging.Handler):
         self._max_bytes = getattr(existing, "maxBytes", 0)
         self._backup_count = getattr(existing, "backupCount", 0)
         self._profile_handlers: dict[Path, _ManagedRotatingFileHandler] = {}
+        # Homes whose log file cannot be created right now; each is named once per outage.
+        self._unavailable_homes: set[Path] = set()
         self._profile_handlers_lock = threading.RLock()
         self._router_closed = False  # under _profile_handlers_lock; close() is final
         # Home -> monotonic time of its last liveness check (see _PROFILE_LIVENESS_RECHECK_S).
@@ -736,10 +779,18 @@ class _ProfileRoutingFileHandler(logging.Handler):
         return candidate
 
     def _release_if_deleted(self, home: Path) -> bool:
-        """Release *home* if it was deleted out of band; True when it was."""
+        """Release *home* if it was deleted out of band; True when it was. Only a tombstone or a
+        home that is not there counts: releasing one that merely cannot be inspected would write
+        its records to the default log under the launch profile's redaction setting."""
         self._liveness_checked_at[home] = _monotonic()
-        if home.is_dir() and not named_profile_is_deleted(home):
-            return False
+        try:
+            if not named_profile_is_deleted(home):
+                os.stat(home)
+                return False
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False  # a refused stat (EACCES, EPERM) is no evidence of a delete
         # Deleted out of band (CLI ``hermes profile delete`` while this process runs; it
         # tombstones before rmtree). The startup snapshot still names it, so its handler would
         # retry the vanished logs/ path on every record (#103777). Release it the way an
@@ -751,7 +802,8 @@ class _ProfileRoutingFileHandler(logging.Handler):
         return True
 
     def _handler_for_home(self, home: Path) -> Optional[_ManagedRotatingFileHandler]:
-        """The open handler for *home*; ``None`` once the router or that home is retired."""
+        """The open handler for *home*; ``None`` once the router or that home is retired,
+        or while its log file cannot be created."""
         with self._profile_handlers_lock:
             handler = self._profile_handlers.get(home)
         if handler is not None:
@@ -760,10 +812,22 @@ class _ProfileRoutingFileHandler(logging.Handler):
         # ``logging.shutdown`` (uvicorn's ``dictConfig``) holds that lock while it acquires each
         # handler's lock and closes it (``close`` takes ``_profile_handlers_lock``). Holding
         # either router lock here deadlocked the QueueListener against ``dictConfig`` (T23).
-        built = _new_file_handler(
-            home / "logs" / self._filename, level=self.level, max_bytes=self._max_bytes,
-            backup_count=self._backup_count, formatter=self.formatter,
-        )
+        path = home / "logs" / self._filename
+        try:
+            built = _new_file_handler(
+                path, level=self.level, max_bytes=self._max_bytes,
+                backup_count=self._backup_count, formatter=self.formatter,
+            )
+        except OSError as exc:
+            if not _is_unavailable_log_stream(exc):
+                raise  # retry-me errors keep their traceback, as on an open handler
+            # Every routed record retries, so name an unwritable log once, not a traceback per record.
+            with self._profile_handlers_lock:
+                first = home not in self._unavailable_homes
+                self._unavailable_homes.add(home)
+            if first:
+                _report_unavailable_log(path, exc)
+            return None
         built._skip_write_when_dir_missing = home != self._default_home
         built._never_reopen_after_close = True
         with self._profile_handlers_lock:
@@ -771,6 +835,7 @@ class _ProfileRoutingFileHandler(logging.Handler):
             # the new handler's fd into a router nothing will close again.
             retired = self._router_closed or (home != self._default_home and home not in self._profile_homes)
             handler = None if retired else self._profile_handlers.setdefault(home, built)
+            self._unavailable_homes.discard(home)
         if handler is not built:  # retired, or another thread opened it first
             _quietly(built.close)
         return handler
@@ -791,9 +856,9 @@ class _ProfileRoutingFileHandler(logging.Handler):
         try:
             home = self._home_for_record(record)
             handler = self._handler_for_home(home)
-            if handler is None and home != self._default_home:  # released in flight
+            if handler is None and home not in self._profile_homes:  # released in flight
                 home, handler = self._default_home, self._handler_for_home(self._default_home)
-            if handler is None:  # the router is closed
+            if handler is None:  # router closed, or this log cannot be created
                 return
             if home == self._default_home:
                 handler.handle(record)
@@ -831,6 +896,7 @@ class _ProfileRoutingFileHandler(logging.Handler):
             handler = self._profile_handlers.pop(home, None)
             self._profile_homes.discard(home)
             self._liveness_checked_at.pop(home, None)
+            self._unavailable_homes.discard(home)
         if handler is None:
             return False
         _quietly(handler.close)
