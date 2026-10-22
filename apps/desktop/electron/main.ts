@@ -337,6 +337,7 @@ import { createKeepAwakeController } from './keep-awake-controller'
 import { launchBuildIdentity } from './launch-build-identity'
 import { applyLaunchProfileOverride, parseLaunchProfile } from './launch-profile'
 import { createLaunchedProfileHost } from './launched-profile-host'
+import { scrubLeakedWorkerEnv } from './leaked-worker-env'
 import { fetchLinkTitle, resolveFaviconCached } from './link-metadata'
 import { CHROMIUM_LOG_FILENAME, enableLinuxCrashDiagnostics, linuxCrashDiagnostics } from './linux-crash-diagnostics'
 import {
@@ -1262,6 +1263,16 @@ if (INSTALL_STAMP) {
 }
 
 const DESKTOP_PROFILE_CONFIG_PATH: string = path.join(app.getPath('userData'), 'active-profile.json')
+
+// Launched from inside a kanban worker / delegate child: never pass its identity on to the
+// backend, terminals or CLIs this Desktop spawns (see leaked-worker-env.ts).
+{
+  const leaked = scrubLeakedWorkerEnv()
+
+  if (leaked.length) {
+    console.error(`[hermes] dropped inherited worker env: ${leaked.join(', ')}`)
+  }
+}
 
 const HERMES_HOME: string = resolveMainHermesHome(app.getPath('home'))
 
