@@ -67,7 +67,7 @@ rejects.
 
 **Accepted and frozen into the session at creation** (`_POLICY` in
 `hermes_cli/gateway_chat.py`): `--model`, `--provider`, `--base-url`, `--api-key`
-(memory-only, never persisted), `--reasoning`, `--toolsets`, `--max-turns`,
+(memory-only, never persisted), `--reasoning`, `--toolsets`, `--max-turns`, `--run-budget` (seconds; requires gateway support),
 `--skills` (rendered once into the frozen prompt), `--checkpoints`, `--yolo`,
 `--accept-hooks` (also `HERMES_ACCEPT_HOOKS=1`), `--pass-session-id`,
 `--ignore-rules`, `--ignore-user-config` and `--safe-mode` (both need an explicit
@@ -87,7 +87,6 @@ without `-Q` ends with main's `Resume this session with: hermes --resume <id>` b
 |---|---|---|
 | `-w` / `--worktree` | Worktree creation is a launcher-side step the authority does not expose | `hermes --tui -w` |
 | `--image` | No client-side attachment staging on this path | attach in `hermes --tui` or Desktop |
-| `--run-budget` | No per-launch run budget in the creation contract | `agent.run_budget_seconds` in config.yaml |
 | `-v` / `--verbose` | Display-only; the client has no verbose renderer | `hermes logs --follow` (the refusal also names `hermes chat --tui -v`, whose canonical Ink path does not yet carry the flag) |
 | `--no-restore-cwd` | The gateway keeps the session's frozen cwd | `--in <dir>` |
 | `--create-if-missing` without `-c <name>` | Nothing to create by name | `-c <name> --create-if-missing` |
