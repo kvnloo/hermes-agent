@@ -13,7 +13,7 @@ from mcp.types import CONNECTION_CLOSED, JSONRPCResponse
 
 from tools.computer_use import cua_backend, cua_backend_driver
 from tools.computer_use.cua_backend_session import _AsyncBridge, _CuaDriverSession
-from tools.environments import local
+from terminal_backends import local
 
 
 class _MemoryPeer:
