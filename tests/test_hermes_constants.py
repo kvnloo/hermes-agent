@@ -191,7 +191,7 @@ class TestIsContainer:
         """KUBERNETES_SERVICE_HOST env var triggers detection (k8s/k3s pod)."""
         self._reset_cache(monkeypatch)
         monkeypatch.setattr(os.path, "exists", lambda p: False)
-        monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
+        monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "<private:lan-ipv4>")
         assert is_container() is True
 
 
@@ -577,11 +577,11 @@ class TestWslPathTranslation:
 
     def test_windows_drive_to_wsl_mount(self):
         assert hermes_constants.windows_path_to_wsl(r"C:\Users\alex") == "/mnt/c/Users/alex"
-        assert hermes_constants.windows_path_to_wsl("C:/Users/alex") == "/mnt/c/Users/alex"
+        assert hermes_constants.windows_path_to_wsl("C:<private:local-path>") == "/mnt/c/Users/alex"
         assert hermes_constants.windows_path_to_wsl("D:\\") == "/mnt/d/"
 
     def test_windows_drive_ignores_non_drive_paths(self):
-        assert hermes_constants.windows_path_to_wsl("/home/alex") is None
+        assert hermes_constants.windows_path_to_wsl("<private:local-path>") is None
         assert hermes_constants.windows_path_to_wsl("relative\\dir") is None
 
 
@@ -590,9 +590,9 @@ class TestWslPathTranslation:
     def test_translate_maps_windows_and_unc_on_wsl(self, monkeypatch):
         monkeypatch.setattr(hermes_constants, "is_wsl", lambda: True)
         assert hermes_constants.translate_cwd_for_wsl_backend(r"C:\Users\alex") == "/mnt/c/Users/alex"
-        assert hermes_constants.translate_cwd_for_wsl_backend(r"\\wsl.localhost\Ubuntu\home\alex") == "/home/alex"
+        assert hermes_constants.translate_cwd_for_wsl_backend(r"\\wsl.localhost\Ubuntu\home\alex") == "<private:local-path>"
         # Already-POSIX paths pass through untouched.
-        assert hermes_constants.translate_cwd_for_wsl_backend("/home/alex") == "/home/alex"
+        assert hermes_constants.translate_cwd_for_wsl_backend("<private:local-path>") == "<private:local-path>"
 
 
 
@@ -656,3 +656,14 @@ class TestProjectVenvDirOutOfTree:
         assert hermes_constants.project_venv_dir(other) is None
         (checkout / ".venv").mkdir()
         assert hermes_constants.project_venv_dir(checkout) == checkout / ".venv"
+
+
+@pytest.mark.parametrize("name", ["HERMES_MANAGED_DIR", "hermes_managed_dir", "Hermes_Home", "HERMES_HOME"])
+def test_is_launch_only_env_key_folds_case(name):
+    """Windows env names are case-insensitive, so every guard must fold case (#135200)."""
+    assert hermes_constants.is_launch_only_env_key(name)
+
+
+@pytest.mark.parametrize("name", ["HERMES_MANAGED_DIRX", "HERMES_HOMEDIR", "PATH", ""])
+def test_is_launch_only_env_key_rejects_other_names(name):
+    assert not hermes_constants.is_launch_only_env_key(name)

@@ -944,7 +944,7 @@ class TestGroupMessageGuard:
             "timestamp": "0",
             "type": "text",
             "text": {"body": "hi from a group"},
-            "chat": "120363012345678901@g.us",  # presence of `chat` = group
+            "chat": "<private:email>",  # presence of `chat` = group
         }
         event = await adapter._build_message_event_from_cloud(
             raw, {"15551234567": "Alice"}, {}
@@ -1404,9 +1404,20 @@ class TestAllowlistNormalization:
     def test_normalize_allow_ids_strips_jid_suffix_and_punctuation(self):
         from plugins.platforms.whatsapp_cloud.adapter import WhatsAppCloudAdapter
 
-        ids = {"15551234567@s.whatsapp.net", "+1 (555) 765-4321", "15550000000"}
+        ids = {"<private:email>", "+1 (555) 765-4321", "15550000000"}
         normalized = WhatsAppCloudAdapter._normalize_allow_ids(ids)
         assert normalized == {"15551234567", "15557654321", "15550000000"}
+
+    def test_bsuid_allowlist_entries_do_not_collide_on_digit_projection(self):
+        """Regression for #138192: Cloud BSUIDs are principals, not phone aliases."""
+        from plugins.platforms.whatsapp_cloud.adapter import WhatsAppCloudAdapter
+
+        adapter = object.__new__(WhatsAppCloudAdapter)
+        allowlist = {"DE.1A2B3C4D5E"}
+
+        assert adapter._entry_matches(allowlist, "DE.1A2B3C4D5E") is True
+        assert adapter._entry_matches(allowlist, "DE.12345ABCDE") is False
+        assert adapter._entry_matches(allowlist, "12345") is False
 
 
 class TestBoundedInteractiveState:

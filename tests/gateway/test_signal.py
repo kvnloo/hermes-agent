@@ -34,7 +34,9 @@ def _make_signal_adapter(monkeypatch, account="+15551234567", **extra):
         "account": account,
         **extra,
     }
-    return SignalAdapter(config)
+    adapter = SignalAdapter(config)
+    adapter.set_authorization_check(lambda *args, **kwargs: True)  # the runner wires one at startup
+    return adapter
 
 
 def _stub_rpc(return_value):
@@ -1192,7 +1194,7 @@ class TestSignalRateLimitDetection:
         err = {
             "code": -32603,
             "message": (
-                "Failed to send message: /home/max/sync/Memes/fengshui.jpeg: "
+                "Failed to send message: <private:local-path>/sync/Memes/fengshui.jpeg: "
                 "org.signal.libsignal.net.RetryLaterException: Retry after 4 seconds "
                 "(AttachmentInvalidException) (UnexpectedErrorException)"
             ),

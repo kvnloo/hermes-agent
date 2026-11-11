@@ -57,7 +57,7 @@ class TestCwdHandling:
     def test_home_path_replaced_for_modal(self, monkeypatch):
         """TERMINAL_CWD=/home/user/... should be replaced with /root for modal."""
         monkeypatch.setenv("TERMINAL_ENV", "modal")
-        monkeypatch.setenv("TERMINAL_CWD", "/home/dakota/github/hermes-agent")
+        monkeypatch.setenv("TERMINAL_CWD", "<private:local-path>/github/hermes-agent")
         config = _tt_mod._get_env_config()
         assert config["cwd"] == "/root", (
             f"Expected /root, got {config['cwd']}. "
@@ -172,11 +172,11 @@ class TestCwdHandling:
     def test_ssh_preserves_home_paths(self, monkeypatch):
         """SSH backend should NOT replace /home/ paths (they're valid remotely)."""
         monkeypatch.setenv("TERMINAL_ENV", "ssh")
-        monkeypatch.setenv("TERMINAL_CWD", "/home/remote-user/work")
+        monkeypatch.setenv("TERMINAL_CWD", "<private:local-path>/work")
         monkeypatch.setenv("TERMINAL_SSH_HOST", "example.com")
         monkeypatch.setenv("TERMINAL_SSH_USER", "user")
         config = _tt_mod._get_env_config()
-        assert config["cwd"] == "/home/remote-user/work", (
+        assert config["cwd"] == "<private:local-path>/work", (
             "SSH backend should preserve /home/ paths"
         )
 
@@ -262,7 +262,11 @@ class TestDockerHostBindApproval:
             {"env_type": "docker", "docker_volumes": ["myvol:/data"]}) is False
         # cwd auto-mount flag -> host access.
         assert _tt_mod._docker_has_host_access(
-            {"env_type": "docker", "host_cwd": "/home/u/p",
+            {"env_type": "docker", "host_cwd": "<private:local-path>/p",
+             "docker_mount_cwd_to_workspace": True}) is True
+        # Flag on without a launch-dir host_cwd: a session workspace may still be bound.
+        assert _tt_mod._docker_has_host_access(
+            {"env_type": "docker", "host_cwd": None,
              "docker_mount_cwd_to_workspace": True}) is True
         # Windows host path -> host access.
         assert _tt_mod._docker_has_host_access(

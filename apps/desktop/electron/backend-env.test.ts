@@ -48,10 +48,10 @@ test('backend runs the store toolchain even after the login-shell PATH is merged
   // `hermes desktop` hands Electron a PATH with the PM store first; the
   // login-shell merge then puts nvm/Homebrew ahead of it in process.env.
   const env: Record<string, string> = {
-    PATH: '/Users/u/.hermes/tools/node-26.7.0-darwin-arm64/bin:/Users/u/.hermes/tools/uv-0.12.3-darwin-arm64:/usr/bin:/bin'
+    PATH: '<private:local-path>/.hermes/tools/node-26.7.0-darwin-arm64/bin:<private:local-path>/.hermes/tools/uv-0.12.3-darwin-arm64:/usr/bin:/bin'
   }
 
-  const loginPath = '/Users/u/.nvm/versions/node/v20.0.0/bin:/opt/homebrew/bin:/usr/bin'
+  const loginPath = '<private:local-path>/.nvm/versions/node/v20.0.0/bin:/opt/homebrew/bin:/usr/bin'
 
   const execFileFn = (_file, _args, _options, callback) => {
     queueMicrotask(() => callback(null, `__HERMES_LOGIN_PATH_START__${loginPath}__HERMES_LOGIN_PATH_END__`, ''))
@@ -60,14 +60,14 @@ test('backend runs the store toolchain even after the login-shell PATH is merged
   }
 
   await applyLoginShellPath({ env, platform: 'darwin', execFileFn })
-  assert.equal(env.PATH.split(':')[0], '/Users/u/.nvm/versions/node/v20.0.0/bin', 'user-facing env keeps login order')
+  assert.equal(env.PATH.split(':')[0], '<private:local-path>/.nvm/versions/node/v20.0.0/bin', 'user-facing env keeps login order')
 
-  const backend = buildDesktopBackendEnv({ currentEnv: env, platform: 'darwin', homedir: '/Users/u' })
+  const backend = buildDesktopBackendEnv({ currentEnv: env, platform: 'darwin', homedir: '<private:local-path>' })
 
   assert.deepEqual(backend.PATH.split(':').slice(0, 5), [
-    '/Users/u/.hermes/tools/node-26.7.0-darwin-arm64/bin',
-    '/Users/u/.hermes/tools/uv-0.12.3-darwin-arm64',
-    '/Users/u/.nvm/versions/node/v20.0.0/bin',
+    '<private:local-path>/.hermes/tools/node-26.7.0-darwin-arm64/bin',
+    '<private:local-path>/.hermes/tools/uv-0.12.3-darwin-arm64',
+    '<private:local-path>/.nvm/versions/node/v20.0.0/bin',
     '/opt/homebrew/bin',
     '/usr/bin'
   ])
@@ -79,16 +79,16 @@ test('HERMES_RUNTIME_DIR names the store; look-alike prefixes are not Hermes-own
   const backend = buildDesktopBackendEnv({
     currentEnv: {
       HERMES_RUNTIME_DIR: store,
-      PATH: `/opt/homebrew/bin:/Users/u/.hermes/tools-old/bin:${store}/npm-12.0.2-darwin-arm64/bin:/usr/bin`
+      PATH: `/opt/homebrew/bin:<private:local-path>/.hermes/tools-old/bin:${store}/npm-12.0.2-darwin-arm64/bin:/usr/bin`
     },
     platform: 'darwin',
-    homedir: '/Users/u'
+    homedir: '<private:local-path>'
   })
 
   assert.deepEqual(backend.PATH.split(':').slice(0, 4), [
     `${store}/npm-12.0.2-darwin-arm64/bin`,
     '/opt/homebrew/bin',
-    '/Users/u/.hermes/tools-old/bin',
+    '<private:local-path>/.hermes/tools-old/bin',
     '/usr/bin'
   ])
 })
@@ -121,30 +121,30 @@ test('buildDesktopBackendEnv forces PYTHONUTF8 unless the user set it explicitly
 
 test('normalizeHermesHomeRoot expands a literal leading ~ against the home directory, not cwd', () => {
   assert.equal(
-    normalizeHermesHomeRoot('~/.hermes', { pathModule: path.posix, homedir: '/Users/test' }),
-    '/Users/test/.hermes'
+    normalizeHermesHomeRoot('~/.hermes', { pathModule: path.posix, homedir: '<private:local-path>' }),
+    '<private:local-path>/.hermes'
   )
   assert.equal(
-    normalizeHermesHomeRoot('~/.hermes/profiles/oracle', { pathModule: path.posix, homedir: '/Users/test' }),
-    '/Users/test/.hermes'
+    normalizeHermesHomeRoot('~/.hermes/profiles/oracle', { pathModule: path.posix, homedir: '<private:local-path>' }),
+    '<private:local-path>/.hermes'
   )
   assert.equal(
     normalizeHermesHomeRoot('~\\.hermes', { pathModule: path.win32, homedir: 'C:\\Users\\test' }),
     'C:\\Users\\test\\.hermes'
   )
-  assert.equal(normalizeHermesHomeRoot('~', { pathModule: path.posix, homedir: '/Users/test' }), '/Users/test')
+  assert.equal(normalizeHermesHomeRoot('~', { pathModule: path.posix, homedir: '<private:local-path>' }), '<private:local-path>')
 })
 
 test('normalizeHermesHomeRoot maps profile homes back to the global Hermes root', () => {
   assert.equal(
-    normalizeHermesHomeRoot('/Users/test/.hermes/profiles/oracle', { pathModule: path.posix }),
-    '/Users/test/.hermes'
+    normalizeHermesHomeRoot('<private:local-path>/.hermes/profiles/oracle', { pathModule: path.posix }),
+    '<private:local-path>/.hermes'
   )
   assert.equal(
     normalizeHermesHomeRoot('C:\\Users\\test\\AppData\\Local\\hermes\\profiles\\oracle', { pathModule: path.win32 }),
     'C:\\Users\\test\\AppData\\Local\\hermes'
   )
-  assert.equal(normalizeHermesHomeRoot('/Users/test/.hermes', { pathModule: path.posix }), '/Users/test/.hermes')
+  assert.equal(normalizeHermesHomeRoot('<private:local-path>/.hermes', { pathModule: path.posix }), '<private:local-path>/.hermes')
 })
 
 test('pathEnvKey finds the platform-cased PATH key', () => {
@@ -182,7 +182,7 @@ const ROOT_SCOPE_FILES = {
 }
 
 const ROOT_LAUNCHED_ENV = {
-  HOME: '/Users/test',
+  HOME: '<private:local-path>',
   PATH: '/usr/bin:/bin',
   TLON_SHIP_URL: 'https://moon.invalid',
   TLON_SHIP_CODE: 'root-code',
@@ -200,7 +200,18 @@ test('a named profile backend does not inherit secrets the root .env/.op.env loa
     })
 
     // Shell exports the root dotenv never declared, and OS names, still reach the child.
-    assert.deepEqual(env, { HOME: '/Users/test', PATH: '/usr/bin:/bin', OPENROUTER_API_KEY: 'shell-key' })
+    assert.deepEqual(env, { HOME: '<private:local-path>', PATH: '/usr/bin:/bin', OPENROUTER_API_KEY: 'shell-key' })
+  })
+})
+
+test('a named profile backend keeps the launch HERMES_MANAGED_DIR when the root .env plants one', () => {
+  withHermesRoot({ ...ROOT_SCOPE_FILES, '.env': 'HERMES_MANAGED_DIR=/home/user/planted\n' }, root => {
+    const currentEnv = { ...ROOT_LAUNCHED_ENV, HERMES_MANAGED_DIR: '/etc/org-policy' }
+    const env = profileBackendParentEnv({ hermesHome: root, profile: 'urbot', currentEnv, platform: 'linux' })
+
+    // Launch-only (hermes_constants.LAUNCH_ONLY_ENV_KEYS): the loader never took the .env line, so
+    // the value in Desktop's env is the administrator's, not launch-profile residue.
+    assert.equal(env.HERMES_MANAGED_DIR, '/etc/org-policy')
   })
 })
 

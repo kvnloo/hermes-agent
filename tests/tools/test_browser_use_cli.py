@@ -109,7 +109,7 @@ class TestSubprocessEnvironment:
         'realpath: not found' (exit 127) before its Python starts."""
         monkeypatch.setattr(bs, "build_browser_env", lambda: {
             "PATH": os.pathsep.join(
-                ["/home/u/.nvm/versions/node/v24.18.0/bin"] * 7
+                ["<private:local-path>/.nvm/versions/node/v24.18.0/bin"] * 7
             ),
         })
 
@@ -577,6 +577,19 @@ class TestOwnTabPreamble:
         ast.parse(bu_cli._OWN_TAB_PREAMBLE)
         # and composes with model code
         ast.parse(bu_cli._OWN_TAB_PREAMBLE + "print('x')")
+
+    @pytest.mark.platforms("posix")
+    def test_marker_write_never_follows_a_planted_symlink(self, tmp_path, monkeypatch):
+        """The marker name in the shared temp root is predictable: a planted link must not create its target."""
+        monkeypatch.setenv("BU_NAME", "r7k2")
+        monkeypatch.setitem(sys.modules, "browser_harness", None)  # no daemon pid: marker suffix "0"
+        monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+        victim = tmp_path / "victim"
+        (tmp_path / f"hermes-bu-owntab-{os.getuid()}-r7k2-0").symlink_to(victim)  # windows-footgun: ok — posix-only
+
+        exec(bu_cli._OWN_TAB_PREAMBLE, {"cdp": lambda *a, **k: {}, "switch_tab": lambda _tid: None})
+
+        assert not victim.exists()
 
 
 class TestProviderPickerIntegration:
@@ -1049,7 +1062,7 @@ class TestExecHybridPrivateUrlRouting:
     call carrying a private URL runs on the hybrid LOCAL sidecar or is refused; it never reaches the
     cloud browser (one CDP endpoint per call)."""
 
-    LAN = "http://192.168.0.1:9120/login"
+    LAN = "http://<private:lan-ipv4>:9120/login"
 
     @pytest.fixture(autouse=True)
     def _cloud_with_hybrid(self, monkeypatch, tmp_path):
@@ -1100,9 +1113,9 @@ class TestExecHybridPrivateUrlRouting:
     ])
     def test_private_url_runs_on_local_sidecar_or_is_refused(self, monkeypatch, case, code, refusal):
         if case.startswith("rebind-private"):
-            self._dns(monkeypatch, "192.168.1.5", "93.184.216.34")
+            self._dns(monkeypatch, "<private:lan-ipv4>", "93.184.216.34")
         elif case.startswith("rebind-public"):
-            self._dns(monkeypatch, "93.184.216.34", "192.168.1.5")
+            self._dns(monkeypatch, "93.184.216.34", "<private:lan-ipv4>")
         elif case == "hybrid-off":
             monkeypatch.setattr(bs_cloud, "auto_local_for_private_urls", lambda: False)
 

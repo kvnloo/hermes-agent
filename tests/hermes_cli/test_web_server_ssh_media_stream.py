@@ -22,13 +22,16 @@ class FakeSshWorkspace:
 
     def __init__(self):
         self.files = {CLIP: BYTES, "/srv/media/notes.txt": b"notes"}
-        self.links = {"/srv/media/linked.mp4": "/home/dev/.hermes/mcp-tokens/token.mp4"}
+        self.links = {"/srv/media/linked.mp4": "<private:local-path>/.hermes/mcp-tokens/token.mp4"}
         self.reads = []
         self.writes = []
 
     def read_bytes(self, path, max_bytes=None, read_limit=None):
         data = self.files[path]
         return data[:read_limit] if read_limit else data, len(data), path
+
+    def normalize(self, path):
+        return path
 
     def write_text(self, path, text, max_bytes=None):
         self.writes.append((path, text))
@@ -466,7 +469,7 @@ def test_the_adapter_reads_one_range_with_the_path_quoted(monkeypatch):
             return 0
 
     class Env:
-        cwd, _remote_home = "/srv", "/home/dev"
+        cwd, _remote_home = "/srv", "<private:local-path>"
 
         def _build_ssh_command(self):
             return ["ssh", "dev@host"]

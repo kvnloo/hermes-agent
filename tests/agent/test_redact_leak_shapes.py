@@ -88,7 +88,7 @@ class TestDatabaseClientCredentials:
             line = f"Server=db;PWD={template};Database=x"
             assert redact_terminal_output(line, "cat app.py", force=True) == line
 
-    @pytest.mark.parametrize("text", ["PWD=/home/app/project", "PGPASSFILE=/home/app/.pgpass",
+    @pytest.mark.parametrize("text", ["PWD=<private:local-path>/project", "PGPASSFILE=<private:local-path>/.pgpass",
                                       "the password= field", "the pwd= flag and host= flag",
                                       "host=db port=5432 dbname=x",
                                       "Data Source=db;Initial Catalog=x;Integrated Security=true"])
@@ -101,7 +101,7 @@ class TestUserinfoAndBasicPairs:
 
     @pytest.mark.parametrize("text, expected", [
         ("https://user:s3cretpw@host/path", "https://user:***@host/path"),
-        ("git remote set-url origin https://me:hunter2pass@github.com/o/r.git",
+        ("git remote set-url origin https://me:<private:email>/o/r.git",
          "git remote set-url origin https://me:***@github.com/o/r.git"),
         ("MY_PROXY_BASIC=user:s3cretpw", "MY_PROXY_BASIC=user:***"),
         ('env = ["MY_PROXY_BASIC=user:s3cretpw", "X=1"]', 'env = ["MY_PROXY_BASIC=user:***", "X=1"]'),
@@ -165,7 +165,7 @@ class TestUserinfoStopsAtQuote:
     """A ``"`` ends a JSON string, so ``"https://a.com","u:pw@y"`` holds no ``user:pass@`` userinfo."""
 
     @pytest.mark.parametrize("text", ['["https://a.com","u:longpassword1@y"]',
-                                      '"https://example.com","x@y.com"'])
+                                      '"https://example.com","<private:email>"'])
     def test_adjacent_json_strings_stay_intact(self, text):
         _assert_unchanged(text)
         # Strict mode (memory context) masks every userinfo, and must stop at the quote too.
@@ -191,4 +191,40 @@ class TestNetworkPathUserinfo:
                                       '<a href="//example.com">', "a//user:FakeSecret9876@h",
                                       "//user:${SMB_PASSWORD}@host/share", "//user:%SMB_PASSWORD%@host/share"])
     def test_comments_relative_urls_and_placeholders_unchanged(self, text):
+        _assert_unchanged(text)
+
+
+class TestGoogleOAuthCredentials:
+    """#64351: a pasted ``client_secret.json`` / OAuth access token logged as a chat preview leaked."""
+
+    SECRET = "GOCSPX-" + "k1fQ7z_P2mX9vLk4n-Rt8wYb1cDf6"  # real bodies are base64url: carry "-" and "_"
+    ACCESS = "ya29." + "a0AfH6SMBq7z_P2mX9vLk4n-Rt8wYb1cDf6gHj3sA0"
+    SA_ACCESS = "ya29.c." + "c0ASRK0GaPq7z_P2mX9vLk4n-Rt8wYb1cDf6gHj3sA0"  # service account / GCE metadata
+    STS_ACCESS = "ya29.d." + "c0AZ4bNpq7z_P2mX9vLk4n-Rt8wYb1cDf6gHj3sA0"  # workload identity federation (STS)
+
+    @pytest.mark.parametrize("template", [
+        "msg='client_secret\":\"{}\",\"redirect_uris\":[\"http://localhost\"]}}}}'",  # cut mid-JSON
+        "here is my secret {} thanks", "[\"{}\"]", "Authorization: {}",
+    ])
+    def test_masked_without_a_secret_key_name(self, template):
+        for secret in (self.SECRET, self.ACCESS, self.SA_ACCESS, self.STS_ACCESS):
+            _assert_masked(template.format(secret), secret)
+
+    def test_client_secret_fragment_cut_by_the_preview_is_masked(self):
+        fragment = self.SECRET[:17]  # 80-char preview can end mid-body
+        _assert_masked("msg='client_secret\":\"" + fragment, fragment)
+
+    @pytest.mark.parametrize("separator", ["-", "_"])
+    def test_client_secret_glued_to_identifier_is_masked(self, separator):
+        # Full base64url secrets need masking even if no body run reaches 16 alphanumerics.
+        _assert_masked(f"msg='archive{separator}{self.SECRET}'", self.SECRET)
+
+    @pytest.mark.parametrize("separator", ["-", "_"])
+    def test_access_token_glued_to_identifier_is_masked(self, separator):
+        # Same shape for ya29.: separators every few chars leave no 16-alphanumeric run.
+        token = "ya29.a0AfH6SM_q7z-P2mX9vL_k4n-Rt8wYb1c-Df6gHj3s_A0x"
+        _assert_masked(f"msg='log{separator}{token}'", token)
+
+    @pytest.mark.parametrize("text", ["GOCSPX-short", "ya29.short", "ya29.c.short", "notGOCSPX-" + "A" * 24, "mya29." + "A" * 24])
+    def test_short_or_embedded_lookalikes_kept(self, text):
         _assert_unchanged(text)

@@ -142,7 +142,7 @@ def _by_supervisor(items):
 def test_systemd_units_by_mainpid_with_scope_path_and_nix_detection(host, no_writes):
     host.proc(4101, _argv("dashboard", "--host", "0.0.0.0", "--port", "9119", "--no-open"),
               cgroup="/user.slice/user-1000.slice/user@1000.service/app.slice/hermes-web.service")
-    host.unit("user", "hermes-web.service", main_pid=4101, path="/home/u/.config/systemd/user/hermes-web.service")
+    host.unit("user", "hermes-web.service", main_pid=4101, path="<private:local-path>/.config/systemd/user/hermes-web.service")
     host.proc(4102, _argv("serve", "--host", "0.0.0.0", "--port", "9120"),
               cgroup="/system.slice/hermes-backend.service")
     host.unit("system", "hermes-backend.service", main_pid=4102,
@@ -152,7 +152,7 @@ def test_systemd_units_by_mainpid_with_scope_path_and_nix_detection(host, no_wri
 
     web = items["systemd"]
     assert (web.unit, web.scope, web.pid, web.running) == ("hermes-web.service", "user", 4101, True)
-    assert web.unit_path == "/home/u/.config/systemd/user/hermes-web.service"
+    assert web.unit_path == "<private:local-path>/.config/systemd/user/hermes-web.service"
     assert any("written by hand" in n for n in web.notes)
     nix = items["nix-systemd"]
     assert (nix.unit, nix.scope) == ("hermes-backend.service", "system")
@@ -174,7 +174,7 @@ def test_cgroup_without_mainpid_is_not_claimed_by_the_unit(host, no_writes):
 
 
 def test_installed_enabled_unit_that_is_not_running_is_reported_once(host, no_writes):
-    host.unit("user", "hermes-dashboard.service", path="/home/u/.config/systemd/user/hermes-dashboard.service",
+    host.unit("user", "hermes-dashboard.service", path="<private:local-path>/.config/systemd/user/hermes-dashboard.service",
               env="HERMES_HOME=/srv/hermes PATH=/usr/bin")
     host.unit("system", "hermes-serve-old.service", path="/etc/systemd/system/hermes-serve-old.service",
               state="disabled")
@@ -248,7 +248,7 @@ def nix_launcher_agent(tmp_path):
     label = "org.nix-community.home.hermes-backend"
     with open(tmp_path / f"{label}.plist", "wb") as f:
         plistlib.dump({"Label": label, "ProgramArguments": ["/nix/store/abc-hermes-backend-launch"],
-                       "EnvironmentVariables": {"HERMES_HOME": "/Users/u/.hermes"}}, f)
+                       "EnvironmentVariables": {"HERMES_HOME": "<private:local-path>/.hermes"}}, f)
     return tmp_path, label
 
 
@@ -267,7 +267,7 @@ def test_nix_wait_for_launcher_job_is_reported_with_its_plist_home(host, nix_lau
     (item,) = gmb.collect_backends()
 
     assert (item.supervisor, item.unit, item.pid, item.hermes_home) == (
-        "nix-launchd", label, live_pid, "/Users/u/.hermes")
+        "nix-launchd", label, live_pid, "<private:local-path>/.hermes")
 
 
 @pytest.mark.platforms("not macos")
@@ -428,7 +428,10 @@ def _fresh_hermes(tmp_path, name, *cli):
            if not k.startswith(("HERMES_", "TERMUX_")) and k not in {"TMPDIR", "TMP", "TEMP"}}
     env.update({"HERMES_HOME": str(homes["hermes_home"]), "HOME": str(homes["home"]), "PYTHONPATH": _REPO,
                 "PATH": f"{shims}{os.pathsep}{env.get('PATH', '/usr/bin:/bin')}", "SHIM_LOG": str(log),
-                "PYTHONDONTWRITEBYTECODE": "1"})
+                "PYTHONDONTWRITEBYTECODE": "1",
+                # The suite's no-fetch rule (conftest): without it the boot spawns the detached
+                # default-plugin installer, which fetches the live catalog after the command exits.
+                "HERMES_DISABLE_LAZY_INSTALLS": "1"})
     proc = subprocess.run([sys.executable, "-m", "hermes_cli.main", *cli], cwd=_REPO, env=env,
                           capture_output=True, text=True, timeout=180, check=False)
     _wait_for_detached_prune(homes["hermes_home"] / "cache" / "scratch")

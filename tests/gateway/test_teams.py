@@ -525,6 +525,7 @@ class TestTeamsAttachmentClassification:
         adapter._app = MagicMock()
         adapter._app.id = "bot-id"
         adapter.handle_message = AsyncMock()
+        adapter.set_authorization_check(lambda *args, **kwargs: True)  # the runner wires one at startup
         return adapter
 
     def _make_activity(self, attachments, text="see attached"):
@@ -547,6 +548,19 @@ class TestTeamsAttachmentClassification:
         ctx = MagicMock()
         ctx.activity = activity
         return ctx
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("verdict", [False, None])
+    async def test_attachment_from_unauthorized_sender_is_not_downloaded(self, verdict):
+        adapter = self._make_adapter()
+        adapter.set_authorization_check(None if verdict is None else (lambda *args, **kwargs: verdict))
+        adapter._fetch_attachment_bytes = AsyncMock(return_value=b"%PDF-1.4")
+
+        await adapter._on_message(self._make_ctx(self._make_activity([self._file_download_attachment()])))
+
+        adapter._fetch_attachment_bytes.assert_not_awaited()
+        event = adapter.handle_message.await_args.args[0]  # still dispatched so the runner can deny/pair
+        assert event.media_urls == []
 
     def _file_download_attachment(self, name="report.pdf", file_type="pdf"):
         att = MagicMock()
@@ -631,6 +645,7 @@ class TestTeamsBotFrameworkAttachments:
         adapter._app = MagicMock()
         adapter._app.id = "bot-id"
         adapter.handle_message = AsyncMock()
+        adapter.set_authorization_check(lambda *args, **kwargs: True)  # the runner wires one at startup
         return adapter
 
     def _make_activity(self, attachments):
@@ -1009,7 +1024,7 @@ class TestTeamsStandaloneSend:
 
         result = await _teams_mod._standalone_send(
             PlatformConfig(enabled=True, extra={}),
-            "19:abc@thread.skype",
+            "19:<private:email>",
             "hello cron",
         )
 
@@ -1025,7 +1040,7 @@ class TestTeamsStandaloneSend:
         activity_url, activity_kwargs = session.calls[1]
         # Default service URL when TEAMS_SERVICE_URL is unset
         assert "smba.trafficmanager.net" in activity_url
-        assert "/v3/conversations/19:abc@thread.skype/activities" in activity_url
+        assert "/v3/conversations/19:<private:email>/activities" in activity_url
         assert activity_kwargs["headers"]["Authorization"] == "Bearer the-token"
         assert activity_kwargs["json"]["text"] == "hello cron"
         assert activity_kwargs["json"]["type"] == "message"
@@ -1047,7 +1062,7 @@ class TestTeamsStandaloneSend:
 
         result = await _teams_mod._standalone_send(
             PlatformConfig(enabled=True, extra={}),
-            "19:abc@thread.skype",
+            "19:<private:email>",
             "hi",
         )
 
@@ -1078,6 +1093,7 @@ class TestTeamsRequireMention:
         adapter._app = MagicMock()
         adapter._app.id = self.APP_ID
         adapter.handle_message = AsyncMock()
+        adapter.set_authorization_check(lambda *args, **kwargs: True)
         adapter._fetch_attachment_bytes = AsyncMock(return_value=b"\x89PNG" + b"\0" * 32)
         return adapter
 

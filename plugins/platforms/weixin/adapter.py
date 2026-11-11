@@ -354,9 +354,13 @@ async def _upload_ciphertext(session: aiohttp.ClientSession, *, ciphertext: byte
 
 async def _download_bytes(session: aiohttp.ClientSession, *, url: str, timeout_seconds: float = 60.0) -> bytes:
     from gateway.platforms.base import read_httpx_body_with_limit
+    from gateway.platforms.helpers import ssrf_checked_aiohttp_get
 
     async def _do() -> bytes:
-        async with session.get(url) as response:
+        # Callers vet ``url`` (is_safe_url for reply URLs, the CDN allowlist or configured CDN base for
+        # inbound media), so a fake-ip resolver answering the CDN with 198.18.x.x still works; every
+        # redirect hop is re-checked, since either can 302 anywhere.
+        async with ssrf_checked_aiohttp_get(session, url, first_hop_vetted=True) as response:
             response.raise_for_status()
             return await read_httpx_body_with_limit(
                 response, media_type="media", body=response.content.iter_chunked(65536))
@@ -778,7 +782,7 @@ class WeixinAdapter(OwnAccessPolicyMixin, BasePlatformAdapter):
         logger.info("[%s] Connected account=%s base=%s", self.name, _safe_id(self._account_id), self._base_url)
         if self._group_policy != "disabled":
             logger.warning(
-                "[%s] WEIXIN_GROUP_POLICY=%s is set, but QR-login connects an iLink bot identity (e.g. ...@im.bot) "
+                "[%s] WEIXIN_GROUP_POLICY=%s is set, but QR-login connects an iLink bot identity (e.g. <private:email>) "
                 "which typically cannot be invited into ordinary WeChat groups. iLink usually does not deliver "
                 "ordinary-group events for these accounts, so group messages may never reach Hermes regardless of "
                 "this policy. If group delivery doesn't work, the limitation is on the iLink side, not in Hermes.",
@@ -1307,7 +1311,7 @@ _WEIXIN_DM_POLICIES = {0: ("pairing", "false", "success", "  DM pairing enabled.
                        3: ("disabled", "false", "warning", "  Direct messages disabled.")}
 
 _WEIXIN_GROUP_NOTE = (
-    "  Note: QR login connects an iLink bot identity (e.g. ...@im.bot), not a",
+    "  Note: QR login connects an iLink bot identity (e.g. <private:email>), not a",
     "  scriptable personal WeChat account. Ordinary WeChat groups typically cannot",
     "  invite an @im.bot identity, and iLink does not deliver ordinary-group events",
     "  to most bot accounts. The settings below only apply when iLink actually",

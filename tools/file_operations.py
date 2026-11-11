@@ -18,7 +18,6 @@ import json
 import logging
 import secrets
 import time
-import unicodedata
 from abc import ABC, abstractmethod
 from typing import Optional, Dict
 from pathlib import Path
@@ -28,7 +27,8 @@ from agent.file_safety import get_write_denied_error
 from tools.file_operations_common import (
     ExecuteResult, PatchResult, ReadResult, SearchResult, WriteResult,
     _UTF8_BOM, _detect_line_ending, _has_bom, _normalize_line_endings, _strip_bom,
-    _strip_terminal_fence_leaks, normalize_read_pagination, normalize_search_pagination)
+    _strip_terminal_fence_leaks, filename_match_key, normalize_read_pagination,
+    normalize_search_pagination)
 from tools.file_operations_lint import LINTERS_INPROC, LintMixin, _FAIL_CLOSED_INPROC_EXTS
 from tools.file_operations_search import SearchMixin
 from tools import file_operations_native as _native_io
@@ -535,7 +535,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
     def _escape_shell_arg(self, arg: str, translate_path: bool = True) -> str:
         """Escape a string for safe use in shell commands.
 
-        On Windows native drive paths (``C:\\Users\\x`` / ``C:/Users/x``)
+        On Windows native drive paths (``C:\\Users\\x`` / ``C:<private:local-path>``)
         and mixed MSYS leftovers (``/c/Users\\x``) are rewritten to the
         Git Bash ``/c/Users/x`` form via ``_bash_safe_path``: bash eats
         backslashes and MSYS otherwise mangles drive paths into the
@@ -559,7 +559,7 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
     def _escape_native_tool_arg(self, arg: str) -> str:
         """Quote a path for a NATIVE Windows binary (rg, node, git ...): those don't
         understand the MSYS ``/c/...`` form and Hermes disables MSYS argument
-        conversion, so nothing translates it back (→ ``os error 3``). ``C:/Users/x``
+        conversion, so nothing translates it back (→ ``os error 3``). ``C:<private:local-path>``
         is accepted by every layer. Identical to ``_escape_shell_arg`` off Windows."""
         from tools.environments.local import _IS_WINDOWS, _msys_to_windows_path
         if _IS_WINDOWS and arg:
@@ -1175,37 +1175,22 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
             file_size=file_size, truncated=truncated, hint=hint,
             truncated_lines=True if truncated_lines else None)
 
-    # Confusable characters seen in real filenames, collapsed after NFC.
-    _CONFUSABLES = (
-        ("\u202f", " "),  # narrow no-break space (macOS screenshots)
-        ("\u00a0", " "),  # no-break space
-        ("\u2019", "'"),  # right single quotation mark (Finder)
-        ("\u2018", "'"),  # left single quotation mark
-    )
-
     def _unicode_variant_match(self, path: str) -> Optional[str]:
         """On-disk spelling of a file whose name is unicode-equivalent to ``path``
-        (NFC/NFD, confusable spaces/quotes). Returns the entry only when EXACTLY one
+        (``filename_match_key``). Returns the entry only when EXACTLY one
         matches — several candidates = homoglyph collision, guessing would read the
         wrong file."""
         dir_path = os.path.dirname(path) or "."
         filename = os.path.basename(path)
         if not filename:
             return None
-
-        def _canon(name: str) -> str:
-            out = unicodedata.normalize("NFC", name)
-            for src, dst in self._CONFUSABLES:
-                out = out.replace(src, dst)
-            return out
-
-        target = _canon(filename)
+        target = filename_match_key(filename)
         ls_result = self._exec(f"ls -1 {self._escape_shell_arg(dir_path)} 2>/dev/null")
         if ls_result.exit_code != 0 or not ls_result.stdout.strip():
             return None
         candidates = [
             entry for entry in _strip_terminal_fence_leaks(ls_result.stdout).splitlines()
-            if entry and entry != filename and _canon(entry) == target]
+            if entry and entry != filename and filename_match_key(entry) == target]
         if len(candidates) == 1:
             return os.path.join(dir_path, candidates[0]) if dir_path != "." or "/" in path else candidates[0]
         return None

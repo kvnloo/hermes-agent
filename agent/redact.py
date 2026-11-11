@@ -22,6 +22,7 @@ from agent.redact_headers import (
     _SECRET_HEADER_JSON_UNTERMINATED_RE, json_header_value_is_credential, redact_cookie_assignments,
     redact_header_credentials,
 )
+from agent.redact_pattern_shape import _pattern_structure
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +191,8 @@ _PREFIX_PATTERNS = [
     r"xapp-\d+-[A-Za-z0-9-]{10,}",      # Slack app-Level token
     r"xox[baprs]-[A-Za-z0-9-]{10,}",    # Slack bot/app/user tokens
     r"AIza[A-Za-z0-9_-]{30,}",          # Google API keys
+    r"GOCSPX-[A-Za-z0-9_-]{8,}",        # Google OAuth client secret (pasted client_secret.json, #64351)
+    r"ya29\.(?:[a-z]\.)?[A-Za-z0-9_-]{20,}",  # Google OAuth access token: user a0…, service-account c., STS d. (#64351)
     r"pplx-[A-Za-z0-9]{10,}",           # Perplexity
     r"fal_[A-Za-z0-9_-]{10,}",          # Fal.ai
     r"fc-[A-Za-z0-9]{10,}",             # Firecrawl
@@ -408,7 +411,7 @@ _STRONG_KEY_KEYWORD_RE = re.compile(
 )
 # Password-class keys mask any literal value; for other keys a value that starts like ``$HOME/...``,
 # ``/usr/...`` or ``~/...`` references a variable or a path, not a credential, even under a strong key
-# (``SSH_AUTH_SOCK=$HOME/.ssh/agent.sock``, ``DOCKER_AUTH_CONFIG=/home/u/.docker``).
+# (``SSH_AUTH_SOCK=$HOME/.ssh/agent.sock``, ``DOCKER_AUTH_CONFIG=<private:local-path>/.docker``).
 _PASSWORD_KEY_RE = re.compile(r"passwd|password|pass|pw", re.IGNORECASE)
 # Anchored on both ends: the whole value must be a ``$VAR``/``${VAR}`` reference, a ``~/``
 # path, or an absolute path — not merely a string whose FIRST character is one of those.
@@ -424,7 +427,7 @@ _PATH_OR_VAR_VALUE_RE = re.compile(rf"^(?:{_SHELL_VAR_REF}|\$\(|~|/)(?:[\w./:-]|
 # ``$VAR`` / ``$(cmd`` are unambiguous references. A ``/``- or ``~``-led value is a path only
 # while every segment reads like one: a 16+ char segment mixing case and digits with no ``.``
 # (``/wJalrXUtnFEMIK7MDENG/bPxRf…``) is a secret that happens to start with a path character,
-# whereas ``/home/u/.docker`` / ``~/.ssh/id_rsa`` / ``S.gpg-agent.ssh`` never clear that bar.
+# whereas ``<private:local-path>/.docker`` / ``~/.ssh/id_rsa`` / ``S.gpg-agent.ssh`` never clear that bar.
 _OPAQUE_PATH_SEGMENT_RE = re.compile(r"(?=[^.]*[a-z])(?=[^.]*[A-Z])(?=[^.]*[0-9])[^.]{16,}")
 
 
@@ -517,7 +520,7 @@ def _should_redact_assignment(key: str, value: str, *, check_keyword: bool) -> b
     password_key = _has_word_bounded_keyword(key, _PASSWORD_KEY_RE) or _has_password_keyword(key)
     if _PATH_OR_VAR_VALUE_RE.match(value) and not password_key:
         # ``$VAR`` is an unambiguous reference. A bare ``/...`` or ``~...`` is not:
-        # ``/home/u/.docker`` and ``/8f3kd9sKd0als...`` have the same shape, so every
+        # ``<private:local-path>/.docker`` and ``/8f3kd9sKd0als...`` have the same shape, so every
         # segment has to look like a path (see _OPAQUE_PATH_SEGMENT_RE) before the
         # value is treated as configuration.
         if value[0] == "$" or not any(_OPAQUE_PATH_SEGMENT_RE.fullmatch(seg) for seg in value.split("/")):
@@ -710,7 +713,7 @@ _DB_CONNSTR_RE = re.compile(
 )
 
 # Bare-token URL credential ``scheme://TOKEN@host`` (``git remote set-url
-# https://PASSWORD@github.com/...``): unambiguously a secret, since round-trip
+# https://<private:email>/...``): unambiguously a secret, since round-trip
 # URLs (OAuth callbacks, magic links) carry tokens in the QUERY STRING, never
 # bare userinfo. ``user:pass@`` passes through (class forbids ``:``); DB schemes
 # belong to _DB_CONNSTR_RE. 8+ char floor skips short usernames; the class
@@ -718,7 +721,7 @@ _DB_CONNSTR_RE = re.compile(
 # The class also forbids ``"``: a double quote is not URL userinfo, and
 # ``https://schema.org","@type`` is a JSON string boundary, not a credential
 # (src#903). A comma stays legal userinfo.
-# This is the ``git remote set-url origin https://PASSWORD@github.com/...`` shape from issue #6396 — a
+# This is the ``git remote set-url origin https://<private:email>/...`` shape from issue #6396 — a
 # single opaque credential in the userinfo position with NO ``user:pass`` colon. The colon form's
 # PASSWORD is masked separately by _redact_userinfo_passwords (issue #125664) — #34029's pass-through
 # was about query-string round-trip tokens (magic links / OAuth callbacks / pre-signed URLs live in
@@ -865,7 +868,11 @@ def _is_opaque_prefixed_token(token: str) -> bool:
 
 def _mask_prefix_match(m: "re.Match[str]", mask) -> str:
     glued = m.start() > 0 and m.string[m.start() - 1] in "-_"
-    return m.group(0) if glued and not _is_opaque_prefixed_token(m.group(1)) else mask(m.group(1))
+    token = m.group(1)
+    # Google OAuth prefixes are distinctive even when base64url separators break every long run.
+    if glued and not token.startswith(("GOCSPX-", "ya29.")) and not _is_opaque_prefixed_token(token):
+        return m.group(0)
+    return mask(token)
 
 # Zhipu API keys use an unprefixed ``id.secret`` form. Keep this deliberately
 # provider-shaped instead of applying a generic high-entropy dotted-token rule:
@@ -1705,9 +1712,10 @@ def _is_under_hermes_home(path: str) -> bool:
     so the resolve cost stays off the per-token command scan.
     """
     from agent.file_safety import _hermes_dirs
-
+    from tools.environments.sandbox_scope import sandbox_lexical_path
+    # A hosted path names a file in the sandbox: judged as written (never empty), not resolved on this host.
     try:
-        target = os.path.normcase(os.path.realpath(os.path.expanduser(path)))
+        target = os.path.normcase(sandbox_lexical_path(path) or os.path.realpath(os.path.expanduser(path)))
     except (OSError, ValueError):
         return False
     for home in _hermes_dirs():
@@ -1835,62 +1843,6 @@ def _extract_literal_prefix(pattern: str) -> str:
         if ch in meta:
             return pattern[:i]
     return pattern
-
-
-def _skip_char_class(pattern: str, i: int) -> int:
-    """Given ``pattern[i] == "["``, return the index just past the closing ``]``."""
-    i += 2 if pattern[i + 1:i + 2] == "]" else 1  # a leading "]" is literal
-    while i < len(pattern) and pattern[i] != "]":
-        i += 2 if pattern[i] == "\\" else 1
-    return i
-
-
-def _unbounded_quantifier_follows(pattern: str, j: int) -> bool:
-    """True if an open-ended quantifier (``*``, ``+``, ``{m,}``) starts at ``pattern[j]``."""
-    if j >= len(pattern):
-        return False
-    if pattern[j] in "*+":
-        return True
-    if pattern[j] == "{":
-        k = pattern.find("}", j)
-        body = pattern[j + 1:k] if k != -1 else ""
-        return body[:-1].isdigit() and body.endswith(",")  # {m,} is open-ended; {m} / {m,n} bounded
-    return False
-
-
-def _pattern_structure(pattern: str) -> tuple[bool, bool]:
-    """One scan → ``(has_top_level_alternation, has_nested_unbounded_repeat)``.
-
-    Top-level ``|`` defeats the literal-prefix guarantee (in ``ab|.*`` the prefix
-    binds only the first branch; ``ab(?:x|y)`` is fine). An unbounded quantifier
-    on a group containing one (``(a+)+``, ``(a{2,})+``) is the canonical ReDoS
-    shape. Structural only; overlapping branches (``(a|aa)+``) are not detected.
-    """
-    top_level_alt = nested = False
-    contains_unbounded = [False]  # per open group: does it contain an unbounded repeat?
-    i = 0
-    while i < len(pattern):
-        ch = pattern[i]
-        if ch == "\\":
-            i += 2
-            continue
-        if ch == "[":
-            i = _skip_char_class(pattern, i)
-        elif ch == "(":
-            contains_unbounded.append(False)
-        elif ch == ")":
-            inner = contains_unbounded.pop() if len(contains_unbounded) > 1 else False
-            if inner and _unbounded_quantifier_follows(pattern, i + 1):
-                nested = True
-            contains_unbounded[-1] = contains_unbounded[-1] or inner
-        elif ch == "|" and len(contains_unbounded) == 1:
-            top_level_alt = True
-        elif _unbounded_quantifier_follows(pattern, i):
-            contains_unbounded[-1] = True
-            if ch == "{":
-                i = pattern.find("}", i)  # skip the {m,} body
-        i += 1
-    return top_level_alt, nested
 
 
 def _has_top_level_alternation(pattern: str) -> bool:
