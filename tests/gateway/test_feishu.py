@@ -1509,7 +1509,7 @@ class TestWebhookSecurity(unittest.TestCase):
         encrypt_key = "test_secret"
         adapter = self._make_adapter(encrypt_key)
         body = b'{"type":"event"}'
-        timestamp = "1700000000"
+        timestamp = str(int(time.time()))
         nonce = "abc123"
         content = f"{timestamp}{nonce}{encrypt_key}" + body.decode("utf-8")
         sig = hashlib.sha256(content.encode("utf-8")).hexdigest()
@@ -1519,7 +1519,7 @@ class TestWebhookSecurity(unittest.TestCase):
     def test_rate_limit_resets_after_window_expires(self):
         from plugins.platforms.feishu.adapter import _FEISHU_WEBHOOK_RATE_LIMIT_MAX, _FEISHU_WEBHOOK_RATE_WINDOW_SECONDS
         adapter = self._make_adapter()
-        ip = "10.0.0.3"
+        ip = "<private:lan-ipv4>"
         for _ in range(_FEISHU_WEBHOOK_RATE_LIMIT_MAX):
             adapter._check_webhook_rate_limit(ip)
         self.assertFalse(adapter._check_webhook_rate_limit(ip))

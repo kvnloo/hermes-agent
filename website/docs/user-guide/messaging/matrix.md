@@ -322,6 +322,15 @@ Only enable notices when a trusted human workflow really sends `m.notice`:
 MATRIX_PROCESS_NOTICES=true
 ```
 
+Processed notices count as bot messages: they use the gateway's bot loop guard
+and never get a pairing reply. Any Matrix user can send `m.notice`, so it grants
+no access: a notice sender still needs `MATRIX_ALLOWED_USERS` (or another human rung).
+The loop guard also ends the exchange: by default, after Hermes answers a notice
+sender, that sender's next notice gets no reply until someone sends a regular
+message in the room or the room has gone 10 minutes without a notice. Set
+`gateway.bot_loop_guard.bot_replies_expect_reply: true` in `config.yaml` for a
+workflow that needs back-and-forth (still capped at `max_hops`, default 4).
+
 Outbound whole-room notifications are disabled by default. Keep
 `MATRIX_ALLOW_ROOM_MENTIONS=false` unless the bot is explicitly allowed to wake
 the whole room with `@room`.
@@ -788,7 +797,7 @@ services:
       MATRIX_DEVICE_ID: "HERMES_BOT"
 
       # Proxy mode — forward to host agent
-      GATEWAY_PROXY_URL: "http://192.168.1.100:8642"
+      GATEWAY_PROXY_URL: "http://<private:lan-ipv4>:8642"
       GATEWAY_PROXY_KEY: "your-secret-key-here"
     volumes:
       - ./matrix-store:/root/.hermes/platforms/matrix/store
@@ -819,7 +828,7 @@ Proxy mode is configured on the **container side** (the thin gateway):
 
 | Setting | Description |
 |---------|-------------|
-| `GATEWAY_PROXY_URL` | URL of the remote Hermes API server (e.g., `http://192.168.1.100:8642`) |
+| `GATEWAY_PROXY_URL` | URL of the remote Hermes API server (e.g., `http://<private:lan-ipv4>:8642`) |
 | `GATEWAY_PROXY_KEY` | Bearer token for authentication (must match `API_SERVER_KEY` on the host) |
 | `gateway.proxy_url` | Same as `GATEWAY_PROXY_URL` but in `config.yaml` |
 

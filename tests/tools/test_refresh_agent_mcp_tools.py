@@ -100,12 +100,13 @@ def test_refresh_preserves_memory_provider_and_context_engine_tools(monkeypatch)
     assert added == {"mcp_new_server_tool"}
 
 
-def test_refresh_does_not_reinject_disabled_memory_provider_tools(monkeypatch):
+@pytest.mark.parametrize("disabled_toolset", ["memory", "all", "*"])
+def test_refresh_does_not_reinject_disabled_memory_provider_tools(monkeypatch, disabled_toolset):
     """A refresh removes stale provider tools when memory becomes disabled."""
     agent = _agent(
         ["read_file", "memory_search"],
         enabled=["all"],
-        disabled=["memory"],
+        disabled=[disabled_toolset],
     )
     agent._memory_manager = types.SimpleNamespace(
         get_all_tool_schemas=lambda: [
@@ -420,7 +421,7 @@ def test_resume_on_another_surface_restores_the_pinned_tool_bytes(monkeypatch, t
 
     sent = _agent([])
     sent.tools = [_tool("read_file"), _described("delegate_task", "delegate", group={"type": "string"}),
-                  _described("skill_manage", "lands in /home/u/.hermes/skills"),
+                  _described("skill_manage", "lands in <private:local-path>/.hermes/skills"),
                   _described("tool_search", "Search 6 additional tools.")]
     static = {"skill_manage": _described("skill_manage", "lands in the profile's skills dir")["function"]}
     monkeypatch.setattr(registry_mod.registry, "get_all_entries",

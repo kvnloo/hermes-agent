@@ -1210,7 +1210,7 @@ class TestInboundAttachments:
         event["tags"].extend([
             [
                 "imeta",
-                "url https://user:password@test.relay/media/private.bin",
+                "url https://user:<private:email>/media/private.bin",
                 "x " + "a" * 64,
                 "size 1",
                 "filename private.bin",
@@ -2825,7 +2825,7 @@ class TestInboundMediaAuthorizationGate:
     @pytest.mark.asyncio
     async def test_send_to_platform_live_buzz_delivers_all_media(self, monkeypatch, tmp_path):
         from gateway.config import Platform
-        from tools.send_message_tool import _send_to_platform
+        from gateway.outbound.send import _send_to_platform
 
         first = tmp_path / "first.txt"
         second = tmp_path / "second.pdf"

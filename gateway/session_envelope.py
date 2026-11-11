@@ -258,7 +258,7 @@ def _snapshot_native(runner, event, provenance, fresh_roles=False, encoded_sourc
         envelope['event']['inherit_channel_pin'] = True
     if metadata := _native_metadata(event):
         envelope['event']['metadata'] = metadata
-    # COMMAND that passed admission is path text (``/Users/x is broken``): replay it as text.
+    # COMMAND that passed admission is path text (``<private:local-path> is broken``): replay it as text.
     if event.message_type not in (MessageType.TEXT, MessageType.COMMAND):
         envelope['message_type'] = event.message_type.value
     if event.media_urls:
@@ -314,6 +314,8 @@ def restore_native(payload, runner=None):
                         message_type=MessageType(envelope.get('message_type', 'text')),
                         media_urls=restore_native_media(envelope.get('media', [])),
                         **deepcopy(envelope['event']))
+    from gateway.session_moa_turn import restore_moa_turn
+    restore_moa_turn(envelope, event)
     if 'automation' in envelope:
         event.internal = True
         if envelope['automation'].get('heartbeat'):

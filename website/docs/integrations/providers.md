@@ -1022,7 +1022,7 @@ If you can't use mirrored mode, find the Windows host IP from inside WSL2 and us
 ```bash
 # Get the Windows host IP (the default gateway of WSL2's virtual network)
 ip route show | grep -i default | awk '{ print $3 }'
-# Example output: 172.29.192.1
+# Example output: <private:lan-ipv4>
 ```
 
 Use that IP in your Hermes config:
@@ -1031,7 +1031,7 @@ Use that IP in your Hermes config:
 model:
   default: qwen2.5-coder:32b
   provider: custom
-  base_url: http://172.29.192.1:11434/v1   # Windows host IP, not localhost
+  base_url: http://<private:lan-ipv4>:11434/v1   # Windows host IP, not localhost
 ```
 
 :::tip Dynamic helper
@@ -1084,7 +1084,7 @@ From inside WSL2, test that you can reach your model server:
 ```bash
 # Replace URL with your server's address and port
 curl http://localhost:11434/v1/models          # Mirrored mode
-curl http://172.29.192.1:11434/v1/models       # NAT mode (use your actual host IP)
+curl http://<private:lan-ipv4>:11434/v1/models       # NAT mode (use your actual host IP)
 ```
 
 If you get a JSON response listing your models, you're good. Use that same URL as the `base_url` in your Hermes config.
@@ -1337,7 +1337,11 @@ providers:
 
 Each entry accepts: `api` (the endpoint base URL — `base_url`/`url` are accepted aliases), `name` (optional display name; defaults to the dict key), `key_env` or inline `api_key` or `key_cmd` (see below), `transport` (`chat_completions` / `anthropic_messages` / `codex_responses`), `default_model`, `models`, `context_length`, `discover_models`, `extra_body`, `extra_headers`, `session_affinity_header` (name of a header that carries the conversation id, for session-aware proxies; off unless set), `ssl_ca_cert` / `ssl_verify`, `catalog_provider` (see below), and `enabled: false` to hide an entry without deleting it.
 
-An entry keyed like a built-in provider (`openrouter:`, `Anthropic:`, `deepseek:`, in any case) that sets its own `api`/`base_url` **is** what that name means: `--provider openrouter`, `/model`, `hermes model` and the dashboard save it as `custom:openrouter` and every turn goes to your endpoint. When the entry declares a key (`api_key` or `key_env`), that key is used and the built-in's env key is never sent; an entry with no key falls back to the built-in's env key, the same as `custom:<name>`. A same-named block without an endpoint (for example `providers.openrouter: {request_timeout_seconds: 300}`) only tunes the built-in. `hermes doctor` warns when `model.provider` names a built-in that such an entry takes over.
+An entry keyed like a built-in provider (`openrouter:`, `Anthropic:`, `deepseek:`, in any case) that sets its own `api`/`base_url` **is** what that name means: `--provider openrouter`, `/model`, `hermes model` and the dashboard save it as `custom:openrouter` and every turn goes to your endpoint. When the entry declares a key (`api_key`, `key_env` or `key_cmd`), that key is used and the built-in's own key is never sent. An entry with no key gets the built-in's env and pooled keys only while its address is on the built-in's own host (scheme, host and port); anywhere else (a proxy, a mirror, another region's host such as Kimi's `.cn` endpoint) it sends no key, because a built-in's key is never sent to a host other than its own unless you say so. To use the built-in's key on your endpoint, name it: `key_env: DEEPSEEK_API_KEY` (the built-in's variable), or add the endpoint's key with `hermes auth add deepseek` while the entry is configured, which records the entry's address. A same-named block without an endpoint (for example `providers.openrouter: {request_timeout_seconds: 300}`) only tunes the built-in. `hermes doctor` warns when `model.provider` names a built-in that such an entry takes over.
+
+:::note Migration: built-in keys and same-named entries
+Earlier releases sent the built-in's env key (for example `DEEPSEEK_API_KEY`) to a key-less `providers.deepseek` entry on any address. Now that key stays on the built-in's own host. If such an entry now gets `401`, add `key_env: DEEPSEEK_API_KEY` (use your provider's variable) to the entry. Hermes logs one warning per entry naming the remedy when this happens. Pooled keys added before addresses were recorded (`hermes auth add`, the dashboard) for a built-in's pool belong to the built-in's own address. To use one on the entry's host, re-add it with `hermes auth add <name>` while the entry is configured.
+:::
 
 #### Command-minted credentials (`key_cmd`)
 

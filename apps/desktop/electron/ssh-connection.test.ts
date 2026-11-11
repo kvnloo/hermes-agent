@@ -23,6 +23,7 @@ import {
   hostArgs,
   redactSecrets,
   REMOTE_PROBE_TIMEOUT_SECS,
+  resolveSshBudgetMs,
   runSsh,
   SSH_ERROR,
   SshConnection,
@@ -67,7 +68,7 @@ test('redactSecrets handles null/undefined and non-secret text untouched', () =>
 test('redactSecrets masks a credential glued into an ssh target string', () => {
   // Real incident: password typed into the host field surfaced verbatim in
   // desktop.log and a public debug share.
-  const line = 'connecting (no-mux) to root@100.84.204.123:Luisclawy2026:22'
+  const line = 'connecting (no-mux) to root@<private:tailnet-ipv4>:Luisclawy2026:22'
   const out = redactSecrets(line)
   assert.ok(!out.includes('Luisclawy2026'), 'credential must be masked')
   assert.match(out, /root@100\.84\.204\.123:<redacted>:22/)
@@ -79,8 +80,8 @@ test('redactSecrets masks a credential glued into an ssh target string', () => {
 
 test('redactSecrets leaves legitimate ssh target logging untouched', () => {
   assert.equal(
-    redactSecrets('connecting (no-mux) to root@100.84.204.123:22'),
-    'connecting (no-mux) to root@100.84.204.123:22'
+    redactSecrets('connecting (no-mux) to root@<private:tailnet-ipv4>:22'),
+    'connecting (no-mux) to root@<private:tailnet-ipv4>:22'
   )
   assert.equal(
     redactSecrets('opening control master to alice@box.example.com:2222'),
@@ -241,7 +242,7 @@ test('classifySshError detects a changed host key (fail-closed)', () => {
     SSH_ERROR.HOST_KEY_CHANGED
   )
   assert.equal(classifySshError('Host key verification failed.'), SSH_ERROR.HOST_KEY_CHANGED)
-  assert.equal(classifySshError('Offending ECDSA key in /home/u/.ssh/known_hosts:5'), SSH_ERROR.HOST_KEY_CHANGED)
+  assert.equal(classifySshError('Offending ECDSA key in <private:local-path>/.ssh/known_hosts:5'), SSH_ERROR.HOST_KEY_CHANGED)
 })
 
 test('classifySshError detects auth failure', () => {
@@ -1102,11 +1103,11 @@ test('validateSshTarget rejects whitespace in host (pasted ssh command)', () => 
 
 test('validateSshTarget rejects a password glued into the host field', () => {
   // Real incident shape: user typed host:PASSWORD (port parsed off upstream).
-  assert.throws(() => validateSshTarget('100.84.204.123:hunter2', 'root', 22), /password|":" segment/i)
+  assert.throws(() => validateSshTarget('<private:tailnet-ipv4>:hunter2', 'root', 22), /password|":" segment/i)
 
   // The thrown message must not echo the credential verbatim.
   try {
-    validateSshTarget('100.84.204.123:hunter2', 'root', 22)
+    validateSshTarget('<private:tailnet-ipv4>:hunter2', 'root', 22)
     assert.fail('expected throw')
   } catch (err) {
     assert.ok(!String(err.message).includes('hunter2'), 'error message must not leak the credential')
@@ -1131,7 +1132,7 @@ test('validateSshTarget still accepts bare IPv6 hosts', () => {
 
 test('validateSshTarget accepts valid targets', () => {
   assert.doesNotThrow(() => validateSshTarget('my-host.example.com', 'alice', 22))
-  assert.doesNotThrow(() => validateSshTarget('192.168.1.1', '', 2222))
+  assert.doesNotThrow(() => validateSshTarget('<private:lan-ipv4>', '', 2222))
   assert.doesNotThrow(() => validateSshTarget('::1', 'root', 22))
 })
 
@@ -1646,4 +1647,64 @@ test('#103288: every spawn uses the injected sshBinary; the default stays bare s
   const plain = createSshProbeConnection({ host: 'box', user: 'me' }, { spawnFn })
   await plain.open()
   assert.deepEqual([...new Set(commands)], ['ssh'])
+})
+
+test('#132508: resolveSshBudgetMs takes whole seconds, caps at 120s and rejects everything else', () => {
+  assert.equal(resolveSshBudgetMs('45'), 45_000)
+  assert.equal(resolveSshBudgetMs(' 60 '), 60_000)
+  assert.equal(resolveSshBudgetMs(30), 30_000)
+  assert.equal(resolveSshBudgetMs('999999'), 120_000)
+
+  // A partly numeric value must not be read as its numeric prefix: `45s`
+  // taken as 45 of the wrong unit would make the boot loop worse, not better.
+  for (const bad of ['45s', '1.5', '0', '-5', 'nope', '', '1e3', undefined, null, 1.5, Number.NaN]) {
+    assert.equal(resolveSshBudgetMs(bad), undefined, `${String(bad)} must keep the default`)
+  }
+})
+
+test('#132508: a configured budget reaches ssh as ConnectTimeout and bounds the local child', async () => {
+  const seen: { args: string[] }[] = []
+
+  const spawnFn = (_cmd: string, args: string[]) => {
+    seen.push({ args })
+
+    return fakeChild({ code: 0 })
+  }
+
+  const slow = new SshConnection(
+    { host: 'box', user: 'me' },
+    {
+      spawnFn,
+      mux: false,
+      connectTimeoutMs: resolveSshBudgetMs('45'),
+      forwardTimeoutMs: resolveSshBudgetMs('60')
+    }
+  )
+
+  assert.equal(slow._connectTimeoutMs, 45_000)
+  assert.equal(slow._forwardTimeoutMs, 60_000)
+  await slow.open()
+  assert.ok(seen.length > 0, 'open must spawn ssh')
+  assert.ok(
+    seen.every(({ args }) => args.includes('ConnectTimeout=45')),
+    'every ssh spawn must carry the configured ConnectTimeout'
+  )
+
+  // An unusable value resolves to undefined, which keeps the 15s default.
+  seen.length = 0
+
+  const fallback = new SshConnection(
+    { host: 'box', user: 'me' },
+    {
+      spawnFn,
+      mux: false,
+      connectTimeoutMs: resolveSshBudgetMs('45s'),
+      forwardTimeoutMs: resolveSshBudgetMs('nope')
+    }
+  )
+
+  assert.equal(fallback._connectTimeoutMs, 15_000)
+  assert.equal(fallback._forwardTimeoutMs, 15_000)
+  await fallback.open()
+  assert.ok(seen.every(({ args }) => args.includes('ConnectTimeout=15')))
 })

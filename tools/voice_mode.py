@@ -336,13 +336,13 @@ def detect_audio_environment() -> dict:
                 "Running in WSL without a PulseAudio bridge -- TTS playback "
                 "will use the PowerShell/Media.SoundPlayer fallback. "
                 "Voice INPUT (recording) still requires a PulseAudio bridge:\n"
-                "  1. Set PULSE_SERVER=unix:/mnt/wslg/PulseServer\n"
+                "  1. Set PULSE_SERVER=unix:<private:mount-path>/PulseServer\n"
                 "  2. Create ~/.asoundrc pointing ALSA at PulseAudio\n"
                 "  3. Verify with: arecord -d 3 test.wav && aplay test.wav")
         else:
             warnings.append(
                 "Running in WSL -- audio requires a forwarded sound server.\n"
-                "  PulseAudio: export PULSE_SERVER=unix:/mnt/wslg/PulseServer\n"
+                "  PulseAudio: export PULSE_SERVER=unix:<private:mount-path>/PulseServer\n"
                 "  PipeWire:   export PIPEWIRE_REMOTE=$XDG_RUNTIME_DIR/pipewire-0\n"
                 "  Then verify: arecord -d 3 test.wav && aplay test.wav")
 
@@ -1138,8 +1138,8 @@ def _play_audio_file_impl(file_path: str) -> bool:
 
 
 # ── Barge-in — detect the user speaking over TTS playback ──
-# Public API kept from main: the per-playback barge monitor (rolling-floor VAD). No in-tree
-# caller since full_duplex_listen took over the voice path, but plugins may import it.
+# Public API: plugins may import it (restored on purpose in 057681739f); not dead code.
+# The per-playback barge monitor (rolling-floor VAD); full_duplex_listen drives the in-tree voice path.
 def listen_for_speech(
     should_stop: Callable[[], bool],
     threshold: Optional[int] = None,

@@ -349,7 +349,6 @@ class TestCloudMetadataEndpoint:
 def _clear_session(key):
     """Replace for removed clear_session() — directly clear internal state."""
     approval_module._session_approved.pop(key, None)
-    approval_module._pending.pop(key, None)
 
 
 class TestCredentialExfilAndInvisibleChars:
@@ -668,7 +667,7 @@ class TestWindowsAbsolutePathFolding:
         monkeypatch.setenv("HOME", r"C:\Users\tester")
         for cmd in (
             r"cat key >> C:\Users\tester\.ssh\authorized_keys",
-            "cat key >> C:/Users/tester/.ssh/authorized_keys",
+            "cat key >> C:<private:local-path>/.ssh/authorized_keys",
             r"echo 'pwned' > C:\Users\tester\.bashrc",
         ):
             dangerous, key, _ = detect_dangerous_command(cmd)
@@ -1197,7 +1196,7 @@ class TestLaunchctlGatewayLifecycle:
         entirely, restarting 4 gateways with zero approval."""
         cmd = (
             "uid=$(id -u); for item in 'ai.hermes.gateway-apollo:/a.plist' "
-            "'ai.hermes.gateway:/Users/botuser/Library/LaunchAgents/ai.hermes.gateway.plist'; "
+            "'ai.hermes.gateway:<private:local-path>/Library/LaunchAgents/ai.hermes.gateway.plist'; "
             "do label=${item%%:*}; plist=${item#*:}; "
             'launchctl bootout "gui/$uid/$label"; '
             'launchctl bootstrap "gui/$uid" "$plist"; done'
@@ -1542,7 +1541,6 @@ class TestApprovalTimeoutIsNotConsent:
         mod._gateway_notify_cbs.clear()
         mod._session_approved.clear()
         mod._permanent_approved.clear()
-        mod._pending.clear()
 
         self._saved_env = {
             k: os.environ.get(k)

@@ -406,10 +406,6 @@ def test_terminal_smart_deny_pending_payload_is_one_operation(gw_session, monkey
     assert result["status"] == "pending_approval"
     assert result["smart_denied"] is True
     assert result["allow_permanent"] is False
-    with A._lock:
-        pending = dict(A._pending[gw_session])
-    assert pending["smart_denied"] is True
-    assert pending["allow_permanent"] is False
 
 
 def test_execute_code_smart_deny_pending_payload_is_one_operation(gw_session, monkeypatch):
@@ -421,10 +417,6 @@ def test_execute_code_smart_deny_pending_payload_is_one_operation(gw_session, mo
     assert result["status"] == "pending_approval"
     assert result["smart_denied"] is True
     assert result["allow_permanent"] is False
-    with A._lock:
-        pending = dict(A._pending[gw_session])
-    assert pending["smart_denied"] is True
-    assert pending["allow_permanent"] is False
 
 
 def test_terminal_serializes_smart_deny_pending_capabilities(monkeypatch):
@@ -476,7 +468,7 @@ def test_env_scrub_hermes_allowlist_and_secret_blocks():
         "HERMES_BASE_URL": "https://x", "HERMES_INTERACTIVE": "1",
         "HERMES_KANBAN_TASK": "t_parent",
         # secret substrings (incl. new DSN/WEBHOOK) → dropped
-        "SENTRY_DSN": "https://a@s.io/1", "SLACK_WEBHOOK": "https://h/x",
+        "SENTRY_DSN": "https://<private:email>/1", "SLACK_WEBHOOK": "https://h/x",
         "OPENAI_API_KEY": "sk", "GITHUB_TOKEN": "ghp",
         # safe prefix → kept; uncategorized → dropped
         "PATH": "/usr/bin", "RANDOM_X": "y",
