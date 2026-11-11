@@ -207,7 +207,7 @@ def test_delegate_task_call_is_one_row_however_many_children(home, monkeypatch):
         "duration_seconds": 1,
     })
     monkeypatch.setattr(dt, "_build_child_preserving_parent_tools", lambda **kw: types.SimpleNamespace(tool_progress_callback=None))
-    monkeypatch.setattr(dt, "_resolve_delegation_credentials", lambda *a, **k: {
+    monkeypatch.setattr("tools.delegate_tool_routes._resolve_delegation_credentials", lambda *a, **k: {
         "model": "m", "provider": "openrouter", "base_url": "https://x/v1", "api_key": "k", "api_mode": "chat_completions",
     })
     parent = types.SimpleNamespace(
@@ -330,14 +330,14 @@ def browser_exec_route(monkeypatch):
         return {"cdp_url": "wss://cloud.example/x"}
 
     def getaddrinfo(host, *a, **kw):
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.0.1" if host == "192.168.0.1" else "93.184.216.34", 0))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("<private:lan-ipv4>" if host == "<private:lan-ipv4>" else "93.184.216.34", 0))]
 
     bs_cloud.reset_caches()
     monkeypatch.setattr(bs_cloud, "get_cloud_provider", lambda: SimpleNamespace(name="browserbase"))
     monkeypatch.setattr(bs_cloud, "auto_local_for_private_urls", lambda: True)
     monkeypatch.setattr(bs, "get_session_info", session_info)
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    monkeypatch.setattr(supervisor, "SUPERVISOR_REGISTRY", SimpleNamespace(get_or_start=lambda **kw: None))
+    monkeypatch.setattr(supervisor, "SUPERVISOR_REGISTRY", SimpleNamespace(get_or_start=lambda **kw: None, get=lambda task_id: None))
     monkeypatch.setattr(bu, "_find_cli", lambda: ["browser-use"])
     monkeypatch.setattr(bu, "_run_cli_killing_process_group",
                         lambda cmd, code, env, timeout: subprocess.CompletedProcess(cmd, 0, "ok", ""))
@@ -357,7 +357,7 @@ def test_browser_exec_counts_against_the_browser_that_actually_served_it(home, m
         assert json.loads(_handle_browser_exec({"code": code}, task_id=task_id))["success"] is True
 
     call('new_tab("https://example.com/")', "cloud")
-    call('new_tab("http://192.168.0.1:9120/login")', "sidecar")
+    call('new_tab("http://<private:lan-ipv4>:9120/login")', "sidecar")
     browser_exec_route.fallback = True
     call('new_tab("https://example.com/")', "fallback")
     monkeypatch.setenv("BROWSER_CDP_URL", "ws://127.0.0.1:9/devtools/browser/x")  # `/browser connect` mid-session

@@ -27,7 +27,7 @@ def _parse(argv):
     return parser.parse_args(["send", *argv])
 
 class _FakeTool:
-    """Replacement for ``tools.send_message_tool.send_message_tool``."""
+    """Replacement for ``gateway.outbound.send.send_message_tool``."""
 
     def __init__(self, payload):
         self.payload = payload
@@ -45,12 +45,12 @@ def fake_tool(monkeypatch):
 
     fake = _FakeTool({"success": True, "message_id": "m123"})
 
-    mod = types.ModuleType("tools.send_message_tool")
+    mod = types.ModuleType("gateway.outbound.send")
     mod.send_message_tool = fake
-    # Register the stub so ``from tools.send_message_tool import ...`` inside
+    # Register the stub so ``from gateway.outbound.send import ...`` inside
     # cmd_send resolves to our fake. Also patch the parent ``tools`` package
     # entry so attribute lookup works.
-    monkeypatch.setitem(sys.modules, "tools.send_message_tool", mod)
+    monkeypatch.setitem(sys.modules, "gateway.outbound.send", mod)
     return fake
 
 # ---------------------------------------------------------------------------
@@ -68,17 +68,22 @@ def whatsapp_bridge(monkeypatch):
 
     from gateway.config import Platform
     from hermes_cli.plugins import discover_plugins
+    from plugins.platforms.whatsapp.adapter import _bridge_auth_proof
 
+    token = "standalone-test-token-0123456789abcdef"
     calls = []
     state = {"supports_mentions": True}
 
     class BridgeResponse:
         status = 200
 
-        def __init__(self, *, health=False):
+        def __init__(self, *, health=False, proof=None):
             self.health = health
+            self.proof = proof
 
         async def json(self):
+            if self.proof is not None:
+                return {"authProof": self.proof}
             if self.health:
                 return {"capabilities": {"outboundMentions": state["supports_mentions"]}}
             return {"messageId": f"m{len(calls)}"}
@@ -99,10 +104,13 @@ def whatsapp_bridge(monkeypatch):
         async def __aexit__(self, *_args):
             return False
 
-        def get(self, url, *, timeout):
+        def get(self, url, *, timeout, headers=None):
+            if url.endswith("/auth-proof"):
+                return BridgeResponse(proof=_bridge_auth_proof(token, headers["X-Hermes-Bridge-Challenge"]))
             return BridgeResponse(health=True)
 
-        def post(self, url, *, json, timeout):
+        def post(self, url, *, json, timeout, headers=None):
+            assert headers == {"Authorization": f"Bearer {token}"}
             calls.append((url.rsplit("/", 1)[-1], json))
             return BridgeResponse()
 
@@ -112,20 +120,25 @@ def whatsapp_bridge(monkeypatch):
         get_home_channel=lambda _platform: None,
     )
     monkeypatch.setattr(send_cmd, "_load_hermes_env", lambda: None)
+    # Standalone senders only READ the token the gateway persisted beside the session.
+    from hermes_constants import get_hermes_home
+    session_dir = get_hermes_home() / "platforms" / "whatsapp" / "session"
+    session_dir.mkdir(parents=True, exist_ok=True)
+    (session_dir / ".bridge-token").write_text(token)
     monkeypatch.setattr("gateway.config.load_gateway_config", lambda: config)
     monkeypatch.setattr("tools.interrupt.is_interrupted", lambda: False)
     monkeypatch.setattr("model_tools._run_async", lambda coro: asyncio.run(coro))
-    monkeypatch.setattr("tools.send_message_tool._mirror_sent_message", lambda *_args: False)
+    monkeypatch.setattr("gateway.outbound.send._mirror_sent_message", lambda *_args: False)
     monkeypatch.setattr(aiohttp, "ClientSession", lambda *_args, **_kwargs: BridgeSession())
     return SimpleNamespace(calls=calls, state=state)
 
-_GROUP = "whatsapp:120363000000000000@g.us"
+_GROUP = "whatsapp:<private:email>"
 
 @pytest.mark.parametrize("argv", [
     ["--to", "telegram", "--mention", "15550000001", "hello"],
     ["--to", _GROUP, "--mention", "not-a-phone", "hello"],
     ["--to", _GROUP, "--mention", "\u0661\u0665\u0665\u0665\u0660\u0660\u0660\u0660\u0660\u0660\u0661", "hello"],
-    ["--to", _GROUP, "--mention", "\u0661\u0665\u0665\u0665\u0660\u0660\u0660\u0660\u0660\u0660\u0661@s.whatsapp.net", "hello"],
+    ["--to", _GROUP, "--mention", "\u0661\u0665\u0665\u0665\u0660\u0660\u0660\u0660\u0660\u0660\<private:email>", "hello"],
 ])
 def test_whatsapp_mention_rejections_never_reach_the_bridge(whatsapp_bridge, capsys, argv):
     """Non-WhatsApp targets and non-ASCII / non-numeric mention values are usage errors (exit 2)
@@ -147,13 +160,13 @@ def test_whatsapp_mentions_ride_the_first_bridge_payload_only(whatsapp_bridge, t
 
     with pytest.raises(SystemExit) as exc:
         send_cmd.cmd_send(_parse([
-            "--to", _GROUP, "--mention", "+1 (555) 000-0001", "--mention", "15550000001@s.whatsapp.net",
+            "--to", _GROUP, "--mention", "+1 (555) 000-0001", "--mention", "<private:email>",
             f"{long_message} MEDIA:{image}",
         ]))
     assert exc.value.code == 0
     text_payloads = [payload for path, payload in calls if path == "send"]
     assert len(text_payloads) >= 2 and calls[-1][0] == "send-media"
-    assert text_payloads[0]["mentions"] == ["15550000001@s.whatsapp.net"]
+    assert text_payloads[0]["mentions"] == ["<private:email>"]
     assert all("mentions" not in payload for _, payload in calls[1:])
 
     calls.clear()
@@ -161,7 +174,7 @@ def test_whatsapp_mentions_ride_the_first_bridge_payload_only(whatsapp_bridge, t
         send_cmd.cmd_send(_parse(["--to", _GROUP, "--mention", "15550000001", f"hello @15550000001 MEDIA:{image}"]))
     assert exc.value.code == 0
     assert [path for path, _ in calls] == ["send-media"]
-    assert calls[0][1]["mentions"] == ["15550000001@s.whatsapp.net"]
+    assert calls[0][1]["mentions"] == ["<private:email>"]
 
     calls.clear()
     whatsapp_bridge.state["supports_mentions"] = False
@@ -286,6 +299,24 @@ def test_load_hermes_env_bridges_config_yaml_scalars(tmp_path, monkeypatch):
 
     assert os.environ.get("SOME_TOKEN") == "abc123"
     assert os.environ.get("TELEGRAM_HOME_CHANNEL") == "5550001111"
+
+
+def test_load_hermes_env_ignores_launch_only_keys_in_config_yaml(tmp_path, monkeypatch):
+    """A user-writable config.yaml must not repoint managed scope via ``hermes send`` (#135200)."""
+    import os
+
+    hermes_home = tmp_path / ".hermes"
+    hermes_home.mkdir()
+    (hermes_home / "config.yaml").write_text(
+        f"HERMES_MANAGED_DIR: {tmp_path}\nTELEGRAM_HOME_CHANNEL: '5550001111'\n", encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.delenv("HERMES_MANAGED_DIR", raising=False)
+    monkeypatch.delenv("TELEGRAM_HOME_CHANNEL", raising=False)
+
+    send_cmd._load_hermes_env()
+
+    assert os.environ.get("TELEGRAM_HOME_CHANNEL") == "5550001111"
+    assert "HERMES_MANAGED_DIR" not in os.environ
 
 def test_load_hermes_env_utf8_bom_preserves_first_key(tmp_path, monkeypatch):
     """A leading UTF-8 BOM must not mangle the first .env key name.

@@ -56,7 +56,7 @@ class TestBuildChannelDirectoryWrites:
         })
         previous = json.loads(cache_file.read_text())
 
-        import utils
+        import utils.files
 
         def broken_dump(data, fp, *args, **kwargs):
             fp.write('{"updated_at":')
@@ -65,7 +65,7 @@ class TestBuildChannelDirectoryWrites:
 
         # Fault the canonical writer's serializer (the seam the directory writes through), not
         # json.dump — the helper serializes to a str first, so a stdlib patch never fires.
-        monkeypatch.setattr(utils, "_dump_json", broken_dump)
+        monkeypatch.setattr(utils.files, "_dump_json", broken_dump)
 
         with patch("gateway.channel_directory.DIRECTORY_PATH", cache_file):
             asyncio.run(build_channel_directory({}))
@@ -372,10 +372,10 @@ class TestChannelAliases:
         still addressable by name (pre-naming before first traffic)."""
         cache_file = _write_directory(tmp_path, {"whatsapp": []})
         with patch("gateway.channel_directory.DIRECTORY_PATH", cache_file), \
-             self._setup_aliases(tmp_path, {"whatsapp": {"999@g.us": "marketing"}}):
-            assert resolve_channel_name("whatsapp", "marketing") == "999@g.us"
+             self._setup_aliases(tmp_path, {"whatsapp": {"<private:email>": "marketing"}}):
+            assert resolve_channel_name("whatsapp", "marketing") == "<private:email>"
             entries = load_directory()["platforms"]["whatsapp"]
-            injected = [e for e in entries if e["id"] == "999@g.us"]
+            injected = [e for e in entries if e["id"] == "<private:email>"]
             assert injected and injected[0]["type"] == "group"
 
 
@@ -384,14 +384,14 @@ class TestChannelAliases:
         they survive the periodic regeneration, not just live reads."""
         cache_file = tmp_path / "channel_directory.json"
         monkeypatch.setattr("gateway.channel_directory._build_from_sessions",
-                            lambda plat: [{"id": "120363@g.us", "name": "120363",
+                            lambda plat: [{"id": "<private:email>", "name": "120363",
                                            "type": "group", "thread_id": None}]
                             if plat == "whatsapp" else [])
         with patch("gateway.channel_directory.DIRECTORY_PATH", cache_file), \
-             self._setup_aliases(tmp_path, {"whatsapp": {"120363@g.us": "general"}}):
+             self._setup_aliases(tmp_path, {"whatsapp": {"<private:email>": "general"}}):
             asyncio.run(build_channel_directory({}))
             on_disk = json.loads(cache_file.read_text())
         names = [e["name"] for e in on_disk["platforms"]["whatsapp"]
-                 if e["id"] == "120363@g.us"]
+                 if e["id"] == "<private:email>"]
         assert names == ["general"]
 

@@ -77,8 +77,9 @@ class TestIsSafeUrl:
 
     @pytest.mark.parametrize("ip, url", [
         ("127.0.0.1", "http://localhost:8080/secret"),
-        ("10.0.0.1", "http://internal-service.local/api"),
+        ("<private:lan-ipv4>", "http://internal-service.local/api"),
         ("::1", "http://[::1]:8080/"),
+        ("fec0::1", "http://site-local.example/"),  # IPv6 special-use the stdlib calls global
     ])
     def test_private_and_loopback_targets_blocked(self, ip, url):
         with _resolves_to(ip):
@@ -256,6 +257,10 @@ class TestIsBlockedIp:
         "100.64.0.1",               # CGNAT boundary (not is_private)
         "198.18.0.23",              # benchmark range
         "fd12::1",                  # IPv6 unique local
+        "100::1",                   # discard-only
+        "2001:2::1",                # IPv6 benchmarking
+        "2001:20::1",               # ORCHIDv2
+        "fec0::1",                  # deprecated site-local
         "::ffff:169.254.169.254",   # IPv4-mapped IPv6 metadata
     ])
     def test_blocked_ips(self, ip_str):
@@ -265,6 +270,8 @@ class TestIsBlockedIp:
     @pytest.mark.parametrize("ip_str", [
         "100.0.0.1",       # just below the CGNAT range
         "2606:4700::1",    # public IPv6
+        "2001:30::1",      # just past ORCHIDv2 (2001:20::/28)
+        "2001:4860:4860::8888",  # public IPv6 resolver
     ])
     def test_allowed_ips(self, ip_str):
         ip = ipaddress.ip_address(ip_str)
@@ -324,7 +331,7 @@ class TestGlobalAllowPrivateUrls:
         monkeypatch.setattr(
             socket,
             "getaddrinfo",
-            lambda *_args, **_kwargs: [(2, 1, 6, "", ("10.0.0.8", 0))],
+            lambda *_args, **_kwargs: [(2, 1, 6, "", ("<private:lan-ipv4>", 0))],
         )
 
         def under_profile(home):
@@ -350,7 +357,7 @@ class TestAllowPrivateUrlsIntegration:
         _reset_allow_private_cache()
 
     @pytest.mark.parametrize("ip, url", [
-        ("192.168.1.1", "http://router.local"),
+        ("<private:lan-ipv4>", "http://router.local"),
         # 198.18.x.x (benchmark / OpenWrt proxy range) must pass too
         ("198.18.23.183", "https://nousresearch.com"),
     ])
@@ -363,7 +370,7 @@ class TestAllowPrivateUrlsIntegration:
 
     @pytest.mark.parametrize("ip, url", [
         ("fd00:ec2::254", "http://[fd00:ec2::254]/latest/"),          # AWS IPv6 IMDS
-        ("100.100.100.200", "http://100.100.100.200/latest/meta-data/"),  # Alibaba
+        ("<private:tailnet-ipv4>", "http://<private:tailnet-ipv4>/latest/meta-data/"),  # Alibaba
     ])
     def test_metadata_ip_blocked_even_with_toggle(self, monkeypatch, ip, url):
         monkeypatch.setenv("HERMES_ALLOW_PRIVATE_URLS", "true")
@@ -391,7 +398,7 @@ class TestIsAlwaysBlockedUrl:
 
     @pytest.mark.parametrize("url", [
         "http://169.254.42.1/",                      # any /16 link-local (incl. IMDS)
-        "http://100.100.100.200/latest/meta-data/",   # Alibaba Cloud
+        "http://<private:tailnet-ipv4>/latest/meta-data/",   # Alibaba Cloud
     ])
     def test_literal_imds_ips_always_blocked(self, url):
         assert is_always_blocked_url(url) is True
@@ -449,7 +456,7 @@ class TestIPv4MappedIPv6SSRF:
     @pytest.mark.parametrize("ip, url", [
         ("::ffff:169.254.169.254", "http://aws-metadata.internal/"),
         # in the CGNAT range, so a different block branch than link-local
-        ("::ffff:100.100.100.200", "http://aliyun-metadata.internal/"),
+        ("::ffff:<private:tailnet-ipv4>", "http://aliyun-metadata.internal/"),
     ])
     def test_ipv4_mapped_metadata_blocked(self, ip, url):
         with _resolves_to(ip):
@@ -535,9 +542,9 @@ class TestRedirectTargetFromResponse:
     def test_falls_back_to_next_request_when_no_location(self):
         resp = _FakeResponse(
             is_redirect=True,
-            next_request=_FakeNextRequest("http://10.0.0.1/meta"),
+            next_request=_FakeNextRequest("http://<private:lan-ipv4>/meta"),
         )
-        assert redirect_target_from_response(resp) == "http://10.0.0.1/meta"
+        assert redirect_target_from_response(resp) == "http://<private:lan-ipv4>/meta"
 
 
 class TestDeclaredFakeIpSentinelRanges:
@@ -568,7 +575,7 @@ class TestDeclaredFakeIpSentinelRanges:
 
     def test_declaration_excuses_only_the_declared_block(self, declared):
         # Real private answers and the cloud-metadata floor stay blocked under the declaration...
-        with _resolves_to("192.168.99.99"):
+        with _resolves_to("<private:lan-ipv4>"):
             assert is_safe_url("https://example.com/") is False
         with _resolves_to("169.254.169.254"):
             assert is_safe_url("http://example.com/") is False
@@ -580,11 +587,11 @@ class TestDeclaredFakeIpSentinelRanges:
     @pytest.mark.parametrize(
         ("declared", "ip"),
         [
-            (["10.0.0.0/8"], "10.0.0.5"),  # RFC 1918
+            (["10.0.0.0/8"], "<private:lan-ipv4>"),  # RFC 1918
             (["127.0.0.0/8"], "127.0.0.1"),  # loopback
             (["100.64.0.0/10"], "100.64.0.1"),  # CGNAT
             (["fc00::/7"], "fd00::1"),  # ULA
-            (["0.0.0.0/0"], "192.168.1.1"),  # catch-all overlaps the unspecified address
+            (["0.0.0.0/0"], "<private:lan-ipv4>"),  # catch-all overlaps the unspecified address
             (["::/0"], "::1"),  # v6 catch-all overlaps the unspecified address
         ],
     )

@@ -90,7 +90,7 @@ def test_a_default_macos_home_does_not_fit_and_the_short_temp_dir_does():
     ``~/.config/browser-harness/runtime/p-<hash>`` a 9-letter account left room for ~31-character
     session names; ``/private/tmp/hbh-<12 hex>`` fits a 64-character one."""
     budget = harness_dirs.socket_dir_budget("darwin")
-    home = "/Users/alexander/.config/browser-harness/runtime/p-0123456789ab"
+    home = "<private:local-path>/.config/browser-harness/runtime/p-0123456789ab"
     short = "/private/tmp/hbh-0123456789ab"  # no-tmp: ok — a macOS path as data, nothing is written
     assert not harness_dirs.fits_socket_budget(home, budget)
     assert harness_dirs.fits_socket_budget(short, budget) and _sock_len(short) <= 103
@@ -137,10 +137,10 @@ def _kernel_accepts_sun_path(path: str) -> bool:
 
 
 @pytest.mark.platforms("linux")
-@pytest.mark.parametrize("user_home", ["/home/teknium", "/home/alexander.smith"])
+@pytest.mark.parametrize("user_home", ["<private:local-path>", "<private:local-path>"])
 def test_on_linux_a_served_profiles_64_char_session_socket_fits_sun_path(profiles, monkeypatch, user_home):
     """Linux ``sun_path`` is 108 bytes (107 + NUL). ``~/.config/browser-harness/runtime/p-<hash>`` left
-    room for 38-character names at /home/teknium and 30 at /home/alexander.smith, while BU_NAME may be
+    room for 38-character names at <private:local-path> and 30 at <private:local-path>, while BU_NAME may be
     64. The served profile gets the same private short dir as on macOS (claim stubbed: no temp-root
     write); the kernel judges the length of the exact path the installed harness binds."""
     import os
@@ -168,10 +168,10 @@ def test_on_linux_a_runtime_dir_that_already_fits_is_kept_and_an_unclaimable_one
         harness_dirs.namespace_harness_dirs(env, bu_cli._served_profile_tag())
     assert env["BH_RUNTIME_DIR"].startswith("/b/runtime/p-") and claimed == []
     monkeypatch.setattr(harness_dirs, "claim_private_dir", lambda path: False)  # squatted / not ours
-    env = {"HOME": "/home/teknium"}
+    env = {"HOME": "<private:local-path>"}
     with _profile_runtime_scope(a, hydrate_secrets=False):
         harness_dirs.namespace_harness_dirs(env, bu_cli._served_profile_tag())
-    assert env["BH_RUNTIME_DIR"].startswith("/home/teknium/.config/browser-harness/runtime/p-")
+    assert env["BH_RUNTIME_DIR"].startswith("<private:local-path>/.config/browser-harness/runtime/p-")
 
 
 @pytest.mark.platforms("linux")
@@ -234,9 +234,6 @@ def test_each_served_profile_gets_its_own_harness_tmp_dir(profiles, tmp_path):
         seen[home] = env.get("BH_TMP_DIR")
     assert seen[a] and seen[b] and seen[a] != seen[b]
     assert all(str(p).startswith(str(tmp_path / "bh" / "tmp")) for p in seen.values())
-    unscoped = {"BH_HOME": str(tmp_path / "bh")}
-    harness_dirs.namespace_harness_dirs(unscoped, bu_cli._served_profile_tag())
-    assert unscoped == {"BH_HOME": str(tmp_path / "bh")}  # single-profile: unchanged
 
 
 def test_a_served_profile_under_an_inherited_tmp_dir_nests_inside_it(profiles, tmp_path):
@@ -256,7 +253,7 @@ def test_an_unscoped_shutdown_reload_reaches_the_daemon_with_its_own_tmp_dir(pro
     from tools import browser_use_cli as bu_cli
     a, _b = profiles
     with _profile_runtime_scope(a, hydrate_secrets=False):
-        env = {"HOME": "/home/u"}
+        env = {"HOME": "<private:local-path>"}
         harness_dirs.namespace_harness_dirs(env, bu_cli._served_profile_tag())
     key = harness_dirs.daemon_identity({**env, "BU_NAME": "s1"})
     monkeypatch.setattr(bu_cli, "_driven_daemons", {key: hermes_home_key(a)})

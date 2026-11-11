@@ -5,10 +5,34 @@ from contextlib import closing
 from dataclasses import asdict, replace
 import threading
 import json
+import logging
 from pathlib import Path
 import sqlite3
 
 from hermes_state_runtime import RuntimeStoreError
+
+
+# Local: provider -> lane name in ~/.local/state/routing/live.json (tools/routing-live in
+# kvnloo/home). Claude providers are not mapped: the provider does not say which seat a
+# worker lands on, so a seat's cap cannot be read from it.
+_LIVE_LANE_BY_PROVIDER = {'openai-codex': 'codex'}
+
+
+def _capped_lane(provider):
+    """The live lane *provider* draws on when the band holds it at ``max_workflow_agents: 0``.
+
+    Missing, unreadable or unmapped data returns None (the configured pin stands). A stale
+    zero still counts: falling back to the profile default is always safe.
+    """
+    lane = _LIVE_LANE_BY_PROVIDER.get(provider.strip()) if isinstance(provider, str) else None
+    if lane is None:
+        return None
+    try:
+        live = json.loads((Path.home() / '.local' / 'state' / 'routing' / 'live.json').read_text())
+        cap = live['lanes'][lane]['max_workflow_agents']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return lane if type(cap) in (int, float) and cap <= 0 else None
 
 
 def build_kanban_policy(connection, params, config):
@@ -53,6 +77,33 @@ def build_kanban_policy(connection, params, config):
     for name, value in (('model', task.model_override), ('provider', task.provider_override), ('reasoning', task.reasoning_effort)):
         if value:
             params_policy[name] = value
+    if not task.model_override:
+        # Local: ``kanban.worker_model`` / ``worker_provider`` / ``worker_reasoning_effort`` in the
+        # assignee profile's config pin card workers that carry no override, leaving model.default
+        # (the interactive chat model) alone. A card's own override always wins.
+        # Read from the assignee's own home (authority.profile_id), not whichever home a
+        # multiplexed gateway launched from.
+        from gateway.run import _load_gateway_config
+        own = _load_gateway_config(Path(authority.profile_id) / 'config.yaml') or config or {}
+        kcfg = own.get('kanban')
+        kcfg = kcfg if isinstance(kcfg, dict) else {}
+        default_model = kcfg.get('worker_model')
+        lane = _capped_lane(kcfg.get('worker_provider'))
+        if lane:
+            # The pin names a quota lane the live band holds at zero agents: run on the
+            # profile default instead of a provider the worker must refuse (t_5f41a425).
+            import logging
+            logging.getLogger(__name__).warning(
+                'kanban %s: worker pin %s skipped, live lane %r at max_workflow_agents=0',
+                task.id, kcfg.get('worker_provider'), lane)
+        elif isinstance(default_model, str) and default_model.strip():
+            params_policy['model'] = default_model.strip()
+            default_provider = kcfg.get('worker_provider')
+            if isinstance(default_provider, str) and default_provider.strip():
+                params_policy['provider'] = default_provider.strip()
+            default_effort = kcfg.get('worker_reasoning_effort')
+            if 'reasoning' not in params_policy and isinstance(default_effort, str) and default_effort.strip():
+                params_policy['reasoning'] = default_effort.strip()
     private = {}
     policy = build_policy(params_policy, config, private_secrets=private)
     if policy.model is None:
@@ -279,7 +330,11 @@ def _run_worker_turns(agent, frame, history):
     try:
         result = _run_task_turns(agent, frame, history, context)
         code = turn_exit_code(result, kanban_worker=True)
-        last_output = str(result.get('final_response') or '')[-500:] if isinstance(result, dict) else ''
+        if isinstance(result, dict):
+            # Redact before the tail cut: a cut through a PEM header or a token prefix
+            # leaves a body the redactor no longer recognises.
+            from hermes_cli import kanban_db as kb
+            last_output = kb.redact_review_value(str(result.get('final_response') or ''))[-500:]
         return result
     except Exception as exc:
         code = turn_exit_code(None, kanban_worker=True, **credential_failure_flags(exc))
@@ -384,9 +439,15 @@ KANBAN_TURN_AUTHOR = {'id': 'kanban:dispatcher', 'name': 'Kanban dispatcher', 'i
 def _run_task_turns(agent, frame, history, context):
     from agent.skill_commands import build_preloaded_skills_prompt
     skills, loaded, missing = build_preloaded_skills_prompt(context['skills'], task_id=agent.session_id)
-    if missing and not loaded:
-        raise ValueError('kanban_skills_unavailable')
-    prompt = '\n\n'.join(p for p in (skills, context['context'], frame['text']) if p)
+    # An unloadable forced skill must never kill the attempt (rc=1, no card-visible reason, and the
+    # dispatcher gives up: t_0d1741d2). Run without it and say so where the worker will read it.
+    note = ''
+    if missing:
+        logging.getLogger(__name__).warning('kanban %s: forced skill(s) unavailable in this profile, running without: %s',
+                       context['task_id'], ', '.join(missing))
+        note = (f"[Forced skill(s) unavailable in this profile (missing or disabled): {', '.join(missing)}. "
+                "Proceed without them; if the task truly needs one, block with that reason.]")
+    prompt = '\n\n'.join(p for p in (note, skills, context['context'], frame['text']) if p)
     result = agent.run_conversation(prompt, conversation_history=history, turn_author=KANBAN_TURN_AUTHOR)
 
     def recover(nudge):

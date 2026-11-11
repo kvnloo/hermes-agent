@@ -205,6 +205,9 @@ def _start_gateway_make_shutdown_signal_handler(runner, _signal_initiated_shutdo
         sig_name = _shutdown_ctx["signal"] if _shutdown_ctx else None
 
         if planned_takeover:
+            # The replacing gateway serves this home on: telling its home chats "shutting down" is
+            # false, and two services fighting over one home would repeat it every few seconds.
+            runner._planned_takeover_shutdown = True
             logger.info("Received %s as a planned --replace takeover — exiting cleanly", sig_name or "SIGTERM")
         elif planned_stop:
             logger.info("Received %s as a planned gateway stop — exiting cleanly", sig_name or "SIGTERM/SIGINT")
@@ -315,27 +318,39 @@ async def _start_gateway_start_control_socket(runner):
         # manager) relaunches after the code swap.
         _main_loop = asyncio.get_running_loop()
 
-        def _pause_for_update_handler() -> dict:
+        def _pause_for_update_handler(params: dict) -> dict:
+            # ``{"force": true}`` (hermes update --force): stop live work now instead of waiting for idle.
+            force = params.get("force") is True
             try:
                 from hermes_cli.gateway import _get_restart_drain_timeout
-                _drain = float(_get_restart_drain_timeout())
+                _drain = 0.0 if force else float(_get_restart_drain_timeout())
             except Exception:
                 _drain = 30.0
-            accepted_box: list[bool] = []
+            accepted_box: list = []
             _done = threading.Event()
 
             def _request() -> None:
                 try:
-                    accepted_box.append(runner.request_restart(detached=False, via_service=True))
+                    from gateway.restart_when_idle import force_restart, log_forced_interrupt, request_service_restart
+                    # Read the work BEFORE acting, so a force names the kanban cards it is about to
+                    # interrupt (log + ack ``kanban_cards``) while they are still running (t_b5830724).
+                    units = runner._describe_active_work()
+                    if force:
+                        log_forced_interrupt(units)
+                    accepted_box.append(force_restart(runner) if force else request_service_restart(runner))
+                    accepted_box.append(units)
                 finally:
                     _done.set()
 
             _main_loop.call_soon_threadsafe(_request)
             _done.wait(timeout=5.0)
             accepted = bool(accepted_box and accepted_box[0])
+            from gateway.session_runtime_workers import kanban_cards
+            waiting_on = accepted_box[1] if len(accepted_box) > 1 else []
             return {
                 "pausing": accepted, "already_stopping": not accepted,
-                "pid": os.getpid(), "drain_timeout": _drain}
+                "pid": os.getpid(), "drain_timeout": _drain, "force": force,
+                "waiting_on": waiting_on, "kanban_cards": kanban_cards(waiting_on)}
 
         def _rescan_profiles_handler() -> dict:
             """``hermes profile create/delete`` asks the multiplexer to reconcile ``profiles/`` now
@@ -760,6 +775,15 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
         os,
         threading,
     )
+    from gateway.run_shutdown import _parks_for_launchd_reload
+    if _parks_for_launchd_reload():
+        # A KeepAlive revival of the old definition while a reload handoff waits: leave before any
+        # platform, dispatcher or owner socket can admit work, exit 0 so launchd does not revive us
+        # again; the handoff bootstraps the new definition next (t_730c3f59).
+        import logging
+        logging.getLogger("gateway.run").info(
+            "launchd reload handoff in progress: parking this start (exit 0) before admitting any work")
+        raise SystemExit(0)
     # Set here (not at import) so incidental gateway.run imports from CLI code don't poison it.
     os.environ["HERMES_EXEC_ASK"] = "1"
     from hermes_cli.update_proxy_env import restore_user_proxy_env

@@ -2,9 +2,11 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { $composerAttachments, type ComposerAttachment, updateComposerAttachment } from '@/store/composer'
-import { $connection } from '@/store/session'
+import { $notifications } from '@/store/notifications'
+import { $connection, $messagingSessions, $selectedStoredSessionId } from '@/store/session'
 
 import { droppedFileInlineRefs } from '../composer/inline-refs'
+import { LARGE_PASTE_MAX_BYTES } from '../composer/large-paste'
 
 import {
   attachmentPreviewDataUrl,
@@ -27,7 +29,7 @@ const inAppRef = (path: string, extra: Partial<DroppedFile> = {}): DroppedFile =
 
 describe('partitionDroppedFiles', () => {
   it('routes File-bearing OS drops to osDrops and path-only in-app drags to inAppRefs', () => {
-    const finderPdf = osDrop('/Users/mahmoud/Downloads/DEVIS_signed.pdf')
+    const finderPdf = osDrop('<private:local-path>/Downloads/DEVIS_signed.pdf')
     const projectFile = inAppRef('src/index.ts')
 
     const { inAppRefs, osDrops } = partitionDroppedFiles([finderPdf, projectFile])
@@ -58,7 +60,7 @@ describe('partitionDroppedFiles', () => {
     // extractDroppedFiles emits a dropped directory as a path-only entry so it
     // stays a @folder: ref instead of hitting file.attach, which can't stage a
     // directory ("file not found on gateway and no data_url provided").
-    const folder = inAppRef('/Users/jeff/projects/hermes', { isDirectory: true })
+    const folder = inAppRef('<private:local-path>/projects/hermes', { isDirectory: true })
 
     const { inAppRefs, osDrops } = partitionDroppedFiles([folder])
 
@@ -87,12 +89,12 @@ describe('partitionDroppedFiles', () => {
     // original path resolves on the backend as-is, so it stays an inline
     // @file: ref — no staged copy, no lost path semantics. Only drops the
     // backend cannot resolve keep the upload pipeline.
-    const finderPdf = osDrop('/Users/mahmoud/Downloads/DEVIS_signed.pdf')
+    const finderPdf = osDrop('<private:local-path>/Downloads/DEVIS_signed.pdf')
     const screenshot = osDrop('/var/folders/shot.png')
     const pathless = { file: new File(['x'], 'notes.txt'), path: '' }
 
     const local = partitionDroppedFiles([finderPdf, screenshot, pathless], {
-      backendCwd: '/Users/mahmoud/projects/app',
+      backendCwd: '<private:local-path>/projects/app',
       remote: false,
       terminalBackend: 'local'
     })
@@ -102,7 +104,7 @@ describe('partitionDroppedFiles', () => {
 
     // Remote gateway: this machine's paths never resolve there.
     const remote = partitionDroppedFiles([finderPdf], {
-      backendCwd: '/home/gateway/app',
+      backendCwd: '<private:local-path>/app',
       remote: true,
       terminalBackend: 'local'
     })
@@ -121,7 +123,7 @@ describe('partitionDroppedFiles', () => {
 
     // Local connection, POSIX backend cwd, Windows host path (#15317).
     const wsl = partitionDroppedFiles([osDrop('C:\\Users\\al\\Downloads\\report.txt')], {
-      backendCwd: '/home/gateway/app',
+      backendCwd: '<private:local-path>/app',
       remote: false,
       terminalBackend: 'local'
     })
@@ -185,7 +187,7 @@ describe('extractDroppedFiles', () => {
   }
 
   it('emits a dropped directory as a path-only entry with isDirectory (no File to upload)', () => {
-    const transfer = stubTransfer([{ path: '/Users/jeff/projects/hermes', isDirectory: true }]) as DataTransfer & {
+    const transfer = stubTransfer([{ path: '<private:local-path>/projects/hermes', isDirectory: true }]) as DataTransfer & {
       _pathByFile: Map<File, string>
     }
 
@@ -195,7 +197,7 @@ describe('extractDroppedFiles', () => {
 
     expect(result).toHaveLength(1)
     expect(result[0]?.isDirectory).toBe(true)
-    expect(result[0]?.path).toBe('/Users/jeff/projects/hermes')
+    expect(result[0]?.path).toBe('<private:local-path>/projects/hermes')
     // A directory carries no bytes — it must NOT ride the File/upload pipeline.
     expect(result[0]?.file).toBeUndefined()
     // And it partitions as an in-app ref (→ @folder:), never an OS upload drop.
@@ -204,7 +206,7 @@ describe('extractDroppedFiles', () => {
 
   it('still emits a dropped file with its native File handle for the upload pipeline', () => {
     const transfer = stubTransfer([
-      { path: '/Users/jeff/Downloads/report.pdf', isDirectory: false }
+      { path: '<private:local-path>/Downloads/report.pdf', isDirectory: false }
     ]) as DataTransfer & { _pathByFile: Map<File, string> }
 
     stubBridge(transfer)
@@ -213,7 +215,7 @@ describe('extractDroppedFiles', () => {
 
     expect(result).toHaveLength(1)
     expect(result[0]?.isDirectory).toBeFalsy()
-    expect(result[0]?.path).toBe('/Users/jeff/Downloads/report.pdf')
+    expect(result[0]?.path).toBe('<private:local-path>/Downloads/report.pdf')
     expect(result[0]?.file).toBeInstanceOf(File)
     expect(partitionDroppedFiles(result).osDrops).toHaveLength(1)
   })
@@ -336,7 +338,7 @@ describe('attachmentPreviewDataUrl', () => {
     vi.stubGlobal('window', { hermesDesktop: { api, readFileDataUrl } })
     $connection.set({ mode: 'remote' } as never)
 
-    await expect(attachmentPreviewDataUrl('/home/gateway/shot.png')).resolves.toBe(REMOTE_PREVIEW)
+    await expect(attachmentPreviewDataUrl('<private:local-path>/shot.png')).resolves.toBe(REMOTE_PREVIEW)
 
     expect(api).toHaveBeenCalledWith({
       path: '/api/fs/read-data-url?path=%2Fhome%2Fgateway%2Fshot.png'
@@ -351,7 +353,7 @@ describe('attachmentPreviewDataUrl', () => {
     vi.stubGlobal('window', { hermesDesktop: { api, readFileDataUrl } })
     $connection.set({ mode: 'remote' } as never)
 
-    await expect(attachmentPreviewDataUrl('/home/gateway/shot.png')).resolves.toBe(REMOTE_PREVIEW)
+    await expect(attachmentPreviewDataUrl('<private:local-path>/shot.png')).resolves.toBe(REMOTE_PREVIEW)
   })
 })
 
@@ -408,7 +410,7 @@ describe('useComposerActions native image drops', () => {
     const transientPath =
       '/var/folders/x7/example/T/TemporaryItems/NSIRD_screencaptureui_4roSuW/Screen Shot 2026-08-11.png'
 
-    const durablePath = '/Users/test/Library/Application Support/Hermes/composer-images/composer_saved.png'
+    const durablePath = '<private:local-path>/Library/Application Support/Hermes/composer-images/composer_saved.png'
     const previewUrl = 'data:image/png;base64,c2NyZWVuc2hvdA=='
 
     const screenshot = new File([new Uint8Array([1, 2, 3])], 'Screen Shot 2026-08-11.png', {
@@ -438,7 +440,7 @@ describe('useComposerActions native image drops', () => {
     const { result } = renderHook(() =>
       useComposerActions({
         activeSessionId: null,
-        currentCwd: '/Users/test/project',
+        currentCwd: '<private:local-path>/project',
         requestGateway: vi.fn(),
         scope: {
           add,
@@ -508,6 +510,138 @@ describe('useComposerActions generated paste title metadata', () => {
         titlePreview: pasted.slice(0, 1_000)
       })
     )
+  })
+})
+
+describe('useComposerActions large paste in a messaging-platform chat', () => {
+  afterEach(() => {
+    $messagingSessions.set([])
+    $selectedStoredSessionId.set(null)
+    Reflect.deleteProperty(window, 'hermesDesktop')
+    vi.clearAllMocks()
+  })
+
+  // The gateway refuses a file attach for a session that is not a local one, so a paste
+  // turned into a file there could never be sent. It stays inline, like a typed message.
+  const pasteInto = (storedSessionId?: null | string) => {
+    const savePastedText = vi.fn(async () => '/tmp/composer-pastes/pasted-content.txt')
+    const add = vi.fn<(attachment: ComposerAttachment) => void>()
+    Object.defineProperty(window, 'hermesDesktop', { configurable: true, value: { savePastedText } })
+    $messagingSessions.set([{ id: 'tg-1', source: 'telegram' }] as never)
+
+    const { result } = renderHook(() =>
+      useComposerActions({
+        activeSessionId: 'runtime-1',
+        currentCwd: '/test',
+        requestGateway: vi.fn(),
+        scope: {
+          add,
+          remove: vi.fn(() => null),
+          target: 'main',
+          update: vi.fn(() => true),
+          updateIfCurrent: vi.fn(() => true)
+        },
+        ...(storedSessionId === undefined ? {} : { storedSessionId })
+      })
+    )
+
+    return { add, result, savePastedText }
+  }
+
+  it('leaves the paste inline and writes no file', async () => {
+    const { add, result, savePastedText } = pasteInto('tg-1')
+
+    await expect(result.current.attachPastedText('x'.repeat(4_000))).resolves.toBe(false)
+
+    expect(savePastedText).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it('drops a paste over the save cap after the error toast instead of inlining it', async () => {
+    const { add, result, savePastedText } = pasteInto('tg-1')
+
+    // Two UTF-8 bytes per character: the cap counts bytes, not string length.
+    await expect(result.current.attachPastedText('é'.repeat(LARGE_PASTE_MAX_BYTES / 2 + 1))).resolves.toBe(true)
+
+    expect(savePastedText).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
+    expect($notifications.get().at(-1)).toMatchObject({ kind: 'error', message: expect.stringContaining('too large') })
+  })
+
+  it('uses the selected chat when the main composer names none', async () => {
+    $selectedStoredSessionId.set('tg-1')
+    const { add, result, savePastedText } = pasteInto()
+
+    await expect(result.current.attachPastedText('x'.repeat(4_000))).resolves.toBe(false)
+
+    expect(savePastedText).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it('does not borrow the selected chat for a composer with no stored chat', async () => {
+    $selectedStoredSessionId.set('tg-1')
+    const { add, result } = pasteInto(null)
+
+    await expect(result.current.attachPastedText('x'.repeat(4_000))).resolves.toBe(true)
+
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ kind: 'file' }))
+  })
+
+  it('still attaches the paste in any other chat', async () => {
+    const { add, result } = pasteInto('desktop-1')
+
+    await expect(result.current.attachPastedText('x'.repeat(4_000))).resolves.toBe(true)
+
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ kind: 'file' }))
+  })
+})
+
+describe('useComposerActions oversized paste rejection', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'hermesDesktop')
+    vi.clearAllMocks()
+  })
+
+  const renderWithSave = (savePastedText: () => Promise<string>) => {
+    const add = vi.fn<(attachment: ComposerAttachment) => void>()
+    Object.defineProperty(window, 'hermesDesktop', { configurable: true, value: { savePastedText } })
+
+    const { result } = renderHook(() =>
+      useComposerActions({
+        activeSessionId: null,
+        currentCwd: '/test',
+        requestGateway: vi.fn(),
+        scope: {
+          add,
+          remove: vi.fn(() => null),
+          target: 'main',
+          update: vi.fn(() => true),
+          updateIfCurrent: vi.fn(() => true)
+        }
+      })
+    )
+
+    return { add, result }
+  }
+
+  it('consumes a paste the main process rejects for size instead of inlining it', async () => {
+    const { add, result } = renderWithSave(async () => {
+      throw new Error(
+        "Error invoking remote method 'hermes:savePastedText': Error: savePastedText: text is too large (70000000 bytes; limit 67108864)."
+      )
+    })
+
+    await expect(result.current.attachPastedText('x'.repeat(2_000))).resolves.toBe(true)
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it('still falls back to inline insertion on an ordinary write failure', async () => {
+    const { add, result } = renderWithSave(async () => {
+      throw new Error("Error invoking remote method 'hermes:savePastedText': Error: EACCES: permission denied")
+    })
+
+    await expect(result.current.attachPastedText('x'.repeat(2_000))).resolves.toBe(false)
+    expect(add).not.toHaveBeenCalled()
   })
 })
 

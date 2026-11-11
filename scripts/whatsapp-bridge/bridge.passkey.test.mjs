@@ -18,7 +18,7 @@ test('bridge distinguishes interactive pairing failure from a non-retryable gate
       import { EventEmitter } from 'node:events';
       export async function useMultiFileAuthState() {
         const creds = initAuthCreds();
-        if (process.env.STUB_REGISTERED) creds.me = { id: '15551234567:1@s.whatsapp.net' };
+        if (process.env.STUB_REGISTERED) creds.me = { id: '15551234567:<private:email>' };
         return { state: { creds }, saveCreds() {} };
       }
       export async function fetchLatestBaileysVersion() { return { version: [2, 3000, 1] }; }
@@ -44,7 +44,9 @@ test('bridge distinguishes interactive pairing failure from a non-retryable gate
     `);
     const argv = args => ['--no-warnings', '--experimental-loader', pathToFileURL(loader).href,
       fileURLToPath(bridge), '--session', path.join(dir, 'session'), '--port', '0', ...args];
-    const env = extraEnv => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: dir, TMP: dir, HERMES_HOME: dir, ...extraEnv });
+    const env = extraEnv => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: dir, TMP: dir, HERMES_HOME: dir,
+      // A gateway-spawned bridge always gets its session token; without one it refuses to serve (bridge_auth).
+      HERMES_WHATSAPP_BRIDGE_TOKEN: 'passkey-test-token', ...extraEnv });
     const run = args => spawnSync(process.execPath, argv(args), { encoding: 'utf8', timeout: 15000, windowsHide: true, env: env() });
     // Resolves once the child exits. `alive` is true only when the marker appeared and the child was
     // still running 300 ms later, when this helper killed it; an exit right after the warning, an exit

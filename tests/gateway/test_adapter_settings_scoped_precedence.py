@@ -103,9 +103,11 @@ def test_secondary_reads_own_yaml_and_never_the_launch_env(homes, monkeypatch):
 
 
 def test_explicit_env_beats_yaml_for_the_owning_profile(homes, monkeypatch):
-    """Single-profile / owning-profile contract: DISCORD_ALLOW_MENTION_EVERYONE=false beats
+    """Single-profile / owning-profile contract: a ``.env`` DISCORD_ALLOW_MENTION_EVERYONE=false beats
     ``everyone: true`` and TELEGRAM_REACTIONS=true beats the stock ``reactions: false`` (#109032)."""
+    from hermes_cli import env_loader
     launch, _ = homes
+    monkeypatch.setattr(env_loader, "_LOADED_DOTENV_KEYS", {"DISCORD_ALLOW_MENTION_EVERYONE", "TELEGRAM_REACTIONS"})
     (launch / "config.yaml").write_text(
         "discord:\n  allow_mentions:\n    everyone: true\ntelegram:\n  reactions: false\n", encoding="utf-8")
     monkeypatch.setenv("DISCORD_ALLOW_MENTION_EVERYONE", "false")
@@ -165,16 +167,16 @@ def test_whatsapp_bridge_env_carries_the_secondary_effective_policy(homes, monke
     monkeypatch.setenv("WHATSAPP_DM_POLICY", "allowlist")
     monkeypatch.setenv("WHATSAPP_GROUP_POLICY", "disabled")
     monkeypatch.setenv("WHATSAPP_ALLOWED_USERS", "15550001111")
-    monkeypatch.setenv("WHATSAPP_GROUP_ALLOWED_USERS", "120363000000000000@g.us")
+    monkeypatch.setenv("WHATSAPP_GROUP_ALLOWED_USERS", "<private:email>")
     (secondary / "config.yaml").write_text(
         "whatsapp:\n  enabled: true\n  dm_policy: pairing\n  group_policy: allowlist\n"
-        "  group_allow_from: [120363001234567890@g.us]\n", encoding="utf-8")
+        "  group_allow_from: [<private:email>]\n", encoding="utf-8")
     with _secondary_scope(secondary):
         a = WhatsAppAdapter(load_gateway_config().platforms[Platform.WHATSAPP])
         env = a._bridge_env()
     assert a._dm_policy == "pairing" == env["WHATSAPP_DM_POLICY"]
     assert a._group_policy == "allowlist" == env["WHATSAPP_GROUP_POLICY"]
-    assert env["WHATSAPP_GROUP_ALLOWED_USERS"] == "120363001234567890@g.us"
+    assert env["WHATSAPP_GROUP_ALLOWED_USERS"] == "<private:email>"
     assert "WHATSAPP_ALLOWED_USERS" not in env
 
 

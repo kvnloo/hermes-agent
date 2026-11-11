@@ -72,7 +72,6 @@ from hermes_cli.cli_shutdown import (
     _wait_for_oneshot_background_completions,
 )
 from hermes_cli.cli_auto_maintenance import (
-    _run_checkpoint_auto_maintenance,
     _run_state_db_auto_maintenance,
 )
 from hermes_cli.cli_render import (
@@ -241,6 +240,7 @@ except Exception:
     pass
 import threading
 import queue
+from hermes_cli._startup_fast import project_root_str
 
 
 def _lazy_shim(module: str, name: str, alias: str | None = None):
@@ -337,7 +337,7 @@ from hermes_cli.env_loader import load_hermes_dotenv
 from agent.i18n import t as _t
 
 _hermes_home = get_hermes_home()
-_project_env = Path(__file__).parent / '.env'
+_project_env = Path(project_root_str()) / '.env'
 load_hermes_dotenv(hermes_home=_hermes_home, project_env=_project_env)
 
 
@@ -589,7 +589,9 @@ def _cleanup_worktree(info: dict[str, str] | None = None) -> None:
     release_lsp_clients(wt_path)
     _git_quiet(["worktree", "unlock", wt_path], repo_root, log="git worktree unlock failed (non-fatal)")
     _git_quiet(["worktree", "remove", wt_path, "--force"], repo_root, timeout=15, log="Failed to remove worktree")
-    _git_quiet(["branch", "-D", branch], repo_root, log=f"Failed to delete branch {branch}")
+    # `branch -D` runs the repository's reference-transaction hook under a plain environment.
+    from hermes_cli._subprocess_compat import noninteractive_git_env
+    _git_quiet(["branch", "-D", branch], repo_root, log=f"Failed to delete branch {branch}", env=noninteractive_git_env())
     _cprint(f"\033[32m{_t('cli.worktree.cleaned_up', path=wt_path)}\033[0m")
 
 
@@ -700,7 +702,7 @@ _OSC_ESCAPE_RE = re.compile(r"\x1b\][\s\S]*?(?:\x07|\x1b\\)")
 
 
 def _looks_like_slash_command(text: str) -> bool:
-    """``/help`` yes, ``/Users/x/file.md`` no: a command's first word has no further ``/``."""
+    """``/help`` yes, ``<private:local-path>/file.md`` no: a command's first word has no further ``/``."""
     if not text or not text.startswith("/"):
         return False
     return "/" not in text.split()[0][1:]
@@ -1003,7 +1005,9 @@ class HermesCLI(CLIBacktrackMixin, CLIInitMixin, CLITuiRuntimeMixin, CLIProcessN
         if missing_skills:
             from agent.skill_commands import format_missing_skills
             # A typo'd name must not crash a kanban worker; only a fully-missing set fails loudly.
-            if not loaded_skills:
+            # A kanban worker never dies over it: rc=1 with no card-visible reason lost whole lanes
+            # (t_0d1741d2). It runs without them; the create-time check is where this gets refused.
+            if not loaded_skills and not os.environ.get("HERMES_KANBAN_TASK"):
                 raise ValueError(format_missing_skills(missing_skills))
             logger.warning("Skipping %s. Continuing with: %s. List available skills with `hermes skills list`.",
                            format_missing_skills(missing_skills), ", ".join(loaded_skills))
@@ -1042,9 +1046,11 @@ class HermesCLI(CLIBacktrackMixin, CLIInitMixin, CLITuiRuntimeMixin, CLIProcessN
     def show_config(self):
         """Display current configuration with kawaii ASCII art."""
         from hermes_cli.config_backend import config_exists
+        from hermes_cli.config import DEFAULT_CONFIG, cfg_get
+        from hermes_cli.config_turn_limit import turn_limit_label
         terminal_env = os.getenv("TERMINAL_ENV", "local")
         terminal_cwd = os.getenv("TERMINAL_CWD", os.getcwd())
-        terminal_timeout = os.getenv("TERMINAL_TIMEOUT", "60")
+        terminal_timeout = os.getenv("TERMINAL_TIMEOUT") or cfg_get(DEFAULT_CONFIG, "terminal", "timeout")
 
         config_path = _hermes_home / 'config.yaml'
         config_status = _t("cli.config.loaded") if config_exists(config_path) else _t("cli.config.not_found")
@@ -1090,7 +1096,7 @@ class HermesCLI(CLIBacktrackMixin, CLIInitMixin, CLITuiRuntimeMixin, CLIProcessN
                 ("cli.config.label_timeout", f"{terminal_timeout}s"),
             )),
             ("cli.config.section_agent", (
-                ("cli.config.label_max_turns", self.max_turns),
+                ("cli.config.label_max_turns", turn_limit_label(self.max_turns)),
                 ("cli.config.label_toolsets", ", ".join(self.enabled_toolsets) if self.enabled_toolsets else "all"),
                 ("cli.config.label_verbose", self.verbose),
             )),
@@ -1191,9 +1197,9 @@ class HermesCLI(CLIBacktrackMixin, CLIInitMixin, CLITuiRuntimeMixin, CLIProcessN
             )
         if entry is None:
             return self._process_unregistered_slash(cmd_original, cmd_lower)
-        from hermes_cli.gateway_cli_commands import run as run_gateway_command
-        if run_gateway_command(self, canonical, cmd_original):
-            return True  # state the gateway session owns (checkpoints, .env, handoff)
+        from hermes_cli.gateway_cli_commands import EXIT_SESSION, run as run_gateway_command
+        if answered := run_gateway_command(self, canonical, cmd_original):
+            return answered is not EXIT_SESSION  # state the gateway session owns (checkpoints, .env, handoff)
         method_name, pass_arg = entry
         handler = getattr(self, method_name)
         result = handler(cmd_original) if pass_arg else handler()

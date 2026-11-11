@@ -469,6 +469,55 @@ def test_respawn_guard_defers_rate_limited_within_cooldown(
         assert kbd.check_respawn_guard(conn, tid) is None
 
 
+@pytest.mark.parametrize("later_outcome", ["changes_requested", "review_requested", "blocked", None])
+def test_respawn_guard_stale_rate_limit_stamp_is_not_blocker_auth(
+    kanban_home, monkeypatch, later_outcome,
+):
+    """#119070: a rate-limited run stamps ``last_failure_error`` with the requeue text, which
+    matches ``_RESPAWN_BLOCKER_RE``. Once a later run supersedes the rate-limited one (review
+    handoff, changes requested, a block that was then lifted) the stamp is stale. It must not park
+    the card as ``blocker_auth`` forever. On 12-01 six Studio cards sat in ready/review on exactly
+    this stamp, re-checked every hour by the evd wait fallback and never spawned."""
+    import hermes_cli.kanban_db as _kb
+
+    monkeypatch.setenv("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "300")
+    now = 5_000_000
+    stamp = f"pid 5540 {kbd._RATE_LIMIT_REQUEUE_STAMP} without counting a failure"
+
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="stale-stamp", assignee="a")
+        kb.claim_task(conn, tid)
+        rl_run = kb.get_task(conn, tid).current_run_id
+        conn.execute("UPDATE task_runs SET outcome='rate_limited', status='rate_limited', ended_at=? "
+                     "WHERE id=?", (now - 7200, rl_run))
+        conn.execute("UPDATE tasks SET status='ready', current_run_id=NULL, claim_lock=NULL, "
+                     "claim_expires=NULL, worker_pid=NULL, last_failure_error=? WHERE id=?", (stamp, tid))
+        if later_outcome is not None:
+            kb.claim_task(conn, tid)
+            later = kb.get_task(conn, tid).current_run_id
+            conn.execute("UPDATE task_runs SET outcome=?, status='done', ended_at=? WHERE id=?",
+                         (later_outcome, now - 3600, later))
+            conn.execute("UPDATE tasks SET status='ready', current_run_id=NULL, claim_lock=NULL, "
+                         "claim_expires=NULL, worker_pid=NULL WHERE id=?", (tid,))
+        conn.commit()
+        monkeypatch.setattr(_kb.time, "time", lambda: now)
+        assert kbd.check_respawn_guard(conn, tid) is None
+        # The stamp is still there: only the guard's reading of it changed.
+        assert kb.get_task(conn, tid).last_failure_error == stamp
+
+
+def test_respawn_guard_real_auth_error_still_blocks_after_rate_limit(kanban_home, monkeypatch):
+    """The stamp exemption is narrow: a genuine auth failure recorded after a rate-limited run
+    still parks the card."""
+    monkeypatch.setenv("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "0")
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="real-auth", assignee="a")
+        conn.execute("UPDATE tasks SET last_failure_error=? WHERE id=?",
+                     ("401 authentication failed for this profile", tid))
+        conn.commit()
+        assert kbd.check_respawn_guard(conn, tid) == "blocker_auth"
+
+
 @pytest.mark.parametrize(
     "error_text, expected",
     [

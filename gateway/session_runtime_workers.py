@@ -24,16 +24,59 @@ def uncounted_runtime_work(runner):
 
 
 def managed_worker_units(authority):
-    """One ``active_work`` entry per live managed worker of *authority*: its session and its own process."""
-    return [{'kind': 'managed', 'session': sid, 'pid': (worker.worker or (worker.process.pid,))[0]}
-            for sid, worker in list(getattr(authority, '_managed_workers', {}).items()) if not worker.closed.is_set()]
+    """One ``active_work`` entry per live managed worker of *authority*: its session and its own process,
+    plus ``card`` (the kanban task id) when the worker is a card attempt, so a forced restart names it."""
+    units = []
+    for sid, worker in list(getattr(authority, '_managed_workers', {}).items()):
+        if worker.closed.is_set():
+            continue
+        unit = {'kind': 'managed', 'session': sid, 'pid': (worker.worker or (worker.process.pid,))[0]}
+        card = getattr(worker, 'kanban_card', None)
+        if isinstance(card, dict) and card.get('task_id'):
+            unit['card'] = card['task_id']
+        units.append(unit)
+    return units
 
 
-def uncounted_runtime_work_units(runner, pid):
-    """One ``active_work`` entry per unit ``uncounted_runtime_work`` counts. Managed workers are named
-    (``managed_worker_units``); the rest of that work carries only the gateway's *pid*."""
-    units = [unit for authority in all_authorities(runner) for unit in managed_worker_units(authority)]
-    return units + [{'kind': 'managed', 'pid': pid}] * max(0, uncounted_runtime_work(runner) - len(units))
+def kanban_cards(units):
+    """The kanban task ids among ``_describe_active_work`` units, in order, deduplicated."""
+    return list(dict.fromkeys(u['card'] for u in units if isinstance(u, dict) and u.get('card')))
+
+
+def wedged_managed_turn_count(runner, timeout):
+    """Live managed workers that sent no frame for ``timeout`` seconds and hold no open approval or
+    clarify prompt (a human may answer it any time): the restart wait must not hold for them."""
+    import time
+    now = time.monotonic()
+    return sum(1 for authority in all_authorities(runner)
+               for sid, worker in list(getattr(authority, '_managed_workers', {}).items())
+               if not worker.closed.is_set() and now - getattr(worker, 'last_frame_at', now) >= timeout
+               and not _open_prompts(authority, sid))
+
+
+def _open_prompts(authority, sid):
+    live = getattr(authority, 'sessions', {}).get(sid)
+    return bool(getattr(getattr(live, 'controls', None), 'remote_responders', None))
+
+
+def uncounted_runtime_work_units(runner):
+    """One ``active_work`` entry per unit ``uncounted_runtime_work`` counts, each naming the real
+    unit: a managed worker's session and process, an executing session's id and route, a tracked
+    mutation task, a side agent (/bg, /btw) thread."""
+    import os
+    running = getattr(runner, '_running_agents', {})
+    units = []
+    for authority in all_authorities(runner):
+        units.extend(managed_worker_units(authority))
+        workers = getattr(authority, '_managed_workers', {})
+        units.extend({'kind': 'session', 'session': sid, 'route': live.route, 'pid': os.getpid()}
+                     for sid, live, _ in executing_sessions(authority)
+                     if live.route not in running and sid not in workers)
+        units.extend({'kind': 'mutation', 'task': task.get_name(), 'pid': os.getpid()}
+                     for task in mutation_tasks(authority))
+        units.extend({'kind': 'side_agent', 'thread': thread.name, 'pid': os.getpid()}
+                     for thread, _ in side_agents(authority))
+    return units
 
 
 def side_agents(authority):

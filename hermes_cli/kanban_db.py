@@ -2123,10 +2123,10 @@ def unsatisfied_parents(conn: sqlite3.Connection, task_id: str) -> list[tuple[st
 
 def _claim_and_open_run(
     conn: sqlite3.Connection, task_id: str, source_status: str, lock: str, expires: int, now: int,
-    *, event_extra: Optional[dict] = None,
+    *, event_extra: Optional[dict] = None, expect_assignee: Optional[str] = None,
 ) -> Optional[int]:
-    """CAS ``source_status -> running``, open a run row, emit ``claimed``; None
-    when the CAS lost. Caller holds the txn."""
+    """CAS ``source_status -> running`` (and still ``expect_assignee``'s, when given), open a
+    run row, emit ``claimed``; None when the CAS lost. Caller holds the txn."""
     cur = conn.execute(
         f"""
         UPDATE tasks
@@ -2136,9 +2136,9 @@ def _claim_and_open_run(
                started_at    = COALESCE(started_at, ?)
          WHERE id = ?
            AND status = '{source_status}'
-           AND claim_lock IS NULL
+           AND claim_lock IS NULL AND (? IS NULL OR assignee = ?)
         """,
-        (lock, expires, now, task_id),
+        (lock, expires, now, task_id, expect_assignee, expect_assignee),
     )
     if cur.rowcount != 1:
         return None
@@ -2170,12 +2170,12 @@ def _claim_and_open_run(
 
 def claim_task(
     conn: sqlite3.Connection, task_id: str, *, ttl_seconds: Optional[int] = None,
-    claimer: Optional[str] = None,
+    claimer: Optional[str] = None, expect_assignee: Optional[str] = None,
 ) -> Optional[Task]:
     """Atomically transition ``ready -> running``.
 
     Returns the claimed ``Task`` on success, ``None`` if the task was
-    already claimed (or is not in ``ready`` status).
+    already claimed (or is not ``ready``, or no longer ``expect_assignee``'s).
     """
     now = int(time.time())
     lock = claimer or _claimer_id()
@@ -2195,7 +2195,7 @@ def claim_task(
         _reclaim_dangling_run(
             conn, task_id, statuses=("ready",), now=now, note="invariant recovery on re-claim",
         )
-        run_id = _claim_and_open_run(conn, task_id, "ready", lock, expires, now)
+        run_id = _claim_and_open_run(conn, task_id, "ready", lock, expires, now, expect_assignee=expect_assignee)
         if run_id is None:
             return None
         claimed = get_task(conn, task_id)
@@ -2205,7 +2205,7 @@ def claim_task(
 
 def claim_review_task(
     conn: sqlite3.Connection, task_id: str, *, ttl_seconds: Optional[int] = None,
-    claimer: Optional[str] = None,
+    claimer: Optional[str] = None, expect_assignee: Optional[str] = None,
 ) -> Optional[Task]:
     """Atomic ``review -> running`` (None when lost). Parents are re-checked
     (one may have reopened meanwhile) and a NEW run tracks the reviewer
@@ -2227,7 +2227,7 @@ def claim_review_task(
             return None
         run_id = _claim_and_open_run(
             conn, task_id, "review", lock, expires, now, event_extra={"source_status": "review"},
-        )
+            expect_assignee=expect_assignee)
         if run_id is None:
             return None
         return get_task(conn, task_id)
@@ -2608,6 +2608,16 @@ class ArtifactPreservationError(RuntimeError):
     """Raised when a declared scratch deliverable cannot be preserved."""
 
 
+class DoneGateRefused(ValueError):
+    """``complete_task`` refused by the evd done gate: the card's own check disagrees with the
+    completion (open block, non-zero exit, unsupported numbers, ``--force`` without a receipt).
+    Nothing changed on the card. A ``ValueError`` so tool error handlers treat it as recoverable."""
+
+    def __init__(self, task_id: str, reason: str):
+        self.task_id = task_id
+        super().__init__(reason)
+
+
 class LiveClaimError(ValueError):
     """``complete_task`` refused: the task is ``running`` under a live claim and
     the caller neither owns its run (``expected_run_id``) nor passed ``force``.
@@ -2667,6 +2677,7 @@ def complete_task(
     from hermes_cli.kanban_pr_acceptance_store import prepare_acceptance, record_acceptance
     verified_cards = _gate_created_cards(conn, task_id, created_cards, summary or result)
     _gate_empty_completion(conn, task_id, result=result, summary=summary)
+    _gate_evd_done(conn, task_id, summary if summary is not None else result, metadata, force=force)
     metadata = _merge_completion_prose_artifacts(
         conn, task_id, metadata, summary=summary, result=result,
     )
@@ -2736,8 +2747,10 @@ def complete_task(
     _flag_phantom_prose_refs(conn, task_id, run_id, summary, result, verified_cards)
     # Success wipes the breaker counter (history stays on the event log).
     _clear_failure_counter(conn, task_id)
+    _evd_seat_success(conn, task_id)
     recompute_ready(conn)  # separate txn so children see ``done``
     _cleanup_workspace(conn, task_id)
+    _evd_card_terminal(conn, task_id)
     _done_task = get_task(conn, task_id)
     if fire_lifecycle_hook:
         _fire_task_hook("kanban_task_completed", _done_task, task_id, run_id, summary=handoff_summary)
@@ -2745,6 +2758,60 @@ def complete_task(
 
 
 _REVIEW_APPROVED_NOTE = "Review approved without additional evidence."
+
+
+def _gate_evd_done(conn: sqlite3.Connection, task_id: str, summary: Optional[str], metadata: Optional[dict], *,
+                   force: bool) -> None:
+    """evd done gate, only when the completion names its own check (``metadata["check"]``: argv
+    list or command string; optional ``check_cwd``, ``check_inputs``). The gate runs the check now
+    and refuses an open block, a non-zero exit, summary numbers the output lacks, and ``force``
+    without Kevin's receipt (:class:`DoneGateRefused`, after an audit event). Without a check the
+    completion proceeds exactly as before and is logged ``unverified``."""
+    check = metadata.get("check") if isinstance(metadata, dict) else None
+    if not check:
+        _log.info("kanban complete %s: unverified (no check command supplied)", task_id)
+        return
+    from hermes_cli.evd_bridge import DoneRefused, done_gate
+    row = conn.execute("SELECT status, workspace_path FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    open_block = None
+    if row is not None and row["status"] == "blocked":
+        last = conn.execute(
+            "SELECT payload FROM task_events WHERE task_id = ? AND kind = 'blocked' "
+            "ORDER BY created_at DESC, id DESC LIMIT 1", (task_id,)).fetchone()
+        open_block = (_json_dict(last["payload"]).get("reason") if last else None) or "blocked"
+    cwd = metadata.get("check_cwd") or (row["workspace_path"] if row is not None else None) or os.getcwd()
+    try:
+        rec = done_gate(task_id, summary or "", check, cwd=str(cwd), inputs=metadata.get("check_inputs") or (),
+                        open_block=open_block, force=force)
+    except DoneRefused as exc:
+        with write_txn(conn):
+            _append_event(conn, task_id, "completion_blocked_done_gate", {"reason": str(exc)[:500]})
+        raise DoneGateRefused(task_id, str(exc)) from None
+    if rec is None:
+        _log.info("kanban complete %s: unverified (evd done gate unavailable)", task_id)
+
+
+def _evd_card_terminal(conn: sqlite3.Connection, task_id: str) -> None:
+    """Hand a finished card's worktree to ``evd card-terminal`` (Kevin 11-24: tasks must not leave
+    worktrees behind). Fire-and-forget; in the watcher's report-only mode it deletes nothing."""
+    try:
+        from hermes_cli.evd_bridge import card_terminal
+        row = conn.execute("SELECT workspace_kind, workspace_path FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if row is not None and row["workspace_kind"] == "worktree" and row["workspace_path"]:
+            card_terminal(task_id, row["workspace_path"])
+    except Exception:
+        pass
+
+
+def _evd_seat_success(conn: sqlite3.Connection, task_id: str) -> None:
+    """A completed run closes its seat's evd rate-limit breaker (fail-soft, no-op when evd is off)."""
+    try:
+        from hermes_cli.evd_bridge import breaker_success
+        from hermes_cli.kanban_db_dispatch import evd_seat
+        row = conn.execute("SELECT assignee FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        breaker_success(task_id, evd_seat(row["assignee"] if row else None))
+    except Exception:
+        pass
 
 
 def _gate_created_cards(
@@ -3260,6 +3327,7 @@ def request_review(
     conn: sqlite3.Connection, task_id: str, *, summary: Optional[str] = None,
     metadata: Optional[dict] = None, reviewer: Optional[str] = None,
     expected_run_id: Optional[int] = None, force: bool = False, with_reason: bool = False,
+    ready_snapshot: Optional[tuple[Optional[str], Optional[int]]] = None,
 ):
     """``running``/``ready`` -> ``review``; never touches block recurrence accounting.
 
@@ -3302,6 +3370,11 @@ def request_review(
             ).fetchone()
             if trow is None:
                 return _ret(False, "task not found")
+            if ready_snapshot is not None and (
+                trow["status"] != "ready" or trow["claim_lock"] is not None
+                or (trow["assignee"], trow["current_run_id"]) != ready_snapshot
+            ):
+                return _ret(False, "ready task changed since the review handoff was selected")
             # Refuse to clear a live worker's claim without proof of ownership
             # (expected_run_id) or an explicit human override (force=True);
             # the same fence as complete_task (_claim_is_live).
@@ -3830,6 +3903,7 @@ def archive_task(conn: sqlite3.Connection, task_id: str, *, signal_fn=None) -> b
     recompute_ready(conn)
     # Reap the workspace on archive too (never-completed tasks kept it forever).
     _cleanup_workspace(conn, task_id)
+    _evd_card_terminal(conn, task_id)
     return True
 
 

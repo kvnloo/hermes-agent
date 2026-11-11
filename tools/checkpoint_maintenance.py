@@ -74,7 +74,7 @@ def _workdir_is_observably_gone(
     keep the structural checks only.
 
     Third, the (identity-confirmed) parent must actually carry information.
-    Unmounting leaves classic static mount points (``/mnt/volume/proj``, an
+    Unmounting leaves classic static mount points (``<private:mount-path>/proj``, an
     fstab entry, a container bind-mount) behind as *empty* directories, so an
     empty parent is the signature of a detached volume just as much as of a
     deleted project. Prune only when the parent holds something else (we
@@ -371,7 +371,7 @@ def maybe_auto_prune_checkpoints(
 ) -> dict[str, object]:
     """Idempotent wrapper around ``prune_checkpoints`` for startup hooks.
 
-    Writes ``CHECKPOINT_BASE/.last_prune`` on completion so subsequent
+    Writes ``<checkpoint base>/.last_prune`` on completion so subsequent
     calls within ``min_interval_hours`` short-circuit.
 
     Returns ``{"skipped": bool, "result": prune_checkpoints-dict,

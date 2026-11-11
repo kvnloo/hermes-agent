@@ -1563,6 +1563,64 @@ class TestForceReloadSymmetry:
         assert msg2 == _PRE_TOOL_CALL_TIMEOUT_BLOCK_MESSAGE
         hold.set()
 
+    def test_pre_tool_call_timeout_fails_open_for_kanban_lifecycle_tools(self, monkeypatch):
+        """A hung guard must not stop a worker closing its card (pc 12-01: kanban_block refused,
+        card left claimed -> protocol_violation). Other tools stay fail-closed."""
+        from hermes_cli.plugins import _PRE_TOOL_CALL_TIMEOUT_BLOCK_MESSAGE, resolve_pre_tool_block
+        from hermes_cli.plugins_dispatch import _PRE_TOOL_CALL_FAIL_OPEN_TOOLS
+
+        monkeypatch.setattr("hermes_cli.plugins._resolve_hook_callback_timeout", lambda: 0.1)
+        hold = threading.Event()
+
+        def hung_policy(**_kwargs):
+            hold.wait(timeout=10.0)
+
+        def denying_policy(tool_name=None, **_kwargs):
+            if tool_name == "kanban_comment":
+                return {"action": "block", "message": "guard said no"}
+
+        mgr = PluginManager()
+        mgr._hooks["pre_tool_call"] = [hung_policy, denying_policy]
+        import hermes_cli.plugins as plugins_mod
+
+        monkeypatch.setattr(plugins_mod, "_plugin_manager", mgr)
+        try:
+            # First call times out; later calls hit the suppression window. Both fail closed.
+            assert resolve_pre_tool_block("read_file", {"path": "x"}) == _PRE_TOOL_CALL_TIMEOUT_BLOCK_MESSAGE
+            assert resolve_pre_tool_block("read_file", {"path": "y"}) == _PRE_TOOL_CALL_TIMEOUT_BLOCK_MESSAGE
+            for tool in ("kanban_block", "kanban_complete", "kanban_show", "kanban_heartbeat",
+                         "kanban_request_review"):
+                assert tool in _PRE_TOOL_CALL_FAIL_OPEN_TOOLS
+                assert resolve_pre_tool_block(tool, {"task_id": "t_1"}) is None, tool
+            # A guard that actually answers still applies to lifecycle tools.
+            assert resolve_pre_tool_block("kanban_comment", {"task_id": "t_1"}) == "guard said no"
+        finally:
+            hold.set()
+
+    def test_hook_timeout_and_skip_logs_name_the_plugin_module(self, monkeypatch, caplog):
+        """The timeout/skip warnings must name the plugin module so the hung guard is identifiable."""
+        import logging
+
+        monkeypatch.setattr("hermes_cli.plugins._resolve_hook_callback_timeout", lambda: 0.1)
+        hold = threading.Event()
+
+        def hung_policy(**_kwargs):
+            hold.wait(timeout=10.0)
+
+        hung_policy.__module__ = "hermes_plugins.sysgraph_guard"
+        mgr = PluginManager()
+        mgr._hooks["pre_tool_call"] = [hung_policy]
+        try:
+            with caplog.at_level(logging.WARNING):
+                mgr.invoke_hook("pre_tool_call", tool_name="read_file", tool_call_id="a")
+                mgr.invoke_hook("pre_tool_call", tool_name="read_file", tool_call_id="b")
+        finally:
+            hold.set()
+        timed_out = [r.getMessage() for r in caplog.records if "timed out after" in r.getMessage()]
+        skipped = [r.getMessage() for r in caplog.records if "skipped after previous" in r.getMessage()]
+        assert timed_out and "(hermes_plugins.sysgraph_guard)" in timed_out[0]
+        assert skipped and "(hermes_plugins.sysgraph_guard)" in skipped[0]
+
     def test_pre_tool_call_worker_start_failure_fails_closed_without_sticking(
         self, monkeypatch
     ):

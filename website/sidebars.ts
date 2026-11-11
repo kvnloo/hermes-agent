@@ -772,6 +772,7 @@ const sidebars: SidebarsConfig = {
             'developer-guide/micro-compaction',
             'developer-guide/gateway-internals',
             'developer-guide/gateway-session-lifecycle',
+            'developer-guide/macos-graceful-restart',
             'developer-guide/gateway-local-sessions',
             'developer-guide/gateway-classic-cli',
             'developer-guide/gateway-command-parity',
@@ -782,6 +783,7 @@ const sidebars: SidebarsConfig = {
             'developer-guide/provider-runtime',
             'developer-guide/config-backend',
             'developer-guide/programmatic-integration',
+            'developer-guide/gateway-ssh-clients',
           ],
         },
         {
@@ -888,6 +890,11 @@ const sidebars: SidebarsConfig = {
         'reference/cli-symbols',
         'reference/faq',
       ],
+    },
+    {
+      type: 'link',
+      label: 'Compare Hermes Agent',
+      href: 'https://hermes-agent.nousresearch.com/compare',
     },
   ],
 };

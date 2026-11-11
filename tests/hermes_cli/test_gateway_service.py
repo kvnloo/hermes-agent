@@ -499,13 +499,10 @@ class TestLaunchdServiceRecovery:
     def test_wait_for_pid_exit_ignores_nonpositive_pid(self):
         assert gateway_cli._wait_for_pid_exit(0, timeout=30) is True
 
-    def test_refresh_defers_reload_when_running_inside_gateway_tree(self, tmp_path, monkeypatch):
-        """#43842: when the refresh runs inside the gateway's own process tree,
-        a direct bootout would kill this CLI before bootstrap. The reload must
-        be delegated to a detached helper instead."""
+    def _stale_plist(self, tmp_path, monkeypatch):
         plist_path = tmp_path / "ai.hermes.gateway.plist"
         plist_path.write_text("<plist>old content</plist>", encoding="utf-8")
-
+        monkeypatch.setattr(gateway_cli, "get_hermes_home", lambda: tmp_path)
         monkeypatch.setattr(gateway_cli, "get_launchd_plist_path", lambda: plist_path)
         monkeypatch.setattr(gateway_cli, "launchd_plist_is_current", lambda: False)
         monkeypatch.setattr(
@@ -516,225 +513,69 @@ class TestLaunchdServiceRecovery:
                 "<string>/Users/alice/.hermes</string></plist>"
             ),
         )
-        # Pretend the gateway is running and that we ARE inside its tree.
-        monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: 4242)
-        monkeypatch.setattr(
-            gateway_cli, "_is_pid_ancestor_of_current_process", lambda pid: pid == 4242
-        )
+        return plist_path
 
-        run_calls = []
+    @staticmethod
+    def _claiming_run(tmp_path, run_calls, *, submit_rc=0):
+        """A fake ``subprocess.run`` whose ``launchctl submit`` starts a helper that claims its
+        request (what the real handoff helper does first)."""
+        from hermes_cli import gateway_launchd_handoff as handoff
 
         def fake_run(cmd, check=False, **kwargs):
             run_calls.append(cmd)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if cmd[:2] == ["launchctl", "submit"] and submit_rc == 0:
+                marker = handoff.read_marker(tmp_path)
+                marker.update(state="waiting", helper_pid=1, helper_birth=1.0)
+                handoff._atomic_write_json(handoff.marker_path(tmp_path), marker)
+            return SimpleNamespace(returncode=submit_rc if cmd[:2] == ["launchctl", "submit"] else 0,
+                                   stdout="", stderr="")
+        return fake_run
 
-        monkeypatch.setattr(gateway_cli.subprocess, "run", fake_run)
+    @pytest.mark.parametrize("inside_tree", [True, False])
+    def test_refresh_always_hands_the_reload_to_a_transient_launchd_job(
+        self, tmp_path, monkeypatch, inside_tree
+    ):
+        """#43842 / 2026-08-05: inside the gateway's coalition a direct bootout kills this CLI
+        mid-sequence, and POSIX ancestry does not decide coalition membership. So the reload always
+        goes to a ``launchctl submit`` job (#69098), whether or not we are a descendant, and that
+        job is the serialized handoff (t_730c3f59), never an in-process bootout/bootstrap."""
+        plist_path = self._stale_plist(tmp_path, monkeypatch)
+        monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: 4242)
+        monkeypatch.setattr(
+            gateway_cli, "_is_pid_ancestor_of_current_process", lambda pid: inside_tree and pid == 4242
+        )
+        run_calls = []
+        monkeypatch.setattr(gateway_cli.subprocess, "run", self._claiming_run(tmp_path, run_calls))
 
-        popen_calls = []
-
-        def fake_popen(cmd, **kwargs):
-            popen_calls.append((cmd, kwargs))
-            return SimpleNamespace(pid=9999)
-
-        monkeypatch.setattr(gateway_cli.subprocess, "Popen", fake_popen)
-
-        result = gateway_cli.refresh_launchd_plist_if_needed()
-
-        assert result is True
-        # The new plist was written.
+        assert gateway_cli.refresh_launchd_plist_if_needed() is True
         assert "--replace" in plist_path.read_text(encoding="utf-8")
-        # No DIRECT bootout/bootstrap ran (those would kill us mid-sequence).
-        assert not [c for c in run_calls if "bootout" in c or "bootstrap" in c]
-        # Exactly one Popen call was made for the transient launchd job.
-        assert len(popen_calls) == 1
-        cmd, kwargs = popen_calls[0]
-        # Must use `launchctl submit` (not `start_new_session=True`) so the
-        # helper runs as a transient launchd job outside the gateway's process
-        # coalition, surviving bootout (#69098).
-        assert cmd[:3] == ["launchctl", "submit", "-l"]
-        assert kwargs.get("start_new_session") is not True
-        assert "-o" in cmd
-        assert "-e" in cmd
-        # The script is passed via -- /bin/bash -c ...
+        assert not [c for c in run_calls if c[:2] in (["launchctl", "bootout"], ["launchctl", "bootstrap"])]
+        submits = [c for c in run_calls if c[:2] == ["launchctl", "submit"]]
+        assert len(submits) == 1
+        cmd = submits[0]
+        assert cmd[:3] == ["launchctl", "submit", "-l"] and "-o" in cmd and "-e" in cmd
         bash_idx = cmd.index("--") + 1
-        assert cmd[bash_idx] == "/bin/bash"
-        assert cmd[bash_idx + 1] == "-c"
+        assert cmd[bash_idx:bash_idx + 2] == ["/bin/bash", "-c"]
         script = cmd[bash_idx + 2]
-        assert "bootout" in script and "bootstrap" in script
-        assert str(plist_path) in script
-        # The one-shot job must deregister its own transient label at the end,
-        # otherwise every reload leaks a dead label in launchd.
-        submit_label = cmd[cmd.index("-l") + 1]
-        assert f"launchctl remove {submit_label}" in script
+        assert "-m hermes_cli.gateway_launchd_handoff" in script
+        # The one-shot job deregisters its own transient label (else every reload leaks one).
+        assert f"--submit-label {cmd[cmd.index('-l') + 1]}" in script
 
-    def test_refresh_defers_reload_even_when_not_a_posix_descendant(self, tmp_path, monkeypatch):
-        """The detached helper is used even when the gateway is NOT an ancestor.
-
-        POSIX ancestry does not decide who ``bootout`` kills — the launchd job's
-        process *coalition* does, and coalition membership is inherited at spawn
-        and survives reparenting. A gateway-spawned process whose intermediate
-        parent has exited is reparented to PID 1 (gateway no longer an ancestor)
-        yet still dies with the coalition. Trusting ancestry stranded the job on
-        2026-08-05: the in-process retry loop was killed mid-bootstrap and
-        nothing re-registered the label. So always prefer the detached helper.
-        """
-        plist_path = tmp_path / "ai.hermes.gateway.plist"
-        plist_path.write_text("<plist>old content</plist>", encoding="utf-8")
-
-        monkeypatch.setattr(gateway_cli, "get_launchd_plist_path", lambda: plist_path)
-        monkeypatch.setattr(gateway_cli, "launchd_plist_is_current", lambda: False)
-        monkeypatch.setattr(
-            gateway_cli,
-            "generate_launchd_plist",
-            lambda: (
-                "<plist>--replace\n<key>HERMES_HOME</key>"
-                "<string>/Users/alice/.hermes</string></plist>"
-            ),
-        )
-        # Gateway running, but we are NOT inside its tree.
-        monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: 4242)
-        monkeypatch.setattr(
-            gateway_cli, "_is_pid_ancestor_of_current_process", lambda pid: False
-        )
-
-        run_calls = []
-
-        def fake_run(cmd, check=False, **kwargs):
-            run_calls.append(cmd)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        monkeypatch.setattr(gateway_cli.subprocess, "run", fake_run)
-
-        popen_calls = []
-        monkeypatch.setattr(
-            gateway_cli.subprocess, "Popen",
-            lambda cmd, **kw: popen_calls.append(cmd) or SimpleNamespace(pid=1),
-        )
-
-        result = gateway_cli.refresh_launchd_plist_if_needed()
-
-        assert result is True
-        # Reload was delegated, NOT run in-process where bootout could kill it.
-        assert len(popen_calls) == 1
-        assert popen_calls[0][:2] == ["launchctl", "submit"]
-        assert not [c for c in run_calls if "bootout" in c or "bootstrap" in c]
-
-    def test_deferred_reload_waits_for_old_gateway_pid_before_bootstrap(
+    def test_refresh_never_falls_back_to_an_in_process_reload_when_the_helper_cannot_spawn(
         self, tmp_path, monkeypatch
     ):
-        """The helper must wait for the old gateway to exit before bootstrapping.
-
-        ``bootout`` only sends SIGTERM; the gateway then drains in-flight agent
-        runs (agent.restart_drain_timeout, default 180s). Every ``bootstrap``
-        issued while it drains fails EIO ("already loaded"), which is how the
-        retry budget got burned on 2026-08-05 (4 attempts, all rc=5).
-        """
-        plist_path = tmp_path / "ai.hermes.gateway.plist"
-        plist_path.write_text("<plist>old content</plist>", encoding="utf-8")
-
-        monkeypatch.setattr(gateway_cli, "get_launchd_plist_path", lambda: plist_path)
-        monkeypatch.setattr(gateway_cli, "launchd_plist_is_current", lambda: False)
-        monkeypatch.setattr(
-            gateway_cli,
-            "generate_launchd_plist",
-            lambda: (
-                "<plist>--replace\n<key>HERMES_HOME</key>"
-                "<string>/Users/alice/.hermes</string></plist>"
-            ),
-        )
+        """Before t_730c3f59 a failed submit fell back to bootout + bootstrap in this process. That
+        bootout targets the label, whatever process runs under it. Now the reload is deferred: the
+        old plist goes back (so the next restart retries) and nothing is booted out."""
+        plist_path = self._stale_plist(tmp_path, monkeypatch)
         monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: 4242)
-        monkeypatch.setattr(
-            gateway_cli.subprocess,
-            "run",
-            lambda cmd, check=False, **kw: SimpleNamespace(
-                returncode=0, stdout="", stderr=""
-            ),
-        )
-
-        popen_calls = []
-        monkeypatch.setattr(
-            gateway_cli.subprocess,
-            "Popen",
-            lambda cmd, **kw: popen_calls.append(cmd) or SimpleNamespace(pid=1),
-        )
-
-        assert gateway_cli.refresh_launchd_plist_if_needed() is True
-
-        cmd = popen_calls[0]
-        script = cmd[cmd.index("--") + 3]
-        # Waits on the OLD pid, and does so AFTER bootout but BEFORE bootstrap.
-        assert "kill -0 4242" in script
-        assert (
-            script.index("bootout")
-            < script.index("kill -0 4242")
-            < script.index("bootstrap")
-        )
-        # The wait must be bounded, so a wedged gateway can't block the reload.
-        assert "_wait_deadline" in script
-
-    def test_refresh_falls_back_to_direct_reload_when_helper_cannot_spawn(
-        self, tmp_path, monkeypatch
-    ):
-        """If the transient job can't be spawned, still attempt the reload.
-
-        Bailing out would leave the plist rewritten but the service never
-        reloaded. The in-process path waits out the old gateway's drain first so
-        its retry budget isn't spent on guaranteed-EIO bootstraps.
-        """
-        plist_path = tmp_path / "ai.hermes.gateway.plist"
-        plist_path.write_text("<plist>old content</plist>", encoding="utf-8")
-
-        monkeypatch.setattr(gateway_cli, "get_launchd_plist_path", lambda: plist_path)
-        monkeypatch.setattr(gateway_cli, "launchd_plist_is_current", lambda: False)
-        monkeypatch.setattr(
-            gateway_cli,
-            "generate_launchd_plist",
-            lambda: (
-                "<plist>--replace\n<key>HERMES_HOME</key>"
-                "<string>/Users/alice/.hermes</string></plist>"
-            ),
-        )
-        monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: 4242)
-
-        def boom(cmd, **kwargs):
-            raise OSError("launchctl submit unavailable")
-
-        monkeypatch.setattr(gateway_cli.subprocess, "Popen", boom)
-
-        waited = []
-        monkeypatch.setattr(
-            gateway_cli,
-            "_wait_for_pid_exit",
-            lambda pid, timeout, **_: waited.append((pid, timeout)) or True,
-        )
-
         run_calls = []
+        monkeypatch.setattr(gateway_cli.subprocess, "run",
+                            self._claiming_run(tmp_path, run_calls, submit_rc=1))
 
-        def fake_run(cmd, check=False, **kwargs):
-            run_calls.append(cmd)
-            if cmd[:2] == ["launchctl", "list"]:
-                # Post-bootstrap launchd reports a supervised PID; without one
-                # the success check correctly refuses to stop retrying.
-                return SimpleNamespace(
-                    returncode=0,
-                    stdout='{\n\t"PID" = 5150;\n\t"Label" = "ai.hermes.gateway";\n};',
-                    stderr="",
-                )
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        monkeypatch.setattr(gateway_cli.subprocess, "run", fake_run)
-
-        assert gateway_cli.refresh_launchd_plist_if_needed() is True
-
-        label = gateway_cli.get_launchd_label()
-        domain = gateway_cli._launchd_domain()
-        service_calls = [c for c in run_calls if "bootout" in c or "bootstrap" in c]
-        assert service_calls[:2] == [
-            ["launchctl", "bootout", f"{domain}/{label}"],
-            ["launchctl", "bootstrap", domain, str(plist_path)],
-        ]
-        # Drained the old pid between bootout and bootstrap.
-        assert waited and waited[0][0] == 4242
+        assert gateway_cli.refresh_launchd_plist_if_needed() is False
+        assert plist_path.read_text(encoding="utf-8") == "<plist>old content</plist>"
+        assert not [c for c in run_calls if c[:2] in (["launchctl", "bootout"], ["launchctl", "bootstrap"])]
 
     def test_launchd_domain_uses_user_domain(self, monkeypatch):
         # The user/<uid> domain (not gui/<uid>) is the one reachable from
@@ -1144,6 +985,40 @@ class TestGatewaySystemServiceRouting:
         assert result is True
         assert "DEGRADED" in capsys.readouterr().out
 
+    def _launchd_restart_seam(self, monkeypatch, calls, *, successor: bool):
+        monkeypatch.setattr(gateway_cli, "get_launchd_label", lambda: "ai.hermes.gateway")
+        monkeypatch.setattr(gateway_cli, "_launchd_domain", lambda: "gui/501")
+        monkeypatch.setattr("hermes_cli.gateway_service_owner.refuse_foreign_launchd_plist", lambda _v: None)
+        monkeypatch.setattr(gateway_cli, "_reload_stale_launchd_definition", lambda: ("not_needed", None))
+        identities = [(654, 1.0), (655, 2.0) if successor else None]
+        monkeypatch.setattr(gateway_cli, "_gateway_identity",
+                            lambda: identities.pop(0) if len(identities) > 1 else identities[0])
+        # launchd's own PID is the osascript wrapper's, never the gateway's.
+        monkeypatch.setattr(gateway_cli, "_launchctl_supervised_pid", lambda label: 77)
+        monkeypatch.setattr("hermes_cli.update_cmd_posix_pause.is_left_pending", lambda pid: False)
+        monkeypatch.setattr(gateway_cli, "_request_gateway_self_restart", lambda pid: False)
+        monkeypatch.setattr(gateway_cli, "_get_restart_drain_timeout", lambda: 0.0)
+        monkeypatch.setattr(gateway_cli, "_get_restart_exit_wait_budget", lambda: 27.0)
+        monkeypatch.setattr(
+            gateway_cli,
+            "_graceful_restart_via_sigusr1",
+            lambda pid, timeout, **_: calls.append(("graceful", pid, timeout)) or True,
+        )
+        monkeypatch.setattr(
+            gateway_cli,
+            "terminate_pid",
+            lambda pid, force=False, **_: calls.append(("sigterm", pid)),
+        )
+        monkeypatch.setattr(
+            gateway_cli.subprocess,
+            "run",
+            lambda *a, **k: calls.append(("launchctl", a[0])) or SimpleNamespace(
+                returncode=0, stdout="", stderr=""
+            ),
+        )
+        monkeypatch.setattr(gateway_cli, "_clear_launchd_unsupported_marker", lambda: None)
+        monkeypatch.setattr("hermes_cli.gateway_launchd.LAUNCHD_SUCCESSOR_WAIT_S", 0.6)
+
     def test_launchd_restart_uses_sigusr1_and_exit_wait_budget(self, monkeypatch, capsys):
         """launchd_restart must take the same graceful path as systemd_restart.
 
@@ -1155,108 +1030,37 @@ class TestGatewaySystemServiceRouting:
         "restarting", dropping the resume_pending handoff.
         """
         calls = []
-
-        monkeypatch.setattr(gateway_cli, "get_launchd_label", lambda: "ai.hermes.gateway")
-        monkeypatch.setattr(gateway_cli, "_launchd_domain", lambda: "gui/501")
-        monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: 654)
-        monkeypatch.setattr(gateway_cli, "_request_gateway_self_restart", lambda pid: False)
-        monkeypatch.setattr(
-            gateway_cli,
-            "probe_gateway_loop_liveness",
-            lambda pid, **kw: gateway_cli.GATEWAY_LOOP_ALIVE,
-        )
-        # Wait budget covers after-turn deferral + drain + headroom (#77184);
-        # the raw drain timeout (0 by default) must not be used here.
-        monkeypatch.setattr(gateway_cli, "_get_restart_drain_timeout", lambda: 0.0)
-        monkeypatch.setattr(gateway_cli, "_get_restart_exit_wait_budget", lambda: 27.0)
-        monkeypatch.setattr(
-            gateway_cli,
-            "_graceful_restart_via_sigusr1",
-            lambda pid, timeout, **_: calls.append(("graceful", pid, timeout)) or True,
-        )
-        monkeypatch.setattr(
-            gateway_cli,
-            "terminate_pid",
-            lambda pid, force=False: calls.append(("sigterm", pid)),
-        )
-        monkeypatch.setattr(
-            gateway_cli.subprocess,
-            "run",
-            lambda *a, **k: calls.append(("kickstart", a[0])) or SimpleNamespace(
-                returncode=0, stdout="", stderr=""
-            ),
-        )
-        monkeypatch.setattr(gateway_cli, "_clear_launchd_unsupported_marker", lambda: None)
-        # KeepAlive revives the label on a fresh PID — replacement observed.
-        monkeypatch.setattr(
-            gateway_cli,
-            "_wait_for_launchd_service_pid",
-            lambda label, old_pid, timeout=10.0, *, domain: calls.append(
-                ("observe", label, old_pid, domain)
-            )
-            or True,
-        )
+        self._launchd_restart_seam(monkeypatch, calls, successor=True)
 
         gateway_cli.launchd_restart()
 
         assert ("graceful", 654, 27.0) in calls
         # A bare SIGTERM would strand the gateway on the unplanned-shutdown path.
         assert not any(call[0] == "sigterm" for call in calls)
-        # ``-k`` after a successful graceful exit would kill the replacement.
-        assert not any(call[0] == "kickstart" for call in calls)
-        # The success message must follow an observed replacement PID.
-        assert ("observe", "ai.hermes.gateway", 654, "gui/501") in calls
+        # Any launchctl write after a graceful exit could kill the replacement.
+        assert not any(call[0] == "launchctl" for call in calls)
         out = capsys.readouterr().out
         assert "up to 27s" in out
         assert "up to 0s" not in out
+        # Success follows an observed fresh gateway identity, not launchd's wrapper PID.
+        assert "✓ Service restarted (PID 655)" in out
 
-    def test_launchd_restart_forces_kickstart_when_no_replacement_appears(
+    def test_launchd_restart_never_forces_when_no_replacement_appears(
         self, monkeypatch, capsys
     ):
-        """A graceful exit with no KeepAlive revival must not report success.
-
-        Detached-fallback gateways (macOS 26 unsupported-domain marker) and
-        unloaded jobs also exit cleanly on SIGUSR1, but nobody revives them —
-        and ``_graceful_restart_via_sigusr1`` returns True for an already-gone
-        PID. Without replacement observation the CLI would print
-        \"✓ Service restart requested\" while the gateway stays down.
-        """
+        """A graceful exit with no observed successor must not report success, and (t_730c3f59) must
+        not ``kickstart -k`` either: launchd's answer here (exit 0, no fields) proves nothing about
+        whether a process runs, so the restart stops short with a failure instead of forcing."""
         calls = []
+        self._launchd_restart_seam(monkeypatch, calls, successor=False)
 
-        monkeypatch.setattr(gateway_cli, "get_launchd_label", lambda: "ai.hermes.gateway")
-        monkeypatch.setattr(gateway_cli, "_launchd_domain", lambda: "gui/501")
-        monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: 654)
-        monkeypatch.setattr(gateway_cli, "_request_gateway_self_restart", lambda pid: False)
-        monkeypatch.setattr(
-            gateway_cli,
-            "probe_gateway_loop_liveness",
-            lambda pid, **kw: gateway_cli.GATEWAY_LOOP_ALIVE,
-        )
-        monkeypatch.setattr(gateway_cli, "_get_restart_exit_wait_budget", lambda: 27.0)
-        monkeypatch.setattr(
-            gateway_cli, "_graceful_restart_via_sigusr1", lambda pid, timeout, **_: True
-        )
-        monkeypatch.setattr(
-            gateway_cli,
-            "_wait_for_launchd_service_pid",
-            lambda label, old_pid, timeout=10.0, *, domain: False,
-        )
-        monkeypatch.setattr(
-            gateway_cli.subprocess,
-            "run",
-            lambda *a, **k: calls.append(("kickstart", a[0])) or SimpleNamespace(
-                returncode=0, stdout="", stderr=""
-            ),
-        )
-        monkeypatch.setattr(gateway_cli, "_clear_launchd_unsupported_marker", lambda: None)
+        with pytest.raises(gateway_cli.LaunchdRestartNotForced):
+            gateway_cli.launchd_restart()
 
-        gateway_cli.launchd_restart()
-
-        # No replacement observed → must escalate to kickstart -k.
-        assert any(call[0] == "kickstart" for call in calls)
-        out = capsys.readouterr().out
-        assert "did not revive" in out
-        assert "✓ Service restarted" in out
+        assert not any(call[0] == "launchctl" and "-k" in call[1] for call in calls)
+        assert not any(call[0] == "launchctl" and call[1][1] in ("kickstart", "bootstrap", "bootout")
+                       for call in calls)
+        assert "✓ Service restarted" not in capsys.readouterr().out
 
     @pytest.mark.platforms("macos")
     def test_gateway_restart_does_not_fallback_to_foreground_when_launchd_restart_fails(self, tmp_path, monkeypatch):
@@ -2631,6 +2435,7 @@ class TestLaunchdUnloadedJobStderrStaysOffTerminal:
             'case "$1" in\n'
             '  bootout) echo "Boot-out failed: ${FAKE_BOOTOUT_RC:-3}: No such process" >&2; exit "${FAKE_BOOTOUT_RC:-3}" ;;\n'
             '  kickstart) if [ "$2" = "-k" ]; then echo "Could not find service in domain for user gui: 501" >&2; exit 3; fi ;;\n'
+            '  list) echo "Could not find service \\"$2\\" in domain for port" >&2; exit 113 ;;\n'
             "esac\n"
             "exit 0\n",
             encoding="utf-8",
@@ -2648,15 +2453,29 @@ class TestLaunchdUnloadedJobStderrStaysOffTerminal:
         monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: None)
         return log
 
-    def test_restart_of_unloaded_job_reloads_without_launchctl_noise(self, fake_launchctl, capfd):
+    def test_restart_of_unloaded_job_reloads_without_launchctl_noise(self, fake_launchctl, capfd,
+                                                                      monkeypatch, tmp_path):
+        """No gateway, and ``launchctl list`` proves the label is not loaded (113): the cold start
+        is a plain bootstrap (RunAtLoad starts it). No bootout or ``kickstart -k`` runs (t_730c3f59),
+        and launchctl's own stderr stays off the terminal."""
+        monkeypatch.setattr(gateway_cli, "get_hermes_home", lambda: tmp_path)
+        monkeypatch.setattr("hermes_cli.gateway_service_owner.refuse_foreign_launchd_plist", lambda _v: None)
+        monkeypatch.setattr(gateway_cli, "_launchctl_supervised_pid", lambda label: 77)
+        monkeypatch.setattr("hermes_cli.gateway_launchd.LAUNCHD_SUCCESSOR_WAIT_S", 2.0)
+
+        def _identity():
+            log = fake_launchctl.read_text(encoding="utf-8") if fake_launchctl.exists() else ""
+            return (5150, 2.0) if "bootstrap" in log else None
+
+        monkeypatch.setattr(gateway_cli, "_gateway_identity", _identity)
         gateway_cli.launchd_restart()
 
         out, err = capfd.readouterr()
-        assert "↻ launchd job was unloaded; reloading" in out
-        assert "✓ Service restarted" in out
+        assert "is not loaded; loading it" in out
+        assert "✓ Service started (PID 5150)" in out
         assert err == ""
         verbs = [line.split()[0] for line in fake_launchctl.read_text(encoding="utf-8").splitlines()]
-        assert verbs == ["kickstart", "bootout", "bootstrap", "kickstart"]
+        assert verbs == ["list", "bootstrap"]
 
     def test_stop_of_unloaded_job_is_quiet_but_a_real_bootout_failure_keeps_stderr(
         self, fake_launchctl, capfd, monkeypatch

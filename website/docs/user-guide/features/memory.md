@@ -214,7 +214,7 @@ User runs macOS 14 Sonoma, uses Homebrew, has Docker Desktop and Podman. Shell: 
 Project ~/code/api uses Go 1.22, sqlc for DB queries, chi router. Run tests with 'make test'. CI via GitHub Actions.
 
 # Good: Lesson learned with context
-The staging server (10.0.1.50) needs SSH port 2222, not 22. Key is at ~/.ssh/staging_ed25519.
+The staging server (<private:lan-ipv4>) needs SSH port 2222, not 22. Key is at ~/.ssh/staging_ed25519.
 
 # Bad: Too vague
 User has a project.
@@ -352,6 +352,13 @@ Review staged writes from the CLI or any messaging platform:
 This is the answer to "the agent saved a wrong assumption about me": set
 `write_approval: true`, and every save — especially the unprompted background
 ones — waits for your yes/no before it ever enters your profile.
+
+The gate covers writes made through the `memory` tool. It is not a file-system
+lock: in a foreground turn the generic file tools (`write_file`, `patch`) and the
+terminal can still edit `MEMORY.md` / `USER.md` directly. The background review
+cannot by default: its tool whitelist denies those write tools, so its saves
+reach the gate unless you name one in `auxiliary.background_review.extra_tools`
+(see [below](#allowing-a-narrowly-scoped-extra-review-tool-extra_tools)).
 
 A staged `patch` or `remove` (the background review stages these even with the
 gate off) records the full entry it targets, and `/memory pending` shows it.
@@ -523,9 +530,11 @@ skills:
   write_approval: false     # false = write freely (default) | true = require approval
 ```
 
-When `write_approval: true`, skill writes (create / edit / patch / write_file /
-delete) always **stage** regardless of origin. You review the one-line gist
-inline, but the full diff stays out-of-band:
+When `write_approval: true`, skill writes (the `skill_manage` actions create / edit / patch / write_file /
+remove_file / delete) always **stage** regardless of origin. Like the memory gate, it covers
+writes made through the `skill_manage` tool, not direct edits of skill files by
+the generic file tools or the terminal. You review the one-line gist inline, but
+the full diff stays out-of-band:
 
 ```
 /skills pending             # list staged skill writes + a one-line gist each

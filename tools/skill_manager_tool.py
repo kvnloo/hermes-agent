@@ -12,14 +12,16 @@ import hashlib
 import json
 from contextlib import ExitStack, suppress
 import logging
+import os
 import re
 import shutil
+import time
+from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import hermes_yaml as yaml
 
-from hermes_constants import get_hermes_home
 from utils import atomic_write_text, is_truthy_value
 from hermes_cli.config import cfg_get
 from agent.skill_utils import (
@@ -33,7 +35,10 @@ from tools.skill_manager_guards import (
     _validate_delete_target, _is_background_review, _refusal as _err)
 from tools.skill_manager_batch import (
     _PATCH_EITHER_OR, _PATCH_NEEDS_NEW_STRING, _PATCH_NEEDS_OLD_STRING, _op_shape_error, _skill_manage_batch)
+from tools.skill_manager_scan import (
+    _background_origin, _introduced_findings, _replaying_background_write, _scan_baseline)
 from tools.skills_guard import scan_skill, should_allow_install, format_scan_report
+from tools.skills_tool import _skills_dir
 
 logger = logging.getLogger(__name__)
 
@@ -47,38 +52,32 @@ def _guard_agent_created_enabled() -> bool:
         return False
 
 
-def _security_scan_skill(skill_dir: Path) -> Optional[str]:
-    """Post-write scan (opt-in); error string if blocked, else None. An "ask" verdict
-    (dangerous findings) is surfaced as an error so the agent can retry without them."""
-    if not _guard_agent_created_enabled():
+def _scan_required() -> bool:
+    """Opt-in for foreground writes, always on for the background-review fork: the fork's whitelist
+    is memory+skills, so the terminal() rationale for the opt-in does not apply to it."""
+    return _guard_agent_created_enabled() or _background_origin()
+
+
+def _security_scan_skill(skill_dir: Path, baseline: Optional[Counter] = None,
+                         files: Optional[list[Path]] = None) -> Optional[str]:
+    """Post-write scan; error string if blocked, else None. An "ask" verdict
+    (dangerous findings) is surfaced as an error so the agent can retry without them.
+    With a *baseline* (taken over *files*), only findings absent from it count."""
+    if not _scan_required():
         return None
     try:
-        result = scan_skill(skill_dir, source="agent-created")
+        result = scan_skill(skill_dir, source="agent-created", files=files)
+        if baseline is not None:
+            result = _introduced_findings(skill_dir, result, baseline)
         allowed, reason = should_allow_install(result)
         if allowed is None:
             logger.warning("Agent-created skill blocked (dangerous findings): %s", reason)
         if allowed is not True:
             return f"Security scan blocked this skill ({reason}):\n{format_scan_report(result)}"
-    except Exception as e:
+    except Exception as e:  # a required scan that cannot finish must not allow the write
         logger.warning("Security scan failed for %s: %s", skill_dir, e, exc_info=True)
+        return f"Security scan could not complete, so this skill was blocked: {e}"
     return None
-
-
-# All skills live in ~/.hermes/skills/ (single source of truth)
-HERMES_HOME = get_hermes_home()
-SKILLS_DIR = HERMES_HOME / "skills"
-_SKILLS_DIR_AT_IMPORT = SKILLS_DIR
-
-
-def _skills_dir() -> Path:
-    """Active profile's skills dir at call time (multi-profile runtimes rebind per session).
-    An explicitly patched module-level ``SKILLS_DIR`` (tests) wins over the live HERMES_HOME.
-
-    Long-lived multi-profile runtimes (Dashboard/TUI/Desktop backend, cron, kanban workers) import this
-    module once under the launch HERMES_HOME and later bind a different profile per session (#40677).
-    """
-    configured = Path(SKILLS_DIR)
-    return configured if configured != _SKILLS_DIR_AT_IMPORT else get_hermes_home() / "skills"
 
 
 def _skill_lock_path(name: str) -> Path:
@@ -416,16 +415,19 @@ def _guarded_write(name: str, skill_dir: Path, target: Path, action: str, label:
         original = target.read_text(encoding="utf-8-sig")
     if target == skill_dir / "SKILL.md" and (err := _description_budget_error(content, before=original)):
         return _err(err)
+    scope, baseline, scan_error = _scan_baseline(skill_dir, target)
+    if scan_error:
+        return _err(scan_error)
     from hermes_constants import mkdir_under_hermes_home
     mkdir_under_hermes_home(target.parent)
     atomic_write_text(target, content, preserve_mode=True, create_mode=0o644)
-    scan_error = _security_scan_skill(skill_dir)
+    scan_error = _security_scan_skill(skill_dir, baseline, scope)
     if not scan_error:
         return None
     if original is not None:
         atomic_write_text(target, original, preserve_mode=True)
-    else:
-        target.unlink(missing_ok=True)
+    else:  # a dangling symlink's write created its destination: remove that, keep the link
+        target.resolve().unlink(missing_ok=True)
     return _err(scan_error)
 
 
@@ -463,6 +465,31 @@ def _clip(text: str, n: int, ellipsis: str) -> str:
     return text[:n] + (ellipsis if len(text) > n else "")
 
 
+# --- changed_paths receipt ------------------------------------------------------
+# A successful real mutation names every file it wrote, created or removed as an absolute,
+# symlink-free path, so a post_tool_call observer (e.g. a Git sink) never guesses from the skill
+# name or scans a dirty tree. Staged, failed and rolled-back results carry no receipt.
+
+def _written_path(path: Path) -> str:
+    """A write lands on the symlink's destination (atomic_write_text follows it)."""
+    return os.path.realpath(path)
+
+
+def _removed_path(path: Path) -> str:
+    """An unlink/rmtree removes the entry itself, link or not: canonical parent + name."""
+    return os.path.join(os.path.realpath(path.parent), path.name)
+
+
+def _tree_paths(root: Path) -> list[str]:
+    """Every non-directory entry under ``root`` (symlinked dirs count as entries, never followed)."""
+    out: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        base = os.path.realpath(dirpath)
+        out += [os.path.join(base, f) for f in filenames]
+        out += [os.path.join(base, d) for d in dirnames if os.path.islink(os.path.join(dirpath, d))]
+    return sorted(out)
+
+
 # --- Core actions -------------------------------------------------------------
 
 def _create_skill(name: str, content: str, category: str | None = None) -> dict[str, Any]:
@@ -498,6 +525,7 @@ def _create_skill(name: str, content: str, category: str | None = None) -> dict[
     result = {
         "success": True, "message": f"Skill '{name}' created.", "path": str(display),
         "skill_md": str(skill_md), "_change": {"description": _description_preview(content)},
+        "changed_paths": [_written_path(skill_md)],
         **({"category": category} if category else {}),
         "hint": "To add reference files, templates, or scripts, use "
                 f"skill_manage(action='write_file', name='{name}', file_path='references/example.md', "
@@ -516,7 +544,8 @@ def _edit_skill(name: str, content: str) -> dict[str, Any]:
         return guard
     result = {
         "success": True, "message": f"Skill '{name}' updated (full rewrite).",
-        "path": str(skill_dir), "_change": {"description": _description_preview(content)}}
+        "path": str(skill_dir), "_change": {"description": _description_preview(content)},
+        "changed_paths": [_written_path(skill_dir / "SKILL.md")]}  # type: ignore[arg-type]
     return _add_description_prompt_preview(result, content)
 
 
@@ -564,7 +593,8 @@ def _patch_skill(name: str, old_string: str, new_string: str, file_path: str | N
     result = {
         "success": True,
         "message": f"Patched {target_label} in skill '{name}' ({match_count} replacement{'s' if match_count > 1 else ''}).",
-        "_change": {"old": _clip(old_string, 200, "…"), "new": _clip(new_string, 200, "…")}}
+        "_change": {"old": _clip(old_string, 200, "…"), "new": _clip(new_string, 200, "…")},
+        "changed_paths": [_written_path(target)]}  # type: ignore[arg-type]
     if correction_notes:
         result["note"] = "\n".join(correction_notes)
     # SKILL.md grows by patches, not by creates: surface findings on the patch that crosses a line
@@ -595,6 +625,7 @@ def _delete_skill(name: str, absorbed_into: Optional[str] = None) -> dict[str, A
     # Curator consolidations must be RECOVERABLE (`hermes curator restore`): archive instead
     # of rmtree. Foreground deletes keep hard-delete semantics.
     absorbed_note = f" Content absorbed into '{absorbed_target}'." if absorbed_target else ""
+    removed = _tree_paths(skill_dir)  # type: ignore[arg-type]  # before the move/rmtree: afterwards there is nothing to list
     if _is_background_review():
         try:
             from tools.skill_usage import archive_skill
@@ -603,12 +634,16 @@ def _delete_skill(name: str, absorbed_into: Optional[str] = None) -> dict[str, A
             return _err(f"failed to archive '{name}': {e}")
         if not ok:
             return _err(archive_msg)
+        # archive_skill reports "archived to <dest>"; the moved files exist there now.
+        dest = archive_msg.partition("archived to ")[2]
+        created = _tree_paths(Path(dest)) if dest else []  # type: ignore[arg-type]
         return {"success": True,
                 "message": f"Skill '{name}' archived ({archive_msg}).{absorbed_note}",
-                "_archived": True}
+                "_archived": True, "changed_paths": sorted({*removed, *created})}
     shutil.rmtree(skill_dir)
     _rmdir_if_empty(skill_dir.parent, skills_root)  # empty category dir, never the root
-    return {"success": True, "message": f"Skill '{name}' deleted.{absorbed_note}"}
+    return {"success": True, "message": f"Skill '{name}' deleted.{absorbed_note}",
+            "changed_paths": removed}
 
 
 def _rmdir_if_empty(parent: Path, stop: Path) -> None:
@@ -633,7 +668,8 @@ def _write_file(name: str, file_path: str, file_content: str) -> dict[str, Any]:
     target, err = _resolve_supporting_file(skill_dir, file_path)
     if guard := err or _guarded_write(name, skill_dir, target, "write_file", file_path, file_content):
         return guard
-    result = {"success": True, "message": f"File '{file_path}' written to skill '{name}'.", "path": str(target)}
+    result = {"success": True, "message": f"File '{file_path}' written to skill '{name}'.", "path": str(target),
+              "changed_paths": [_written_path(target)]}  # type: ignore[arg-type]
     # references/ is where per-session hoarding shows up; surface the sprawl finding on the write
     # that crosses the line so the review fork sees it in the same turn.
     if file_path.startswith("references/") and (skill_dir / "SKILL.md").exists():
@@ -657,9 +693,11 @@ def _remove_file(name: str, file_path: str) -> dict[str, Any]:
         return _err(f"File '{file_path}' not found in skill '{name}'.", available_files=available or None)
     if read_guard := _background_review_read_before_write_guard(name, target, "remove_file", file_path):
         return read_guard
-    target.unlink()
+    removed = _removed_path(target)
+    target.unlink()  # type: ignore[union-attr]
     _rmdir_if_empty(target.parent, skill_dir)
-    return {"success": True, "message": f"File '{file_path}' removed from skill '{name}'."}
+    return {"success": True, "message": f"File '{file_path}' removed from skill '{name}'.",
+            "changed_paths": [removed]}
 
 
 # --- Main entry point ---------------------------------------------------------
@@ -713,13 +751,33 @@ def _skill_manage_from(payload: dict[str, Any], **extra) -> str:
         **{k: payload.get(k) for k in _FLAT_OP_KEYS}, **extra)
 
 
-def apply_skill_pending(payload: dict[str, Any]) -> str:
-    """Replay a staged skill write, bypassing the gate (the /skills approve handler)."""
+def apply_skill_pending(payload: dict[str, Any], origin: str = "foreground") -> str:
+    """Replay a staged skill write, bypassing the gate (the /skills approve handler). A write the
+    background-review fork staged keeps its mandatory scan; only the scan, not the fork's other
+    guards, follows it, since the approving user has not skill_view'd the target."""
+    from tools.skill_provenance import BACKGROUND_REVIEW
+    start = time.monotonic()
     token = _skill_gate_bypass.set(True)
+    bg_token = _replaying_background_write.set(origin == BACKGROUND_REVIEW)
     try:
-        return _skill_manage_from(payload)
+        result = _skill_manage_from(payload)
     finally:
+        _replaying_background_write.reset(bg_token)
         _skill_gate_bypass.reset(token)
+    # The staged call already emitted post_tool_call with its staged result (not a mutation); the
+    # replay is the real write and never goes through tool dispatch, so it emits its own, once.
+    _emit_replay_post_tool_call(payload, result, int((time.monotonic() - start) * 1000))
+    return result
+
+
+def _emit_replay_post_tool_call(payload: dict[str, Any], result: str, duration_ms: int) -> None:
+    try:
+        from model_tools import _emit_post_tool_call_hook
+    except Exception as e:  # observer only: never fail the approved write
+        logger.debug("skill replay post_tool_call unavailable: %s", e)
+        return
+    _emit_post_tool_call_hook(function_name="skill_manage", function_args=dict(payload),
+                              result=result, duration_ms=duration_ms)
 
 
 def _act_patch(a):

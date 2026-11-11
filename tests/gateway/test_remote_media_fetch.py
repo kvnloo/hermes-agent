@@ -18,12 +18,13 @@ from tools.environments.base import BaseEnvironment, FileFetchError
 class _FakeRemoteEnv:
     """Stands in for a live SSHEnvironment: a tiny remote filesystem + symlink table."""
 
-    _remote_home = "/home/agent"
+    _remote_home = "<private:local-path>"
 
     def __init__(self):
-        self.files = {"/home/agent/out/report.txt": b"hello from sandbox",
-                      "/home/agent/.ssh/id_rsa": b"SECRET"}
-        self.links = {"/home/agent/out/innocent.txt": "/home/agent/.ssh/id_rsa"}
+        self.files = {"<private:local-path>/out/report.txt": b"hello from sandbox",
+                      "<private:local-path>/.ssh/id_rsa": b"SECRET", "<private:local-path>/app/.ENV": b"API_KEY=SECRET"}
+        self.links = {"<private:local-path>/out/innocent.txt": "<private:local-path>/.ssh/id_rsa",
+                      "<private:local-path>/out/notes.txt": "<private:local-path>/app/.ENV"}
         self.fetched: list = []
 
     def fetch_realpath(self, remote_path):
@@ -46,20 +47,28 @@ def remote_env(monkeypatch, tmp_path):
 
 
 def test_sandbox_artifact_is_fetched_but_credentials_and_symlinks_to_them_are_not(remote_env):
-    media = [("/home/agent/out/report.txt", False), ("/home/agent/out/innocent.txt", False),
-             ("/home/agent/.ssh/id_rsa", False), ("~/out/report.txt", False)]
+    media = [("<private:local-path>/out/report.txt", False), ("<private:local-path>/out/innocent.txt", False),
+             ("<private:local-path>/.ssh/id_rsa", False), ("~/out/report.txt", False)]
     delivered = BasePlatformAdapter.filter_media_delivery_paths(media)
 
     assert [Path(p).read_bytes() for p, _ in delivered] == [b"hello from sandbox", b"hello from sandbox"]
     assert all(Path(p).name.endswith("_report.txt") for p, _ in delivered)
     # The credential file and the symlink that resolves to it were refused BEFORE any bytes moved.
-    assert remote_env.fetched == ["/home/agent/out/report.txt", "/home/agent/out/report.txt"]
+    assert remote_env.fetched == ["<private:local-path>/out/report.txt", "<private:local-path>/out/report.txt"]
+
+
+def test_sandbox_project_env_file_is_not_fetched(remote_env):
+    """The fetched copy is renamed, so the host basename rule must be applied to the sandbox path
+    (and its symlink target) before any bytes move (#59044)."""
+    media = [("<private:local-path>/app/.ENV", False), ("<private:local-path>/out/notes.txt", False)]
+    assert BasePlatformAdapter.filter_media_delivery_paths(media) == []
+    assert remote_env.fetched == []
 
 
 def test_local_backend_and_strict_mode_do_not_fetch(monkeypatch, tmp_path, remote_env):
     """Strict mode keeps its recency gate: a fetched copy would land in an allowlisted root and skip it."""
     monkeypatch.setenv("HERMES_MEDIA_DELIVERY_STRICT", "1")
-    assert BasePlatformAdapter.filter_media_delivery_paths([("/home/agent/out/report.txt", False)]) == []
+    assert BasePlatformAdapter.filter_media_delivery_paths([("<private:local-path>/out/report.txt", False)]) == []
     monkeypatch.delenv("HERMES_MEDIA_DELIVERY_STRICT")
     monkeypatch.setattr(media_fetch, "_active_remote_env", lambda: None)
     assert BasePlatformAdapter.filter_media_delivery_paths([(str(tmp_path / "nope.txt"), False)]) == []

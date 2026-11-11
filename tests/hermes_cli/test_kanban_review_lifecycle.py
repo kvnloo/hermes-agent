@@ -45,6 +45,12 @@ def kanban_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
+@pytest.fixture(autouse=True)
+def _unavailable_pr_lookup(monkeypatch):
+    # These tests exercise the guard's handoff and cooldown rules, offline.
+    monkeypatch.setattr(kbd, "resolve_pr", lambda url: (None, None))
+
+
 def _row(conn, tid):
     return conn.execute(
         "SELECT status, block_kind, block_recurrences, current_run_id "
