@@ -1602,13 +1602,12 @@ DEFAULT_CONFIG = {
     },
     # Approvals for dangerous commands.
     # mode: manual (always prompt) | smart (aux LLM auto-approves low-risk) | off (= --yolo)
-    # cron_mode / single_query_mode / unattended_mode: deny | approve — what to do when a
-    #   cron job, a -q session (HERMES_INTERACTIVE=1 but nobody to answer), or an unattended
-    #   platform (webhook, msgraph_webhook, api_server; no /approve channel) hits one.
-    #   deny blocks instantly so the agent finds another way instead of waiting out the
-    #   timeout and failing closed.
-    # timeout: seconds before an unanswered prompt fails closed (CLI and gateway). 60s
-    #   proved too tight for Telegram/Discord push notifications, hence 300.
+    # cron_mode / single_query_mode / unattended_mode: deny | approve — what a cron job, a -q session (nobody
+    #   to answer) or an unattended platform (webhook, msgraph_webhook, api_server; no /approve) does on one.
+    # unattended_escalation: wait | deny — an escalation in a delegate_task child or -q turn: wait keeps the
+    #   card (on the parent's chat) for timeout; deny hands the step back to the agent at once.
+    # timeout: seconds before an unanswered prompt fails closed (CLI and gateway); 60s was too tight
+    #   for Telegram/Discord push notifications, hence 300.
     "approvals": {
         # single_query_mode — what to do when a single-query (-q) session hits a dangerous command. -q runs
         # export HERMES_INTERACTIVE=1 (for interactive sudo prompts) but have NO user waiting to answer
@@ -1626,6 +1625,7 @@ DEFAULT_CONFIG = {
         "cron_mode": "deny",
         "single_query_mode": "deny",
         "unattended_mode": "deny",
+        "unattended_escalation": "wait",
         # Extra rules appended to the smart-approval guardian's SYSTEM prompt, e.g. "Always ESCALATE
         # commands touching /etc".
         "smart_policy": "",
@@ -2988,7 +2988,7 @@ OPTIONAL_ENV_VARS = OptionalEnvVars({
         "Element: Settings → Security → Recovery Key)", "Matrix recovery key", None, password=True,
         advanced=True),
     "BLUEBUBBLES_SERVER_URL": _msg(
-        "BlueBubbles server URL for iMessage integration (e.g. http://192.168.1.10:1234)",
+        "BlueBubbles server URL for iMessage integration (e.g. http://<private:lan-ipv4>:1234)",
         "BlueBubbles server URL", "https://bluebubbles.app/"),
     "BLUEBUBBLES_PASSWORD": _msg(
         "BlueBubbles server password (from BlueBubbles Server → Settings → API)",
@@ -3045,7 +3045,7 @@ OPTIONAL_ENV_VARS = OptionalEnvVars({
         "gateway handles platform I/O only — all agent work is delegated to the remote server. "
         "Use for Docker E2EE containers that relay to a host agent. Also configurable via "
         "gateway.proxy_url in config.yaml.",
-        "Remote Hermes API server URL (e.g. http://192.168.1.100:8642)", None, advanced=True),
+        "Remote Hermes API server URL (e.g. http://<private:lan-ipv4>:8642)", None, advanced=True),
     "GATEWAY_PROXY_KEY": _msg(
         "Bearer token for authenticating with the remote Hermes API server (proxy mode). Must "
         "match the API_SERVER_KEY on the remote host.", "Remote API server auth key", None,

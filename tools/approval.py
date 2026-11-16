@@ -764,12 +764,31 @@ _CRON_CTX = _Unattended(
 )
 
 
+def _single_query_owner_reachable() -> bool:
+    """A single-query turn (``-q``, kanban worker) whose session can still reach the owner.
+
+    Under the tiered policy (``approvals.mode: smart``) a finite turn whose session registered
+    an approval notifier takes the interactive gate: the guardian approves routine work, and an
+    escalation parks in the session (the ``pre_approval_request`` hooks page the owner) until
+    answered or ``approvals.timeout``. Without a notifier nobody can answer, so the turn keeps
+    the deterministic ``approvals.single_query_mode`` path, and an explicit ``approve`` there
+    still wins."""
+    return (_is_single_query_approval_context()
+            and approval_context._get_approval_mode() == "smart"
+            and _SINGLE_QUERY_CTX.mode() == "deny"
+            and _gateway_notify_cb(get_current_session_key()) is not None)
+
+
+def _single_query_unanswerable() -> bool:
+    return _is_single_query_approval_context() and not _single_query_owner_reachable()
+
+
 def _unattended_contexts() -> list[_Unattended]:
     """Active unattended contexts in evaluation order: single-query first (``hermes chat -q``
     exports HERMES_INTERACTIVE=1 but nobody answers); cron beats a platform marker because
     cron binds the platform for delivery routing only."""
     contexts = []
-    if _is_single_query_approval_context():
+    if _single_query_unanswerable():
         contexts.append(_SINGLE_QUERY_CTX)
     if _is_cron_approval_context():
         contexts.append(_CRON_CTX)
@@ -1010,6 +1029,39 @@ def _smart_gate(spec: _GateSpec, command: str, description: str, pattern_key: st
     }, True
 
 
+_UNWATCHED_HANDOFF = (
+    "BLOCKED: {description} needs a human approval. No human is watching this session. Hand this "
+    "step off: kanban_block(kind=needs_input) with the exact command, or report it in your final "
+    "answer. Do not retry."
+)
+
+
+def _unwatched_escalation_denied() -> bool:
+    """``approvals.unattended_escalation: deny`` in a run nobody watches: a delegated child, whose
+    card would park on the parent's chat for ``approvals.timeout``, or a single-query turn."""
+    from agent.delegation_context import is_delegated_child_process_context
+    return (approval_context._get_unattended_escalation_mode() == "deny"
+            and (is_delegated_child_process_context() or _is_single_query_approval_context()))
+
+
+def _before_human(spec: _GateSpec, command: str, description: str, pattern_key: str,
+                  pattern_keys: list[str], session_key: str, *, smart: bool, is_cli: bool,
+                  is_gateway: bool, is_ask: bool) -> tuple[dict | None, bool]:
+    """Steps that can settle the gate before a human is asked -> ``(result, smart_denied_for_owner)``:
+    the guardian LLM, then the ``unattended_escalation`` hand-off. The guardian runs first, so
+    routine work is still approved; only a card that would wait on a chat nobody watches is skipped."""
+    smart_denied = False
+    if smart:
+        result, smart_denied = _smart_gate(spec, command, description, pattern_key, pattern_keys,
+                                           session_key, human_present=is_cli or is_gateway or is_ask)
+        if result is not None:
+            return result, smart_denied
+    if (is_gateway or is_ask) and _unwatched_escalation_denied():
+        return _denied(_UNWATCHED_HANDOFF.format(description=description), pattern_key=pattern_key,
+                       description=description, outcome="blocked", noun=spec.noun), smart_denied
+    return None, smart_denied
+
+
 def _human_decision(spec: _GateSpec, *, command: str, description: str,
                     pattern_key: str, pattern_keys: list[str],
                     session_key: str, approval_callback, is_cli: bool, is_gateway: bool,
@@ -1026,13 +1078,12 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
     """
     from agent.redact import redact_approval_display
 
-    smart_denied = False
     manual_only = not SMART_MANUAL_ONLY_DESCRIPTIONS.isdisjoint(pattern_keys)
-    if smart and not manual_only:
-        result, smart_denied = _smart_gate(spec, command, description, pattern_key, pattern_keys,
-                                           session_key, human_present=is_cli or is_gateway or is_ask)
-        if result is not None:
-            return result
+    result, smart_denied = _before_human(spec, command, description, pattern_key, pattern_keys, session_key,
+                                         smart=smart and not manual_only, is_cli=is_cli,
+                                         is_gateway=is_gateway, is_ask=is_ask)
+    if result is not None:
+        return result
     pending_body = pending_body() if pending_body else None
     # A command the scanners could not read to the end is approved one run at a time: a session or
     # always grant on its key would wave through every later command that trips the scan budget.
@@ -1187,8 +1238,11 @@ def _presence(approval_callback=None) -> tuple:
     approval_callback = _resolve_cli_approval_callback(approval_callback)
     is_cli, is_gateway = _is_interactive_cli(), _is_gateway_approval_context()
     is_ask = env_var_enabled("HERMES_EXEC_ASK")
-    if _is_single_query_approval_context() or _is_cron_approval_context():
+    if _is_cron_approval_context() or _single_query_unanswerable():
         is_cli = is_gateway = is_ask = False
+    elif _is_single_query_approval_context():
+        # Owner reachable through the session notifier only: no CLI panel is watched.
+        is_cli, is_ask = False, True
     elif is_ask and _is_unattended_platform_approval_context() \
             and (_gateway_notify_cb(get_current_session_key()) is None
                  or _get_session_platform() in approval_context._NOTIFIER_BLIND_APPROVAL_PLATFORMS):
