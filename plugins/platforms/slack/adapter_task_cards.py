@@ -155,11 +155,15 @@ class SlackTaskCardMixin:
                 return SendResult(success=False, error="Progress stream already stopped")
             try:
                 client = self._get_client(chat_id, team_id=stream.team_id)
+                rows = [self._task_update_chunk(task) for task in tasks]
                 if stream.stream_ts and self._native_task_card_due_for_rotation(stream):
+                    # The gateway sends a window of rows, not the entire card.
+                    # Seed the replacement from the previous card, with current updates winning.
+                    projection = {**stream.rows, **{row["id"]: row for row in rows}}
                     await self._rotate_native_task_card_stream(client, stream)
+                    rows = list(projection.values())
                 if not stream.stream_ts:
                     await self._start_native_task_card_stream(client, stream, metadata)
-                rows = [self._task_update_chunk(task) for task in tasks]
                 chunks: list[dict[str, Any]] = [{"type": "plan_update", "title": str(title)[:256]}, *rows]
                 # chunks-only: Slack rejects markdown_text alongside chunks
                 # (cannot_provide_both_markdown_text_and_chunks, #87743); the gateway owns
