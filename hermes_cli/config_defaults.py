@@ -1625,6 +1625,10 @@ DEFAULT_CONFIG = {
         "cron_mode": "deny",
         "single_query_mode": "deny",
         "unattended_mode": "deny",
+        # unattended_escalation: wait | deny — what happens when the guardian (or manual mode) escalates to a
+        # human in a run nobody watches: a delegate_task child (its card parks on the parent's chat) or a -q
+        # turn. wait keeps the card for `timeout`; deny hands the step back at once so the agent can report it.
+        "unattended_escalation": "wait",
         # Extra rules appended to the smart-approval guardian's SYSTEM prompt, e.g. "Always ESCALATE
         # commands touching /etc".
         "smart_policy": "",
