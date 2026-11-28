@@ -53,6 +53,25 @@ def build_kanban_policy(connection, params, config):
     for name, value in (('model', task.model_override), ('provider', task.provider_override), ('reasoning', task.reasoning_effort)):
         if value:
             params_policy[name] = value
+    if not task.model_override:
+        # Local: ``kanban.worker_model`` / ``worker_provider`` / ``worker_reasoning_effort`` in the
+        # assignee profile's config pin card workers that carry no override, leaving model.default
+        # (the interactive chat model) alone. A card's own override always wins.
+        # Read from the assignee's own home (authority.profile_id), not whichever home a
+        # multiplexed gateway launched from.
+        from gateway.run import _load_gateway_config
+        own = _load_gateway_config(Path(authority.profile_id) / 'config.yaml') or config or {}
+        kcfg = own.get('kanban')
+        kcfg = kcfg if isinstance(kcfg, dict) else {}
+        default_model = kcfg.get('worker_model')
+        if isinstance(default_model, str) and default_model.strip():
+            params_policy['model'] = default_model.strip()
+            default_provider = kcfg.get('worker_provider')
+            if isinstance(default_provider, str) and default_provider.strip():
+                params_policy['provider'] = default_provider.strip()
+            default_effort = kcfg.get('worker_reasoning_effort')
+            if 'reasoning' not in params_policy and isinstance(default_effort, str) and default_effort.strip():
+                params_policy['reasoning'] = default_effort.strip()
     private = {}
     policy = build_policy(params_policy, config, private_secrets=private)
     if policy.model is None:

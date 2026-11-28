@@ -1857,6 +1857,11 @@ DEFAULT_CONFIG = {
         # Assignee when the orchestrator can't match one to an installed profile; "" = default
         # profile. A task never ends up with assignee=None.
         "default_assignee": "",
+        # Local: model/provider/effort for card workers whose card has no model override.
+        # "" = the profile's model.default. Read by gateway/session_kanban.py.
+        "worker_model": "",
+        "worker_provider": "",
+        "worker_reasoning_effort": "",
         # Global cap: positive int = the HOST never has more than N tasks 'running' across all
         # boards and both dispatch lanes. None = ~MemTotal / 512 MiB clamped to [2, 8]; where
         # MemTotal is unreadable (macOS/Windows) None means no cap.
