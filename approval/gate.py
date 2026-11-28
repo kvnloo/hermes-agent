@@ -990,7 +990,7 @@ class _Unattended:
     def block_message(self, subject: str, *, noun: str, advice: str) -> str:
         return (f"BLOCKED: {subject} but {self.clause}. {advice} To allow {noun} {self.scope}, set "
                 f"approvals.{self.cfg_key}: approve in config.yaml. The user has NOT consented "
-                "to this action; do NOT retry it or attempt the same outcome another way.")
+                "to this action.")
 
     @property
     def exec_tail(self) -> str:
@@ -1208,8 +1208,9 @@ def canonical_approval_choice(choice):
 _UNRECOGNIZED_ANSWER = (
     "BLOCKED: the approval response was not a recognized decision (expected one of "
     "once/session/always to approve, or deny to refuse). An unrecognized answer is treated as "
-    "NO consent. Do NOT retry this action, do NOT rephrase it, and do NOT attempt the same "
-    "outcome via a different route — report the failed approval to the user instead."
+    "NO consent. The user has NOT consented to this action. Do NOT retry this action, do NOT "
+    "rephrase it, and do NOT attempt the same outcome via a different route — report the "
+    "failed approval to the user instead."
 )
 
 _STOP_COMMAND = (
@@ -1225,7 +1226,8 @@ _STOP_ACTION = (
 
 _COMMAND_GATE = _GateSpec(
     noun="command", transport=True, user_approved=True, redact_cli=False, pending_keys=True,
-    notify_failed="BLOCKED: Failed to send approval request to user. Do NOT retry.",
+    notify_failed="BLOCKED: Failed to send approval request to user. The user has NOT consented "
+                  "to this action.",
     gateway_refused="BLOCKED: Command {reason}.{reason_addendum}" + _STOP_COMMAND
                     + "{timeout_addendum}{breaker}",
     transport_denied=(
@@ -1243,7 +1245,8 @@ def _code_gate(tool: str) -> _GateSpec:
     browser_exec, whose harness exec()s its code here (#157913), each under its own name and approval key."""
     return _GateSpec(
         noun="code", transport=True, user_approved=True, redact_cli=True, pending_keys=True,
-        notify_failed=f"BLOCKED: Failed to send {tool} approval request to user. Do NOT retry.",
+        notify_failed=f"BLOCKED: Failed to send {tool} approval request to user. Do NOT retry. "
+                      "The user has NOT consented to running this code.",
         gateway_refused=(
             f"BLOCKED: {tool} script {{reason}}.{{reason_addendum}} The user has "
             "NOT consented to running this code. Do NOT retry, do NOT rephrase the "
@@ -1268,7 +1271,8 @@ _BROWSER_EXEC_GATE = _code_gate("browser_exec")
 # no user_approved marker (parity with the historical gate).
 _ACTION_GATE = _GateSpec(
     noun="action", transport=False, user_approved=False, redact_cli=False, pending_keys=False,
-    notify_failed="BLOCKED: Failed to send approval request to user. Do NOT retry.",
+    notify_failed="BLOCKED: Failed to send approval request to user. The user has NOT consented "
+                  "to this action.",
     gateway_refused="BLOCKED: Action {reason}.{reason_addendum}" + _STOP_ACTION
                     + "{timeout_addendum}",
     transport_denied="",
@@ -1640,7 +1644,9 @@ def _run_approval_gate(
                            "HERMES_GATEWAY_SESSION to answer the prompt.", *log_args)
             return _blocked(no_human_block_message or (
                 f"BLOCKED: approval required ({description}) but no "
-                "interactive user or gateway is present to approve it."),
+                "interactive user or gateway is present to approve it. The user has NOT "
+                "consented to this action; do NOT retry it or attempt the same outcome "
+                "another way."),
                 pattern_key=pattern_key, description=description)
         logger.warning("%s (pattern: %s): %s — set HERMES_INTERACTIVE or "
                        "HERMES_GATEWAY_SESSION to require approval.", *log_args)

@@ -774,9 +774,10 @@ def finalize_turn(
     # the fallible tail-shaping / override / persist calls — so a
     # raise in any of them can't drop text the user already saw (#95514, #8049).
     saved = False  # stays False when the step raises: those rows are not proven written either
+    consent_refused = False
 
     def _persist_step():
-        nonlocal final_response, saved
+        nonlocal final_response, saved, consent_refused
         _drop_transcript_scaffolding(agent, messages)
         final_response, _recovered_from_stream = _recover_final_from_stream(
             agent, final_response, interrupted, failed
@@ -795,6 +796,9 @@ def finalize_turn(
         cause = agent._last_persistence_error_cause if explained else None
         from agent.turn_usage import flush_pending_moa_usage
         flush_pending_moa_usage(agent)
+        # Latch before the persist step: the consent flag reads the stamped tool rows (#160963).
+        consent_refused = any(
+            isinstance(m, dict) and m.get("_consent_refusal") for m in messages)
         saved = agent._persist_session(messages, conversation_history)
         if explained and saved is False and agent._last_persistence_error_cause != cause:
             # The tail close already stored the old cause's text; a reopened chat must match the reply.
@@ -873,9 +877,8 @@ def finalize_turn(
         "failed": failed,
         # A consent gate refused a tool call this turn (#160963): the flag is typed from
         # the gate's own tool results, so ``turn_exit_code`` books 79/needs_input from it
-        # instead of scanning the final text.
-        "consent_refused": any(
-            isinstance(m, dict) and m.get("_consent_refusal") for m in messages),
+        # instead of scanning the final text. Latched before compaction above.
+        "consent_refused": consent_refused,
         "partial": False,  # True only when stopped due to invalid tool calls
         "interrupted": interrupted,
         "response_transformed": _response_transformed,
