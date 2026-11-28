@@ -174,6 +174,7 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
             runner._restart_task_started = runner._restart_requested = False
             # Drop the failed restart's plan too: a later plain stop would otherwise exit 75 and be relaunched.
             runner._restart_detached = runner._restart_via_service = False
+            revoke_standby(runner)
             chat_restart = getattr(runner, "_restart_command_source", None) is not None
             runner._restart_command_source = None  # a /restart's requester: the next restart is not theirs
             runner._restart_force_event = None
@@ -190,6 +191,8 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
 
     async def _restart_when_idle() -> None:
         idle = await await_idle(runner)
+        if (ticket := getattr(runner, "_restart_standby_ticket", None)) and not ticket.successor_alive():
+            raise RuntimeError("Gateway standby exited before cutover")
         # Close admission in the same loop tick the wait saw idle: a turn admitted during the helper
         # launch or the yield below would otherwise be interrupted by a drain-less stop().
         runner._draining = True
@@ -231,6 +234,7 @@ def request_service_restart(runner) -> bool:
         return True
     if getattr(runner, "_stop_task", None) is not None or getattr(runner, "_draining", False):
         return False
+    revoke_standby(runner)
     runner._restart_detached, runner._restart_via_service = False, True
     return True
 
@@ -247,5 +251,11 @@ def force_restart(runner, *, detached: bool = False, via_service: bool = True) -
     if not request_restart(runner, detached=detached, via_service=via_service):
         # A restart is already waiting: the force's relaunch plan replaces the one it captured
         # (an update pause must not launch a /restart's detached helper mid-update).
+        revoke_standby(runner)
         runner._restart_detached, runner._restart_via_service = detached, via_service
     return True
+
+
+def revoke_standby(runner) -> None:
+    if ticket := runner.__dict__.pop("_restart_standby_ticket", None):
+        ticket.clear()

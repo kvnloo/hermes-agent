@@ -936,6 +936,28 @@ When an adapter is paused, check:
 
 Once upstream is healthy, `/platform resume <name>` clears the breaker and re-arms the adapter.
 
+### Warm standby before restart
+
+Run `hermes gateway restart --handoff` to warm a replacement while the current gateway serves.
+The successor loads its config, discovers plugins, and warms the turn machinery before the CLI
+requests a restart. A failed startup check or readiness timeout aborts the request. See
+`logs/gateway-standby.log` in the gateway's Hermes home for details.
+
+Set `gateway.restart_handoff` in `config.yaml` to apply the policy to CLI and chat restarts and
+the post-update refresh of gateways that are still running.
+
+- `off` is the default and uses the usual restart path.
+- `preflight` checks the new startup, discards the standby, and uses the usual restart path.
+- `handoff` lets a supported manually launched POSIX gateway finish its work and exit when idle.
+  The standby waits on the same profile ownership locks before it opens session stores or connects
+  adapters. Service-managed gateways and older gateways use preflight, then the existing restart path. Preflight runs under the
+  account that owns the gateway home.
+
+Adapter connections, recovery, and cron start after ownership passes. This avoids overlapping
+pollers on platforms such as Telegram. Adapter connectivity can only be checked at activation.
+The CLI reports a scheduled handoff when the old process accepts it. Use `hermes gateway status`
+to check the replacement after the drain. Use `--handoff` for one gateway at a time.
+
 ### Restart notifications
 
 When the gateway restarts (or is shut down with in-flight sessions), it can send a one-shot "the agent is back" / "the agent was interrupted" message to each platform's home channel. This is controlled per-platform by the `gateway_restart_notification` flag in `config.yaml`, which defaults to `true`:

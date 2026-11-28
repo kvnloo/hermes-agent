@@ -544,7 +544,6 @@ class GatewaySlashCommandsMixin(
 
     async def _handle_restart_command(self, event: MessageEvent) -> str | EphemeralReply | None:
         """Handle /restart command - drain active work, then restart the gateway."""
-        from gateway.run import _hermes_home
         # Idempotency check: if the previous gateway process recorded this same /restart (platform +
         # update_id) and we see it *again*, it's a redelivery from PTB's graceful-shutdown get_updates
         # ACK failing on the way out. Ignoring it prevents a loop where every fresh gateway re-restarts.
@@ -558,6 +557,18 @@ class GatewaySlashCommandsMixin(
         if self._restart_requested or self._draining:
             count = self._running_agent_count()
             return t("gateway.draining", count=count) if count else EphemeralReply(t("gateway.restart.in_progress"))
+
+        from gateway.restart import is_container_restart_context, is_gateway_supervisor_process
+        from hermes_cli.gateway_handoff import restart_from_chat
+
+        async def acknowledge():
+            return await self._ack_restart_command(event)
+
+        return await restart_from_chat(
+            self, acknowledge, via_service=is_gateway_supervisor_process() or is_container_restart_context())
+
+    async def _ack_restart_command(self, event: MessageEvent) -> str | EphemeralReply | None:
+        from gateway.run import _hermes_home
 
         async def _write_marker(name: str, build, label: str) -> None:
             try:
@@ -600,12 +611,6 @@ class GatewaySlashCommandsMixin(
         from gateway.restart_ack import send_restart_ack
         ack = t("gateway.draining", count=active_agents) if active_agents else EphemeralReply(t("gateway.restart.restarting"))
         sent = not active_agents and await send_restart_ack(self, self._delivery_adapter_for(event.source), event, ack)
-        # Under a service manager (systemd/launchd) or Docker/Podman, exit 75 so the supervisor /
-        # restart policy restarts us — detached setsid+bash fails there (systemd KillMode=mixed kills
-        # the cgroup; tini exits with the gateway). The explicit marker covers ``sudo env -i`` wrappers.
-        from gateway.restart import is_container_restart_context, is_gateway_supervisor_process
-        via_service = is_gateway_supervisor_process() or is_container_restart_context()
-        self.request_restart(detached=not via_service, via_service=via_service)
         return None if sent else ack
 
     async def _handle_autoprune_command(self, event: MessageEvent) -> str:

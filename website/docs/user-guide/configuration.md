@@ -1303,6 +1303,9 @@ agent:
 A longer drain makes every restart and update wait up to that long. `HERMES_RESTART_DRAIN_TIMEOUT`
 overrides the config value.
 
+Set `gateway.restart_handoff` to `preflight` or `handoff` to warm a new process before requesting
+the drain. It defaults to `off`. See [Warm standby before restart](./messaging/#warm-standby-before-restart).
+
 :::caution systemd `TimeoutStopSec`
 The generated systemd unit sizes `TimeoutStopSec` from this value: the larger of
 `restart_drain_timeout` and `cron_drain_timeout` + 10 s, plus 30 s of headroom, and at least 60 s

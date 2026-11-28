@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from gateway.config import GatewayConfig
+from gateway.standby import Standby, handoff_handler, manual_handoff_supported, warm_standby
 
 
 def _start_deferred_state_db_integrity_check(evidence: dict) -> None:
@@ -238,6 +239,9 @@ def _start_gateway_make_shutdown_signal_handler(runner, _signal_initiated_shutdo
             planned_stop_seen[0] = True
         elif planned_stop_seen[0] and not planned_takeover:
             planned_stop = True
+        if planned_stop or planned_takeover:
+            from gateway.restart_when_idle import revoke_standby
+            revoke_standby(runner)
         _shutdown_ctx = _best_effort(_snapshot, "snapshot_shutdown_context failed: %s")
         sig_name = _shutdown_ctx["signal"] if _shutdown_ctx else None
 
@@ -347,6 +351,8 @@ async def _start_gateway_start_control_socket(runner):
                 payload['drain_reason'] = descriptor['drain_reason']
             payload["supervisor"] = {"manual": "none", "desktop": "none"}.get(
                 payload.get("supervisor"), payload.get("supervisor", "none"))
+            if manual_handoff_supported(runner):
+                payload["warm_handoff"] = True
             return payload
         # pause-for-update: the updater asks us to drain + exit (freeing venv handles) vs. a tree-kill
         # (same path as SIGUSR1). Handler runs on the socket executor thread, so marshal onto the loop.
@@ -400,6 +406,7 @@ async def _start_gateway_start_control_socket(runner):
 
         _control_server = GatewayControlServer(
             verb_handlers={"pause-for-update": _pause_for_update_handler, "identify": _identify_runtime,
+                           "restart-handoff": handoff_handler(runner, _main_loop),
                            "rescan-profiles": _rescan_profiles_handler,
                            "migrate-profile-identity": migrate_profile_identity_verb(runner),
                            "unserve-profile": unserve_profile_verb(runner),
@@ -583,7 +590,7 @@ async def _start_gateway_shutdown_tail(
 
 
 
-def _launch_home_may_multiplex(config=None) -> bool:
+def _launch_home_may_multiplex(config=None, *, report_status: bool = True) -> bool:
     """A named profile serving ``default`` as a secondary splits default's local sessions between
     the two stores (routing rows follow the launch home, receipts follow the authority), so the
     multiplexer is the default profile's job.
@@ -619,7 +626,8 @@ def _launch_home_may_multiplex(config=None) -> bool:
         "gateway.multiplex_profiles is set on profile %r, but only the default profile can run the "
         "multiplexer. Unset the flag in this profile's config.yaml, or start the gateway from the "
         "default profile (`hermes gateway run`), which serves this profile too.", name)
-    _write_runtime_status_quiet(gateway_state="startup_failed", exit_reason="multiplex_requires_default_profile")
+    if report_status:
+        _write_runtime_status_quiet(gateway_state="startup_failed", exit_reason="multiplex_requires_default_profile")
     raise SystemExit(GATEWAY_FATAL_CONFIG_EXIT_CODE)
 
 
@@ -726,6 +734,19 @@ def _start_gateway_reserve_profiles(profile_homes) -> bool:
         logger.error("Cannot reserve gateway profiles: %s", exc)
         return False
     return True
+
+
+def _start_gateway_make_restart_signal_handler(runner):
+    """Build the SIGUSR1 handler: log what the signal means, then the drain-aware service restart."""
+    def restart_signal_handler():
+        # systemd's `reload` verb (ExecReload=kill -USR1) lands here too; say so, because operators
+        # expect `reload` to mean an in-process config reload, not a drain-and-relaunch (#117267).
+        logger.info(
+            "SIGUSR1 received (systemctl reload / hermes gateway restart): performing a graceful "
+            "gateway restart — drain active turns, exit, supervisor relaunches. Not an in-process "
+            "config reload.")
+        runner.request_restart(detached=False, via_service=True)
+    return restart_signal_handler
 
 
 def _start_gateway_install_signal_handlers(loop, shutdown_signal_handler, restart_signal_handler) -> None:
@@ -851,16 +872,48 @@ def _start_gateway_early_environment_probe() -> None:
 
 
 async def start_gateway(config: Optional[GatewayConfig] = None, replace: bool = False,
-                        verbosity: Optional[int] = 0, force: bool = False, idle_exit: bool = False) -> bool:
+                        verbosity: Optional[int] = 0, force: bool = False, idle_exit: bool = False,
+                        *, standby: Standby | None = None) -> bool:
     """Run the gateway without ever turning an inherited daemon TTY (tmux respawn loop, hidden
     Windows console) into a lazy-install ``input()`` prompt that blocks the event loop (#125607)."""
     from pm.extras import suppress_interactive_install_prompts
     with suppress_interactive_install_prompts():
-        return await _start_gateway_runtime(config, replace, verbosity, force, idle_exit)
+        return await _start_gateway_runtime(config, replace, verbosity, force, idle_exit, standby=standby)
+
+
+async def _prepare_gateway_boot(config: GatewayConfig | None, standby: Standby | None):
+    from gateway.run import _multiplex_profile_homes, load_gateway_config_for_runner
+    from hermes_constants import get_hermes_home
+
+    # Config verdicts come before the duplicate-instance guard: `--replace` must not stop a healthy
+    # gateway for a launch that cannot start.
+    resolved_config = config
+    if resolved_config is None:
+        resolved_config = (load_gateway_config_for_runner(strict=True) if standby is not None
+                           else load_gateway_config_for_runner())
+    # The first turn's prompt needs the host toolchain probe (five subprocess calls); start it now
+    # so it runs beside the boot imports instead of serially inside the pre-READY warm-up.
+    _start_gateway_early_environment_probe()
+    profile_homes = (_multiplex_profile_homes(resolved_config)
+                     if getattr(resolved_config, 'multiplex_profiles', False) else [])
+    if profile_homes and not _launch_home_may_multiplex(resolved_config, report_status=standby is None):
+        return None
+    if profile_homes and not getattr(resolved_config, 'multiplex_profiles', False):
+        profile_homes = []  # implicit default downgraded: this named launch serves only itself
+        if config is None:  # the first load read the default root's platforms under its scope
+            resolved_config = _reload_config_keeping_multiplex_verdict(resolved_config)
+
+    if standby is not None:
+        warm_standby(resolved_config, profile_homes)
+        if not await standby.wait_for_ownership([get_hermes_home(), *(home for _, home in profile_homes)]):
+            return None
+
+    return resolved_config, profile_homes
 
 
 async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace: bool = False,
-                                 verbosity: Optional[int] = 0, force: bool = False, idle_exit: bool = False) -> bool:
+                                 verbosity: Optional[int] = 0, force: bool = False, idle_exit: bool = False,
+                                 *, standby: Standby | None = None) -> bool:
     """Start the gateway and run until interrupted; False if it failed to start (non-zero exit so
     systemd can auto-restart). ``replace`` kills any existing instance first (avoids restart-loop
     deadlocks); ``force`` starts without consulting the host owner at all; ``idle_exit`` arms the
@@ -871,12 +924,9 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
         _gateway_loop_exception_handler,
         _host_attach_or_none,
         _log_standalone_profiles_at_boot,
-        _multiplex_profile_homes,
         _refresh_host_gateway_record,
         _run_planned_stop_watcher,
-        _start_gateway_make_restart_signal_handler,
         asyncio,
-        load_gateway_config_for_runner,
         os,
         threading,
     )
@@ -894,20 +944,10 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
     from gateway.code_skew import record_boot_fingerprint
     record_boot_fingerprint()
 
-    # Config verdicts come before the duplicate-instance guard: `--replace` must not stop a healthy
-    # gateway for a launch that cannot start.
-    resolved_config = config if config is not None else load_gateway_config_for_runner()
-    # The first turn's prompt needs the host toolchain probe (five subprocess calls); start it now
-    # so it runs beside the boot imports instead of serially inside the pre-READY warm-up.
-    _start_gateway_early_environment_probe()
-    profile_homes = (_multiplex_profile_homes(resolved_config)
-                     if getattr(resolved_config, 'multiplex_profiles', False) else [])
-    if profile_homes and not _launch_home_may_multiplex(resolved_config):
+    prepared = await _prepare_gateway_boot(config, standby)
+    if prepared is None:
         return False
-    if profile_homes and not getattr(resolved_config, 'multiplex_profiles', False):
-        profile_homes = []  # implicit default downgraded: this named launch serves only itself
-        if config is None:  # the first load read the default root's platforms under its scope
-            resolved_config = _reload_config_keeping_multiplex_verdict(resolved_config)
+    resolved_config, profile_homes = prepared
 
     # Multiplex-only: the ONE host gateway decides first. Attach to it, make it serve this profile,
     # replace it (--replace) or refuse — before anything below binds a port or claims a PID file.
@@ -956,6 +996,10 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
             runner = GatewayRunner(resolved_config)
         finally:
             unpin_launch_store(_launch_store_pin)
+        runner._warm_handoff_supported = config is None and not (force or idle_exit)
+        if standby is not None:
+            from hermes_cli.process_identity import register_self
+            register_self("gateway")
         await initialize_gateway_runtime(runner)
         # Multiplex: swap the launch-home file handlers for per-profile routers so each profile's records
         # land in its own logs/. Must run after the runner resolved (possibly None) config and setup_logging.

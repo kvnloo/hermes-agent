@@ -874,6 +874,8 @@ def _restart_launchd_gateway_after_update(
         # actually changed distinguishes a restart from a no-op (the sibling loop's contract). Read-only
         # and verification-only — the restart itself is never gated on `launchctl list` (#74973).
         old_pid = _launchctl_supervised_pid(current_label) if supervision_verify else None
+        if old_pid and not _preflight_updated_service(old_pid, current_label):
+            return [], [current_label]
         try:
             if (pending_pid := launchd_restart()) is not None:
                 if self_restart_pending is not None:
@@ -984,6 +986,9 @@ def _restart_macos_launchd_gateways(
                 if require_supervision and get_launchd_plist_path().with_name(f"{label}.plist").exists():
                     failed_or_stale_units.append(label)
                 continue  # A profile without an installed job has no restart target.
+            if old_pid and not _preflight_updated_service(old_pid, label):
+                failed_or_stale_units.append(label)
+                continue
             graceful_ok = False
             born = _signalled_identity(old_pid) if old_pid else None
             if old_pid is not None and old_pid > 0 and not is_left_pending(old_pid):
@@ -1289,6 +1294,19 @@ def _repair_unit_without_fatal_exit_park(svc_name: str, scope: str) -> None:
     )
 
 
+def _preflight_updated_service(pid: int, label: str) -> bool:
+    from hermes_cli.gateway_handoff import prepare_updated_gateway
+    from hermes_cli.update_cmd_posix_pause import is_left_pending
+    from hermes_cli.update_fleet_scope import gateway_pid_home, home_in_update_scope
+
+    if is_left_pending(pid):
+        return True
+    home = gateway_pid_home(pid)
+    if home is None or not home_in_update_scope(home):
+        return True
+    return prepare_updated_gateway(Path(home), pid, label, supervised=True) is not None
+
+
 def _restart_one_systemd_gateway_unit(
     svc_name: str, *, scope: str, scope_cmd: list, drain_budget: float, _manage_cmd_cache: dict,
     restarted_services: list, failed_or_stale_units: list, self_restart_pending: set | None = None,
@@ -1319,6 +1337,9 @@ def _restart_one_systemd_gateway_unit(
             _main_pid = 0
 
     # Three-way triage (ancestor / wedged / graceful drain).
+    if _main_pid > 0 and not _preflight_updated_service(_main_pid, svc_name):
+        failed_or_stale_units.append(svc_name)
+        return
     _born = _signalled_identity(_main_pid) if _main_pid > 0 else None
     _graceful_ok = _main_pid > 0 and _drain_or_signal_gateway_for_update(
         _main_pid, drain_budget, svc_name, self_restart_pending=self_restart_pending)
@@ -1583,7 +1604,16 @@ def _restart_manual_gateways(out: _GatewayRestartOutcome, _drain_budget) -> None
     # stops them and surfaces them in the "Stopped N manual gateway process(es) / Restart manually" summary,
     # which is the contract already used for gateways with no profile mapping.
     unrestartable_pids = set()
+    from hermes_cli.gateway_handoff import prepare_updated_gateway
     for pid, proc in profile_processes.items():
+        handoff = prepare_updated_gateway(proc.path, pid, proc.profile)
+        if handoff is None:
+            out.incomplete = True
+            continue
+        if handoff:
+            out.self_restart_pending_pids.add(pid)
+            out.relaunched_profiles.append(proc.profile)
+            continue
         restart_mode = _prepare_profile_gateway_update_restart(proc.profile, pid)
         if restart_mode is None:
             # A bare ``continue`` here left it serving stale modules with no signal.

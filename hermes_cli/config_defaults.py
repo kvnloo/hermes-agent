@@ -2050,8 +2050,8 @@ DEFAULT_CONFIG = {
     },
     "gateway": {  # Gateway settings (messaging platforms: Telegram, Discord, Slack, ...).
         "unmanaged_idle_exit_seconds": 600,  # client-auto-started gateway only; 0 disables
-        # Seconds a SIGTERM-interrupted agent unwinds before teardown (short: service stop budgets).
-        "signal_interrupt_grace_timeout": 1,
+        "signal_interrupt_grace_timeout": 1,  # SIGTERM-interrupted agent unwind budget
+        "restart_handoff": "off",
         "service_install_choice": None,  # null | install | decline; never authorizes ordinary launch installation.
         # Durable delivery-obligation ledger: final responses are recorded in state.db around the
         # platform send; a gateway that died between finalize and platform ACK redelivers on next

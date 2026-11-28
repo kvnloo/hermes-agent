@@ -1807,7 +1807,7 @@ async def _async_profile_runtime_scope(profile_home: Path):
         yield
 
 
-def load_gateway_config_for_runner() -> "GatewayConfig":
+def load_gateway_config_for_runner(*, strict: bool = False) -> "GatewayConfig":
     """Load gateway config for the process-level GatewayRunner. An UNSET ``multiplex_profiles`` is
     settled first by ``resolve_multiplex_mode`` (the default is on; the boot guard keeps a fleet that
     still runs per-profile gateways standalone). Multiplexed: set multiplex-active, then reload
@@ -1824,7 +1824,7 @@ def load_gateway_config_for_runner() -> "GatewayConfig":
     of the primary adapter map.
     """
     from hermes_cli.gateway_multiplex_mode import log_multiplex_decision, resolve_multiplex_mode
-    cfg = load_gateway_config()
+    cfg = load_gateway_config(strict=True) if strict else load_gateway_config()
     log_multiplex_decision(resolve_multiplex_mode(cfg))
     if not cfg.multiplex_profiles:
         return cfg
@@ -1840,8 +1840,10 @@ def load_gateway_config_for_runner() -> "GatewayConfig":
         return cfg
     try:
         with _profile_runtime_scope(Path(home)):
-            scoped = load_gateway_config()
+            scoped = load_gateway_config(strict=True) if strict else load_gateway_config()
     except Exception:
+        if strict:
+            raise
         logger.debug("multiplex default-scope config reload failed; using unscoped load", exc_info=True)
         return cfg
     scoped.multiplex_profiles = cfg.multiplex_profiles  # the verdict above, not a second unset flag
@@ -4721,19 +4723,6 @@ async def _wait_for_pid_exit(pid: int, attempts: int, delay: float) -> bool:
     return False
 
 
-def _start_gateway_make_restart_signal_handler(runner):
-    """Build the SIGUSR1 handler: log what the signal means, then the drain-aware service restart."""
-    def restart_signal_handler():
-        # systemd's `reload` verb (ExecReload=kill -USR1) lands here too; say so, because operators
-        # expect `reload` to mean an in-process config reload, not a drain-and-relaunch (#117267).
-        logger.info(
-            "SIGUSR1 received (systemctl reload / hermes gateway restart): performing a graceful "
-            "gateway restart — drain active turns, exit, supervisor relaunches. Not an in-process "
-            "config reload.")
-        runner.request_restart(detached=False, via_service=True)
-    return restart_signal_handler
-
-
 def _claim_host_gateway_role(force: bool = False) -> None:
     """Take the HOST-wide gateway lock, publish the record — or REFUSE to be the second gateway.
 
@@ -4993,6 +4982,10 @@ def _guard_corrupt_user_config() -> None:
 
 def main():
     """CLI entry point for the gateway."""
+    if sys.argv[1:2] == ["--standby"]:
+        from gateway.standby import run_standby
+        run_standby(*sys.argv[2:4])
+        return
     # Before any config-dependent startup (watchdog, DB opens, provider resolution).
     _guard_corrupt_user_config()
     from hermes_cli.resource_limits import apply_malloc_arena_max  # runs before any thread (glibc latches)
@@ -5046,6 +5039,7 @@ def main():
     parser = argparse.ArgumentParser(description="Hermes Gateway - Multi-platform messaging")
     parser.add_argument("--config", "-c", help="Path to gateway config file")
     parser.add_argument("--verbose", "-v", action="store_true", help="Verbose output")
+    parser.add_argument("--profile", help=argparse.SUPPRESS)  # launch-home locator for replayed gateway argv
     args = parser.parse_args()
 
     config = None

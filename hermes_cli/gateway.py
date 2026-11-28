@@ -628,11 +628,13 @@ def _scan_gateway_pids(
         # wmic/CIM listing): only the native default home keeps the legacy bare-argv claim.
         return current_home_is_native
 
+    from hermes_cli.gateway_handoff import active_standby_pid
     def _consider(pid: int, command: str) -> None:
         matches_runtime = looks_like_gateway_command_line(command) or (
             include_restart_managers and looks_like_gateway_runtime_command_line(command)
         )
-        if matches_runtime and not pid_is_other_users(pid) and (all_profiles or _matches_current_profile(pid, command)):
+        if (matches_runtime and not pid_is_other_users(pid) and (all_profiles or _matches_current_profile(pid, command))
+                and ("--standby" not in command.split() or active_standby_pid(pid))):
             _append_unique_pid(pids, pid, exclude_pids)
 
     try:
@@ -960,6 +962,9 @@ def _capture_gateway_argv(pid: int) -> list[str] | None:
             return None
     except Exception:
         pass
+    if "--standby" in argv:
+        index = argv.index("--standby")
+        del argv[index:index + 3]
     return argv
 
 
@@ -5365,18 +5370,16 @@ def _cmd_restart(args):
         _guard_named_profile_under_multiplexer(force=force)
     from hermes_cli.gateway_lifecycle_guards import refuse_while_sessions_live
     refuse_while_sessions_live("restart", args)
-    if restart_all and _dispatch_all_via_service_manager_if_s6("restart"):
+    from hermes_cli.gateway_handoff import prepare_cli_restart
+    if prepare_cli_restart(args):
         return
-    if not restart_all and _dispatch_via_service_manager_if_s6("restart"):
+    dispatch = _dispatch_all_via_service_manager_if_s6 if restart_all else _dispatch_via_service_manager_if_s6
+    if dispatch("restart"):
         return
     if restart_all:
         _restart_all(system, getattr(args, "detach", False))
         return
 
-    # Reap orphans only past the refusal guards above (#125394): the Desktop backend used to reap
-    # before spawning this command, so a refused restart still cost the profile its gateway. From
-    # here every path restarts (service manager, external-supervisor hand-back, manual fallback),
-    # and the reap stays best-effort: a scan failure must not abort the restart (#77276).
     try:
         _reap_unsupervised_gateway_orphans()
     except Exception as exc:
@@ -5393,9 +5396,6 @@ def _cmd_restart(args):
         except (subprocess.CalledProcessError, *swallow):
             pass
 
-    # Linger only explains a FAILED systemd unit restart. Without an installed unit the
-    # detached run below is the restart; bailing here left `hermes gateway restart` a
-    # silent exit-0 no-op on any Linux login session (Desktop read it as success).
     if kind == "systemd" and supports_systemd_services():
         linger_ok, _detail = get_systemd_linger_status()
         if linger_ok is not True:

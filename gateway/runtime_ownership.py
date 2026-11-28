@@ -308,13 +308,23 @@ def _conflicting_homes(homes):
     return conflicting
 
 
+def _held_by_predecessor(home: Path, predecessor: tuple[int, int | None]) -> bool:
+    from gateway.status import _live_pid_from_record, _read_gateway_lock_record
+
+    record = _read_gateway_lock_record(home / "gateway.lock") or {}
+    pid, start = predecessor
+    return start is not None and record.get("start_time") == start and _live_pid_from_record(record) == pid
+
+
 def reserve_waiting_out_transient_holders(ownership, homes, *, wait_s: float,
-                                          cancel: threading.Event | None = None) -> None:
+                                          cancel: threading.Event | None = None,
+                                          predecessor: tuple[int, int | None] | None = None) -> None:
     """``ownership.reserve(homes)``, retried until *wait_s* passes while every contender is
     transient: a client's lock probe (gone by the re-check), a browse reconcile, or a holder that has
     not published its record yet (flock taken, record unwritten). A positively identified live owner
     on any home refuses at once. Every grant is a real ``reserve``: the flock is never bypassed.
-    Shared by the gateway boot and the running multiplexer's hot-serve of a new profile.
+    Shared by gateway boot and hot-serve. A committed handoff also waits for the exact
+    predecessor incarnation; any other live runtime owner still refuses immediately.
 
     *cancel* set (a worker thread's caller gave up) ends the wait at once and releases a grant
     that landed meanwhile, raising :class:`ReservationCancelled`: the caller may already have run
@@ -332,15 +342,15 @@ def reserve_waiting_out_transient_holders(ownership, homes, *, wait_s: float,
             # once, even while another home is mid-browse (multiplexer boot, all-or-nothing).
             conflicting = _conflicting_homes(homes)
             holders = [h for h in conflicting
-                       if maintenance_holder(h, BROWSE_RECONCILE_PURPOSE) or lock_record_unpublished(h)]
+                       if maintenance_holder(h, BROWSE_RECONCILE_PURPOSE) or lock_record_unpublished(h)
+                       or (predecessor is not None and _held_by_predecessor(h, predecessor))]
             if len(holders) < len(conflicting) or time.monotonic() >= deadline:
                 raise
             if not conflicting:
                 cancel.wait(PROBE_RETRY_BACKOFF_S)  # the holder already let go: a lock probe, never an owner
                 continue
             if not logged:
-                logger.info("Profile %s is held by a short session-store schema catch-up; waiting up to %.0fs",
-                            holders[0], wait_s)
+                logger.info("Waiting for profile %s ownership to become available", holders[0])
                 logged = True
             cancel.wait(TRANSIENT_HOLDER_POLL_S)
             continue

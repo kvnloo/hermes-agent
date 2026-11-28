@@ -660,6 +660,9 @@ def _pause(token: dict) -> str | None:
         units, jobs = _discover_systemd(), _discover_launchd()
         units, jobs, notices = _left_running(units, jobs)
         bare, more = _discover_bare({u["pid"] for u in units} | {j["pid"] for j in jobs})
+        if not token.get("force"):
+            from hermes_cli.gateway_handoff import defer_update_pauses
+            units, jobs, bare = defer_update_pauses(units, jobs, bare)
     except Exception as exc:  # health: allow BLE001 -- a discovery that cannot finish stops nothing
         print(f"  ⚠ Could not list the running gateways ({exc}); they keep running and are restarted after the update")
         return None
