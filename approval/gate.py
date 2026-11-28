@@ -988,9 +988,11 @@ class _Unattended:
         return getattr(approval_context, f"_get_{self.name}_approval_mode")()
 
     def block_message(self, subject: str, *, noun: str, advice: str) -> str:
+        # Deliberately NO consent anchor: a deny-mode denial is the operator's config
+        # answering the question (route around it), not a human gate — booking it
+        # ``needs_input`` would park on a person what the config already decided (#160963).
         return (f"BLOCKED: {subject} but {self.clause}. {advice} To allow {noun} {self.scope}, set "
-                f"approvals.{self.cfg_key}: approve in config.yaml. The user has NOT consented "
-                "to this action.")
+                f"approvals.{self.cfg_key}: approve in config.yaml.")
 
     @property
     def exec_tail(self) -> str:
@@ -1226,8 +1228,8 @@ _STOP_ACTION = (
 
 _COMMAND_GATE = _GateSpec(
     noun="command", transport=True, user_approved=True, redact_cli=False, pending_keys=True,
-    notify_failed="BLOCKED: Failed to send approval request to user. The user has NOT consented "
-                  "to this action.",
+    notify_failed="BLOCKED: Failed to send approval request to user. Do NOT retry. The user "
+                  "has NOT consented to this action.",
     gateway_refused="BLOCKED: Command {reason}.{reason_addendum}" + _STOP_COMMAND
                     + "{timeout_addendum}{breaker}",
     transport_denied=(
@@ -1271,8 +1273,8 @@ _BROWSER_EXEC_GATE = _code_gate("browser_exec")
 # no user_approved marker (parity with the historical gate).
 _ACTION_GATE = _GateSpec(
     noun="action", transport=False, user_approved=False, redact_cli=False, pending_keys=False,
-    notify_failed="BLOCKED: Failed to send approval request to user. The user has NOT consented "
-                  "to this action.",
+    notify_failed="BLOCKED: Failed to send approval request to user. Do NOT retry. The user "
+                  "has NOT consented to this action.",
     gateway_refused="BLOCKED: Action {reason}.{reason_addendum}" + _STOP_ACTION
                     + "{timeout_addendum}",
     transport_denied="",

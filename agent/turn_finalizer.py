@@ -768,16 +768,20 @@ def finalize_turn(
         "cleanup_task_resources", lambda: agent._cleanup_task_resources(effective_task_id),
         _cleanup_errors, logger,
     )
+    # The consent flag latches before the fallible persist steps below, so a raise in any of them
+    # (all swallowed by _guarded_cleanup) cannot lose it (#160963).
+    consent_refused = any(
+        isinstance(m, dict) and m.get("_consent_refusal") for m in messages)
+
     # Persist only after the transcript tail is shaped and scaffolding removed. Each
     # sub-step runs in the same order as the original inline block, and the
     # stream-recovered ``final_response`` is rebound the moment it is computed — BEFORE
     # the fallible tail-shaping / override / persist calls — so a
     # raise in any of them can't drop text the user already saw (#95514, #8049).
     saved = False  # stays False when the step raises: those rows are not proven written either
-    consent_refused = False
 
     def _persist_step():
-        nonlocal final_response, saved, consent_refused
+        nonlocal final_response, saved
         _drop_transcript_scaffolding(agent, messages)
         final_response, _recovered_from_stream = _recover_final_from_stream(
             agent, final_response, interrupted, failed
@@ -796,9 +800,6 @@ def finalize_turn(
         cause = agent._last_persistence_error_cause if explained else None
         from agent.turn_usage import flush_pending_moa_usage
         flush_pending_moa_usage(agent)
-        # Latch before the persist step: the consent flag reads the stamped tool rows (#160963).
-        consent_refused = any(
-            isinstance(m, dict) and m.get("_consent_refusal") for m in messages)
         saved = agent._persist_session(messages, conversation_history)
         if explained and saved is False and agent._last_persistence_error_cause != cause:
             # The tail close already stored the old cause's text; a reopened chat must match the reply.
