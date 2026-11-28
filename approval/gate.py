@@ -989,7 +989,8 @@ class _Unattended:
 
     def block_message(self, subject: str, *, noun: str, advice: str) -> str:
         return (f"BLOCKED: {subject} but {self.clause}. {advice} To allow {noun} {self.scope}, set "
-                f"approvals.{self.cfg_key}: approve in config.yaml.")
+                f"approvals.{self.cfg_key}: approve in config.yaml. The user has NOT consented "
+                "to this action; do NOT retry it or attempt the same outcome another way.")
 
     @property
     def exec_tail(self) -> str:
@@ -1766,7 +1767,9 @@ def request_tool_approval(tool_name: str, reason: str, *, rule_key: str = "", ap
         unattended_deny_message=plugin_deny(_unattended_clause()),
         autoapprove_log_prefix=f"plugin-escalated tool call '{tool_name}' in non-interactive non-gateway context",
         no_human_block_message=(f"BLOCKED: {subject} but no interactive user or gateway is present "
-                                "to approve it. A plugin flagged this action for human confirmation."),
+                                "to approve it. A plugin flagged this action for human confirmation. "
+                                "The user has NOT consented to this action; do NOT retry it or "
+                                "attempt the same outcome another way."),
         effect=effect, once_only=effect is not None and not effect.reusable, fail_closed_when_no_human=True,
     )
 
