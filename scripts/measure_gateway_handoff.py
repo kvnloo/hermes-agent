@@ -23,7 +23,8 @@ from utils import read_json_or_empty
 def run_scenario(base: Path, scenario: str) -> dict:
     import psutil
 
-    with tempfile.TemporaryDirectory(dir=base, prefix=f"{scenario[:2]}-") as name:
+    # A detached shutdown diagnostic can finish writing after the gateway exits.
+    with tempfile.TemporaryDirectory(dir=base, prefix=f"{scenario[:2]}-", ignore_cleanup_errors=True) as name:
         work = Path(name)
         home = work / "h"
         user = work / "u"
@@ -41,6 +42,7 @@ def run_scenario(base: Path, scenario: str) -> dict:
             "HERMES_GATEWAY_LOCK_DIR": str(work / "locks"),
             "TMPDIR": str(temp),
             "HERMES_UPDATE_CHECK": "0",
+            "HERMES_DISABLE_LAZY_INSTALLS": "1",
         }
         (home / "config.yaml").write_text("agent:\n  environment_probe: false\n", encoding="utf-8")
         command = [sys.executable, "-m", "hermes_cli.main", "gateway"]
@@ -94,6 +96,7 @@ def run_scenario(base: Path, scenario: str) -> dict:
                 _, alive = psutil.wait_procs(owned, timeout=10)
                 for process in alive:
                     process.kill()
+                psutil.wait_procs(alive, timeout=5)
                 for child in children:
                     child.wait(timeout=10)
                 standby_log = home / "logs" / "gateway-standby.log"
