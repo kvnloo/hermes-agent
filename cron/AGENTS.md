@@ -169,7 +169,8 @@ worker exit of 78 (`KANBAN_TERMINAL_PROVIDER_EXIT_CODE`: credential revoked, mod
 first attempt, sticky; 75 (`KANBAN_RATE_LIMIT_EXIT_CODE`) requeues without counting. Both come from the
 turn's `failure_reason` or typed auth error (`hermes_cli/turn_exit.py`), never from error text. A consent refusal exits `KANBAN_NEEDS_INPUT_EXIT_CODE`
 (79, typed from the turn's gate-refused tool results) and blocks the card as `needs_input` without
-spending the failure budget: only a human answer heals it (#160963).
+spending the failure budget: only a human answer heals it (#160963). Deny-mode command denials are
+not booked: the config answered, and the worker routes around them.
 Process-identity note: `kanban --preserve-cache` contains "serve" — never classify processes by argv
 substring (root). Worker liveness is `(worker_pid, worker_started_at)` — the start-time fingerprint
 (`gateway.status.get_process_start_time`) recorded at spawn — never bare PID existence, or a
