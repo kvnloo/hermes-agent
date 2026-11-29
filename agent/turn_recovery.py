@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from agent.conversation_compression import COMPRESSION_RETRY_CONTEXT_REDUCED_STATUS_TEMPLATE
 from agent.fast_mode import fast_mode_unprovisioned, mark_fast_mode_unavailable
 from agent.model_metadata import is_output_cap_error, parse_available_output_tokens_from_error
-from agent.retry_utils import is_zai_coding_overload_error, zai_coding_overload_retry_ceiling
+from agent.retry_utils import RETRY_AFTER_CAP_S, is_zai_coding_overload_error, provider_retry_after_seconds, zai_coding_overload_retry_ceiling
 from agent.error_classifier import FailoverReason, classify_api_error
 from agent.message_sanitization import (
     _looks_like_corrupt_image_rejection, _looks_like_image_content_rejection, _messages_carry_images,
@@ -1959,7 +1959,7 @@ def route_classified_error(
     # retry_count 1, 2, and 3 are actual same-provider retries. The fourth 429
     # enters the fallback gate below. Billing (402) and upstream-aggregator 429s
     # keep falling back on the first error, and a retry budget of 0 (fail fast)
-    # is never raised.
+    # is never raised. A declared reset past RETRY_AFTER_CAP_S skips the window (each capped retry is inside it).
     _is_upstream_rate_limit = classified.reason == FailoverReason.upstream_rate_limit
     _is_primary_rate_limit = classified.reason == FailoverReason.rate_limit
     _is_billing = classified.reason == FailoverReason.billing
@@ -1970,7 +1970,7 @@ def route_classified_error(
         or (
             _is_primary_rate_limit
             and _wrapped_output_cap_budget is None
-            and retry_count > _PRIMARY_RATE_LIMIT_RETRIES_BEFORE_FALLBACK
+            and (retry_count > _PRIMARY_RATE_LIMIT_RETRIES_BEFORE_FALLBACK or (provider_retry_after_seconds(api_error) or 0) > RETRY_AFTER_CAP_S)
         )
         or (_is_transport_failure and retry_count >= 2)
     ) and not (getattr(classified, "error_context", None) or {}).get("usage_window")  # never switch models on a plan limit
