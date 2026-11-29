@@ -198,6 +198,24 @@ def test_only_refusal_rows_advance_the_watermark():
     assert not refused_since(None, 0)
 
 
+def test_a_refusal_row_stamped_by_another_process_never_counts():
+    """The counter restarts in every process, so a stamped row handed over from another
+    process (JSON history from a client, an export) would compare as new. This turn's
+    tool loop builds its rows in this process; a foreign row is carried by definition."""
+    from agent.tool_dispatch_helpers import refused_since
+    foreign = {**_refusal_row("c1"), "_consent_refusal_proc": "another-process",
+               "_consent_refusal_seq": 10 ** 9}
+    assert not refused_since([foreign], 0)
+
+
+def test_a_malformed_stamp_does_not_raise_or_count():
+    from agent.tool_dispatch_helpers import refused_since
+    for bad in ("7", None, True, 3.5, object()):
+        row = dict(_refusal_row("c1"))
+        row["_consent_refusal_seq"] = bad
+        assert not refused_since([row], 0)
+
+
 def test_watermark_is_consumed_so_a_skipped_prologue_counts_every_refusal():
     """A stale watermark from an earlier turn must not outlive its turn: if the next
     turn's prologue did not run, the finalizer falls back to counting every stamped row."""
