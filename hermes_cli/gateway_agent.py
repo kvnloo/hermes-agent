@@ -1115,14 +1115,18 @@ class GatewayAgent:
 
     def _on_approval(self, payload, stream_callback, starts):
         from tools.terminal_tool import _get_approval_callback
+        from tools.approval_prompt import callback_accepts
         callback = _get_approval_callback()
+        summary = payload.get("summary")
         choices = list(payload.get("choices") or [])
         choice = "deny"
         if callback is not None:
             try:
                 choice = callback(payload.get("command") or "", payload.get("description") or "",
                                   allow_permanent="always" in choices, allow_session="session" in choices,
-                                  smart_denied=False)
+                                  smart_denied=False,
+                                  **({"summary": summary} if isinstance(summary, str) and summary
+                                     and callback_accepts(callback, "summary") else {}))
             except TypeError:
                 choice = callback(payload.get("command") or "", payload.get("description") or "")
         if choice not in choices:

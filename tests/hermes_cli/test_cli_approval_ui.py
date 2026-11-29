@@ -32,6 +32,34 @@ def _make_cli_stub():
     return cli
 
 
+def test_cli_approval_summary_keeps_command_behind_view(monkeypatch):
+    from tools import approval, approval_context
+
+    cli = _make_cli_stub()
+    monkeypatch.setattr(approval_context, "_get_approval_mode", lambda: "manual")
+    monkeypatch.setenv("HERMES_INTERACTIVE", "1")
+    cli._ring_bell = lambda **kwargs: None
+    cli._paint_now = lambda: None
+    cli._persist_prompt_summary = lambda *args: None
+    command = "osascript setup.scpt"
+    summary = "Configure the app using the setup script."
+
+    def render(_queue, _deadline):
+        def panel():
+            return "".join(text for _, text in cli._get_approval_display_fragments())
+
+        assert summary in panel()
+        assert command not in panel()
+        cli._approval_state["selected"] = cli._approval_state["choices"].index("view")
+        cli._handle_approval_selection()
+        assert command in panel()
+        return "deny"
+
+    cli._poll_modal_queue = render
+    result = approval.check_all_command_guards(command, "local", cli._approval_callback, approval_summary=summary)
+    assert result["outcome"] == "denied"
+
+
 def _make_background_cli_stub():
     cli = _make_cli_stub()
     cli._background_task_counter = 0

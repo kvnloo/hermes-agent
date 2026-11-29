@@ -118,6 +118,23 @@ describe('PendingApprovalStack', () => {
     expect(screen.getByText('chmod -R 777 /tmp/x')).toBeTruthy()
   })
 
+  it('shows the agent summary above the guard reason with the command collapsed', () => {
+    $activeSessionId.set('sess-1')
+    setApprovalRequest({
+      command: 'osascript setup.scpt',
+      description: 'Runs a script that can control apps.',
+      summary: 'Configure the app. Restore settings from backup to undo.',
+      sessionId: 'sess-1'
+    })
+    const { container } = render(<PendingApprovalStack />)
+    const summary = screen.getByText('Configure the app. Restore settings from backup to undo.')
+    const reason = screen.getByText('Runs a script that can control apps.')
+    expect(summary.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const disclosure = container.querySelector('details')!
+    expect(disclosure.open).toBe(false)
+    expect(disclosure.textContent).toContain('osascript setup.scpt')
+  })
+
   it('falls back to the description when a request carries no command at all', () => {
     setRequest('', undefined, { requestId: 'apr-nocmd' })
     setApprovalRequest({

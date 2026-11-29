@@ -1013,7 +1013,7 @@ def _smart_gate(spec: _GateSpec, command: str, description: str, pattern_key: st
 def _human_decision(spec: _GateSpec, *, command: str, description: str,
                     pattern_key: str, pattern_keys: list[str],
                     session_key: str, approval_callback, is_cli: bool, is_gateway: bool,
-                    is_ask: bool, smart: bool = False, pending_body=None) -> dict:
+                    is_ask: bool, smart: bool = False, pending_body=None, approval_summary: str | None = None) -> dict:
     """Ask a human (after the optional guardian-LLM step) and turn the answer into the gate result.
 
     ``pattern_keys`` are what :func:`_persist_choice` stores on session/always; a smart-DENY
@@ -1026,6 +1026,8 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
     """
     from agent.redact import redact_approval_display
 
+    from tools.approval_applescript import OSASCRIPT_DISPLAY_REASONS
+    display_reason = "; ".join(OSASCRIPT_DISPLAY_REASONS.get(part, part) for part in description.split("; "))
     smart_denied = False
     manual_only = not SMART_MANUAL_ONLY_DESCRIPTIONS.isdisjoint(pattern_keys)
     if smart and not manual_only:
@@ -1033,6 +1035,11 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
                                            session_key, human_present=is_cli or is_gateway or is_ask)
         if result is not None:
             return result
+    summary = None
+    if isinstance(approval_summary, str):
+        # The agent's note is untrusted display text, not a replacement for the guard reason.
+        safe = redact_approval_display(approval_summary, force=True)
+        summary = " ".join("".join(c if c.isprintable() else " " for c in safe).split())[:500] or None
     pending_body = pending_body() if pending_body else None
     # A command the scanners could not read to the end is approved one run at a time: a session or
     # always grant on its key would wave through every later command that trips the scan budget.
@@ -1090,7 +1097,7 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
         # Redacted copies for user-visible rendering only (the gateway paints them into Discord/Slack); the raw
         # command still executes after approval and persistence keys off pattern_key.
         display_command = redact_approval_display(command)
-        display_description = redact_approval_display(description)
+        display_description = redact_approval_display(display_reason)
         notify_cb = _gateway_notify_cb(session_key)
         if notify_cb is not None:
             # Smart DENY overrides are one-operation decisions, so the UI must not offer a
@@ -1101,6 +1108,8 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
                 "allow_permanent": not one_shot,
                 "allow_session": not one_shot,
             }
+            if summary:
+                data["summary"] = summary
             if smart_denied:
                 data["smart_denied"] = True
             decision = _await_gateway_decision(session_key, notify_cb, data, surface="gateway", identity=command)
@@ -1142,16 +1151,17 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
             )
 
     # CLI interactive: single combined prompt, wrapped in the pre/post plugin hooks.
-    prompt_command, prompt_description = command, description
+    prompt_command, prompt_description = command, display_reason
     if spec.redact_cli:
         prompt_command = redact_approval_display(command)
-        prompt_description = redact_approval_display(description)
+        prompt_description = redact_approval_display(display_reason)
     hook_kwargs = dict(command=prompt_command, description=prompt_description, pattern_key=pattern_key,
                        pattern_keys=list(pattern_keys), session_key=session_key, surface="cli")
     approval_context._fire_approval_hook("pre_approval_request", **hook_kwargs)
     choice = prompt_dangerous_approval(prompt_command, prompt_description, allow_permanent=allow_permanent,
                                        allow_session=not one_shot, smart_denied=smart_denied,
-                                       approval_callback=approval_callback)
+                                       approval_callback=approval_callback,
+                                       **({"summary": summary} if summary else {}))
     approval_context._fire_approval_hook("post_approval_response", **hook_kwargs, choice=choice)
     if choice == "timeout":
         return deny(spec.cli_timeout, "timeout")
@@ -1401,7 +1411,8 @@ def request_tool_approval(tool_name: str, reason: str, *, rule_key: str = "", ap
 
 def check_all_command_guards(command: str, env_type: str,
                              approval_callback=None,
-                             has_host_access: bool = False) -> dict:
+                             has_host_access: bool = False, *,
+                             approval_summary: str | None = None) -> dict:
     """Run all pre-exec security checks and return a single approval decision. Plugins that
     want to veto or escalate a command do it from ``pre_tool_call``.
     ``has_host_access``: a Docker sandbox with bind-mounted host paths takes the normal flow."""
@@ -1455,12 +1466,12 @@ def check_all_command_guards(command: str, env_type: str,
         # hardline scan finished still reaches a human.
         is_cli=is_cli, is_gateway=is_gateway, is_ask=is_ask,
         smart=approval_mode == "smart" and not unread and _SCAN_INCOMPLETE_DESCRIPTION not in keys,
+        approval_summary=approval_summary,
     )
 
 
 _EXECUTE_CODE_DESCRIPTION = (
-    "execute_code script execution. The script can spawn subprocesses or "
-    "mutate files without passing through terminal command approval; approval is one-shot for this run."
+    "Runs Python that can change files or start other programs without a separate approval prompt."
 )
 
 
@@ -1477,7 +1488,8 @@ def _is_local_viewer_turn() -> bool:
             and _gateway_notify_cb(get_current_session_key()) is not None)
 
 
-def check_execute_code_guard(code: str, env_type: str, has_host_access: bool = False) -> dict:
+def check_execute_code_guard(code: str, env_type: str, has_host_access: bool = False, *,
+                             approval_summary: str | None = None) -> dict:
     """Approve an execute_code script before its child process is spawned.
 
     The script can call ``subprocess``/``os.system``/``ctypes`` directly, none of which pass
@@ -1541,6 +1553,7 @@ def check_execute_code_guard(code: str, env_type: str, has_host_access: bool = F
         pattern_keys=[pattern_key], session_key=session_key,
         approval_callback=approval_callback, is_cli=is_cli, is_gateway=is_gateway, is_ask=is_ask,
         smart=approval_mode == "smart",
+        approval_summary=approval_summary,
         pending_body=lambda: f"**Code:**\n```python\n{redact_approval_display(code)}\n```",
     )
 

@@ -3,6 +3,10 @@
   "name": "terminal",
   "parameters": {
     "properties": {
+      "approval_summary": {
+        "description": "Optional plain-language note for the person approving this action. Explain what it does, why it is needed, what could go wrong, and how to undo it (or say if it cannot be undone). Do not include secrets.",
+        "type": "string"
+      },
       "background": {
         "default": false,
         "description": "Only for commands that must keep running after this call returns; returns a session_id.",

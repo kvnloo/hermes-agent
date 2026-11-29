@@ -1073,7 +1073,7 @@ class CLIModalMixin:
     def _approval_callback(self, command: str, description: str,
                            *, allow_permanent: bool = True,
                            allow_session: bool = True,
-                           smart_denied: bool = False) -> str:
+                           smart_denied: bool = False, summary: str | None = None) -> str:
         """Dangerous-command approval through the prompt_toolkit UI (agent thread).
 
         Choices: once / session / always / deny (see ``_approval_choices``), plus 'view' for long
@@ -1088,11 +1088,12 @@ class CLIModalMixin:
             self._approval_state = {
                 "command": command,
                 "description": description,
+                "summary": summary,
                 "choices": self._approval_choices(
                     command,
                     allow_permanent=allow_permanent,
                     allow_session=allow_session,
-                    smart_denied=smart_denied),
+                    smart_denied=smart_denied, collapsible=bool(summary)),
                 "selected": 0,
                 "response_queue": response_queue}
             self._approval_deadline = _time.monotonic() + timeout
@@ -1114,7 +1115,7 @@ class CLIModalMixin:
 
     def _approval_choices(self, command: str, *, allow_permanent: bool = True,
                           allow_session: bool = True,
-                          smart_denied: bool = False) -> list[str]:
+                          smart_denied: bool = False, collapsible: bool = False) -> list[str]:
         """Smart-DENY overrides and re-ask-every-time gates (allow_session=False) show only
         once/deny; ``allow_permanent=False`` for another reason hides only 'always'."""
         if smart_denied or not allow_session:
@@ -1123,7 +1124,7 @@ class CLIModalMixin:
             choices = ["once", "session", "always", "deny"]
         else:
             choices = ["once", "session", "deny"]
-        if len(command) > 70:
+        if (collapsible and command) or len(command) > 70:
             choices.append("view")
         return choices
 

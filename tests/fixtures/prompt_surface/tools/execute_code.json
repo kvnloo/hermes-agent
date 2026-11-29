@@ -3,6 +3,10 @@
   "name": "execute_code",
   "parameters": {
     "properties": {
+      "approval_summary": {
+        "description": "Optional note for the person approving this script: what it does, why it is needed, what could go wrong, and how to undo it (or say if it cannot be undone). No secrets.",
+        "type": "string"
+      },
       "code": {
         "description": "Python code to execute; print your final result to stdout.",
         "type": "string"

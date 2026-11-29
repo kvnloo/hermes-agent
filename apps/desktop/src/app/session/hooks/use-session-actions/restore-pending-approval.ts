@@ -25,6 +25,7 @@ export function restorePendingApproval(response: SessionResumeResult, sessionId:
     requestId: typeof pending.request_id === 'string' ? pending.request_id : undefined,
     sessionId,
     smartDenied: pending.smart_denied === true,
+    summary: typeof pending.summary === 'string' ? pending.summary : undefined,
     ...kindFields
   })
   void replayPendingApproval($gateway.get(), sessionId).catch(() => undefined)

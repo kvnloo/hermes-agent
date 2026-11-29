@@ -41,6 +41,12 @@ OSASCRIPT_OPAQUE_DESCRIPTION = (
     "osascript program comes from a script file, pipe, carrier or expansion and cannot be reviewed"
 )
 
+# The detector descriptions also serve as policy keys; leave those stable.
+OSASCRIPT_DISPLAY_REASONS = {
+    OSASCRIPT_RISKY_DESCRIPTION: "Runs a script that can control apps, discard unsaved work, or run shell commands",
+    OSASCRIPT_OPAQUE_DESCRIPTION: "Runs a script that can control apps or run shell commands, but Hermes cannot see what the script will do",
+}
+
 # Verbs whose effect can discard unsaved work, mutate files, synthesize input or escape to a shell.
 _RISKY_RE = re.compile(
     r"\b(?:close|quit|delete|erase|trash|move|write|save|revert|empty|keystroke|click|restart|eject|kill)\b"
