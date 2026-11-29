@@ -140,6 +140,6 @@ def test_short_declared_reset_still_retries_the_primary_first():
 def test_long_declared_reset_without_a_fallback_keeps_normal_retries():
     """No chain to move to: the add-on changes nothing, normal capped retries run."""
     result, calls, waits = _run("12007", with_fallback=False)
-    assert FALLBACK not in calls
-    assert waits and all(w == 600.0 for w in waits)
+    assert calls and all(c == PRIMARY for c in calls)
+    assert len(waits) == len(calls) - 1 and all(w == 600.0 for w in waits)
     assert result["completed"] is not True
