@@ -228,7 +228,7 @@ def _wired_agent():
     return _Wired()
 
 
-def _turn_through_the_real_prologue(agent, history, user_message, tail):
+def _turn_through_the_real_prologue(agent, history, user_message, tail, *, mid_turn=None):
     from unittest.mock import patch
 
     from tests.agent.test_turn_context import _build
@@ -236,6 +236,8 @@ def _turn_through_the_real_prologue(agent, history, user_message, tail):
     with patch("agent.auxiliary_client.set_runtime_main", lambda *a, **k: None):
         ctx = _build(agent, conversation_history=history, user_message=user_message)
     messages = ctx.messages + tail
+    if mid_turn is not None:
+        messages = mid_turn(messages)
     return finalize_turn(
         agent, final_response="done", api_call_count=2, interrupted=False, failed=False,
         messages=messages, conversation_history=history, effective_task_id="task-1",
@@ -276,6 +278,46 @@ def test_real_turn_entry_wiring_keeps_this_turns_refusal_after_a_clean_history()
     ])
     carried = getattr(agent, "_turn_entry_consent_rows", None)
     assert carried is not None and len(carried) == 0
+    assert result["consent_refused"] is True
+    assert turn_exit_code(result, kanban_worker=True) == kb.KANBAN_NEEDS_INPUT_EXIT_CODE
+
+
+def _compressor_copy(messages):
+    """The row-copy shape mid-turn compaction applies before it rewrites tool bodies
+    (``ContextCompressor._prune_old_tool_results``: ``[m.copy() for m in messages]``;
+    ``{**msg, "content": ...}`` in the dedupe/demote passes). Every row, carried ones
+    included, comes back as a NEW dict with the same keys."""
+    return [m.copy() for m in messages]
+
+
+def test_earlier_turns_refusal_copied_by_mid_turn_compaction_does_not_book_79():
+    history = [
+        {"role": "user", "content": "deploy the change"},
+        _tool_call("c1"),
+        _refusal_row("c1"),
+        {"role": "assistant", "content": "blocked at the gate"},
+    ]
+    agent = _wired_agent()
+    result = _turn_through_the_real_prologue(agent, history, "now just read the README", [
+        _tool_call("c2", "read_file"),
+        make_tool_result_message("read_file", "README contents", "c2"),
+        {"role": "assistant", "content": "done"},
+    ], mid_turn=_compressor_copy)
+    assert result["consent_refused"] is False
+    assert turn_exit_code(result, kanban_worker=True) == 0
+
+
+def test_this_turns_refusal_copied_by_mid_turn_compaction_still_books_79():
+    history = [
+        {"role": "user", "content": "read the README"},
+        {"role": "assistant", "content": "done"},
+    ]
+    agent = _wired_agent()
+    result = _turn_through_the_real_prologue(agent, history, "deploy the change", [
+        _tool_call("c1"),
+        _refusal_row("c1"),
+        {"role": "assistant", "content": "done"},
+    ], mid_turn=_compressor_copy)
     assert result["consent_refused"] is True
     assert turn_exit_code(result, kanban_worker=True) == kb.KANBAN_NEEDS_INPUT_EXIT_CODE
 
