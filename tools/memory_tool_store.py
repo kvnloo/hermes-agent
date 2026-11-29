@@ -44,9 +44,7 @@ def doc_name(raw: str) -> Optional[str]:
     or None when unsafe. Bare filenames only — no separators — so a doc name can never
     escape ``memories/docs/``."""
     name = (raw or "").strip()
-    name = name[len(DOC_TARGET_PREFIX):] if name.startswith(DOC_TARGET_PREFIX) else name
-    if name.endswith(".md"):
-        name = name[:-3]
+    name = name.removeprefix(DOC_TARGET_PREFIX).removesuffix(".md")
     return name if _DOC_NAME_RE.match(name) else None
 
 

@@ -220,7 +220,7 @@ def _background_delete_gate(store, action, operations, target="memory", content=
             "batch); 'add' is still available.", success=False)
 
 
-def _resolve_target(target: str, doc: Optional[str]) -> Tuple[str, Optional[str]]:
+def _resolve_target(target: str, doc: Optional[str]) -> tuple[str, Optional[str]]:
     """``(store target, error)``. ``doc`` addresses a chain document hung off the MEMORY.md
     anchor (#116564): chain docs live in ``memories/docs/<name>.md``, are reached ONLY through
     ``target='memory'`` + ``doc='<name>'``, and their name is a bare filename (no separators),
