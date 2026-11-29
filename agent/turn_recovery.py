@@ -1819,6 +1819,7 @@ def _is_genuine_nous_rate_limit(agent: Any, api_error: Exception, error_context:
 
 def _desktop_limit_fallback_allowed() -> bool:
     """Only an ordinary Desktop chat may adopt live fallback routes during a turn."""
+    from agent.safe_worker_policy import worker_config_snapshot
     from gateway.session_api_turn import api_runtime_locked
     from gateway.session_policy import active_policy
 
@@ -1827,6 +1828,8 @@ def _desktop_limit_fallback_allowed() -> bool:
         policy is not None and policy.source == "gui"
         and not policy.safe_mode and not policy.ignore_user_config
         and api_runtime_locked() is None
+        # A managed worker reads its frozen snapshot, not the profile: keep the owner's per-turn chain.
+        and worker_config_snapshot() is None
     )
 
 
