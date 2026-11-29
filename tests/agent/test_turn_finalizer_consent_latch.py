@@ -194,6 +194,70 @@ def test_turn_entry_snapshot_records_only_the_carried_refusals():
     assert carried_consent_rows(None) == frozenset()
 
 
+def _wired_agent():
+    """One agent object that goes through the real turn prologue AND the real finalizer, so
+    the turn-entry snapshot is recorded by ``build_turn_context`` itself, not by the test."""
+    from tests.agent.test_turn_context import _FakeAgent
+
+    class _Wired(_StubAgent, _FakeAgent):
+        def __init__(self):
+            _FakeAgent.__init__(self)
+            _StubAgent.__init__(self)
+
+    return _Wired()
+
+
+def _turn_through_the_real_prologue(agent, history, user_message, tail):
+    from unittest.mock import patch
+
+    from tests.agent.test_turn_context import _build
+
+    with patch("agent.auxiliary_client.set_runtime_main", lambda *a, **k: None):
+        ctx = _build(agent, conversation_history=history, user_message=user_message)
+    messages = ctx.messages + tail
+    return finalize_turn(
+        agent, final_response="done", api_call_count=2, interrupted=False, failed=False,
+        messages=messages, conversation_history=history, effective_task_id="task-1",
+        turn_id="turn-1", user_message=user_message, original_user_message=user_message,
+        _should_review_memory=False, _turn_exit_reason="text_response(stop)")
+
+
+def test_real_turn_entry_wiring_drops_an_earlier_turns_refusal():
+    """Same as the earlier-turn case, but the carried rows come from build_turn_context."""
+    history = [
+        {"role": "user", "content": "deploy the change"},
+        _tool_call("c1"),
+        _refusal_row("c1"),
+        {"role": "assistant", "content": "blocked at the gate"},
+    ]
+    agent = _wired_agent()
+    result = _turn_through_the_real_prologue(agent, history, "now just read the README", [
+        _tool_call("c2", "read_file"),
+        make_tool_result_message("read_file", "README contents", "c2"),
+        {"role": "assistant", "content": "done"},
+    ])
+    assert getattr(agent, "_turn_entry_consent_rows", None) == frozenset({id(history[2])})
+    assert result["consent_refused"] is False
+    assert turn_exit_code(result, kanban_worker=True) == 0
+
+
+def test_real_turn_entry_wiring_keeps_this_turns_refusal_after_a_clean_history():
+    history = [
+        {"role": "user", "content": "read the README"},
+        {"role": "assistant", "content": "done"},
+    ]
+    agent = _wired_agent()
+    result = _turn_through_the_real_prologue(agent, history, "deploy the change", [
+        _tool_call("c1"),
+        _refusal_row("c1"),
+        {"role": "user", "content": "[out-of-band steer] wrap up and report"},
+        {"role": "assistant", "content": "done"},
+    ])
+    assert getattr(agent, "_turn_entry_consent_rows", None) == frozenset()
+    assert result["consent_refused"] is True
+    assert turn_exit_code(result, kanban_worker=True) == kb.KANBAN_NEEDS_INPUT_EXIT_CODE
+
+
 def test_authoritative_interruption_beats_a_same_turn_refusal():
     messages = [
         {"role": "user", "content": "deploy the change"},
