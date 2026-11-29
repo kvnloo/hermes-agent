@@ -162,6 +162,21 @@ def test_control_auth_failure_without_requeue_still_parks(kanban_home, clock):
         assert kbd.check_respawn_guard(conn, blocked) == "blocker_auth"
 
 
+def test_control_same_status_dashboard_write_keeps_the_stamp(kanban_home, clock, dashboard):
+    """A replayed ``status=ready`` on a card already in ``ready`` is not a requeue:
+    nothing moved, so the auth stamp stays and the card stays parked."""
+    with kbc.connect() as conn:
+        tid = _ready_after_auth(conn, clock, "same-status replay")
+    for _ in range(3):
+        r = dashboard.patch(f"/api/plugins/kanban/tasks/{tid}", json={"status": "ready"})
+        assert r.status_code == 200, r.text
+        _tick(clock)
+    with kbc.connect() as conn:
+        task = kb.get_task(conn, tid)
+        assert (task.status, task.last_failure_error, task.consecutive_failures) == ("ready", AUTH_401, 1)
+        assert kbd.check_respawn_guard(conn, tid) == "blocker_auth"
+
+
 def test_control_unblock_task_still_clears(kanban_home, clock):
     with kbc.connect() as conn:
         tid = _blocked_by_auth(conn, clock, "unblock")

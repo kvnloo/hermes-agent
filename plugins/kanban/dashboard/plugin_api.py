@@ -768,7 +768,9 @@ def _set_status_direct(conn: sqlite3.Connection, task_id: str, new_status: str) 
             (effective_status,) * 4 + (task_id,))
         if cur.rowcount != 1:
             return False
-        if effective_status in {"ready", "review"}:
+        # Only a real move is a requeue: a replayed same-status write must not
+        # wipe the auth stamp of a card that is still parked in that column.
+        if effective_status in {"ready", "review"} and prev["status"] != effective_status:
             kanban_db._clear_requeued_failure_error(conn, task_id)
         run_id = None
         if was_running and effective_status != "running" and prev["current_run_id"]:
