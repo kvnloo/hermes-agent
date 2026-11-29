@@ -745,8 +745,16 @@ def finalize_turn(
     # _guarded_cleanup) cannot lose the flag, and micro-compaction cannot rewrite the
     # stamped tool rows out from under the scan (#160963). The guarded steps above do
     # not touch ``messages``.
+    # Only rows produced by THIS turn count: ``turn_context`` copies the caller's history
+    # list (same dicts), so a refusal stamped in an earlier turn would otherwise book 79
+    # on a later clean turn. The carried rows are snapshotted at turn entry, not read from
+    # ``conversation_history`` (in-place compaction rebinds that to the flush baseline,
+    # which includes this turn's rows) and not a latest-user slice (in-turn synthetic
+    # user rows — steer, iteration-limit request, hooks — must not hide the refusal).
+    _carried_rows = getattr(agent, "_turn_entry_consent_rows", None) or frozenset()
     consent_refused = any(
-        isinstance(m, dict) and m.get("_consent_refusal") for m in messages)
+        isinstance(m, dict) and m.get("_consent_refusal") and id(m) not in _carried_rows
+        for m in messages)
 
     # Persist only after the transcript tail is shaped and scaffolding removed. Each
     # sub-step runs in the same order as the original inline block, and the

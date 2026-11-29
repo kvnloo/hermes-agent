@@ -483,6 +483,14 @@ def content_refuses_consent(content: Any) -> bool:
     return (status == "blocked" or error.lstrip().startswith("BLOCKED")) and _CONSENT_REFUSAL_MARKER in error
 
 
+def carried_consent_rows(messages: Any) -> frozenset:
+    """Identities of the consent-refusal rows already in ``messages`` at turn entry. The
+    turn finalizer skips them, so a refusal from an earlier turn never sets a later turn's
+    ``consent_refused`` flag (#160963)."""
+    return frozenset(
+        id(m) for m in (messages or ()) if isinstance(m, dict) and m.get("_consent_refusal"))
+
+
 def make_tool_result_message(
     name: str,
     content: Any,

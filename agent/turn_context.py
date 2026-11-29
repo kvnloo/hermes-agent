@@ -37,6 +37,7 @@ from agent.model_metadata import (
     estimate_request_tokens_rough,
 )
 from agent.image_token_cost import bind_image_token_cost
+from agent.tool_dispatch_helpers import carried_consent_rows
 from agent.usage_anchor import anchored_context_tokens, restore_usage_anchor
 from agent.turn_author import parse_turn_author
 
@@ -1294,6 +1295,9 @@ def build_turn_context(
 
     # Copy so the caller's list is never mutated.
     messages = list(conversation_history) if conversation_history else []
+    # Consent refusals stamped in earlier turns ride in on the same dicts; the finalizer
+    # ignores these so the ``consent_refused`` latch belongs to this turn (#160963).
+    agent._turn_entry_consent_rows = carried_consent_rows(messages)
     user_msg, pending_cli_message = _stage_turn_user_message(
         agent, user_message, persist_user_message, persist_user_timestamp,
         persist_user_platform_id, persist_user_display_kind, persist_user_display_metadata,
