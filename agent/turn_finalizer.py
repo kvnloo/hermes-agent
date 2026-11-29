@@ -753,7 +753,7 @@ def finalize_turn(
     # baseline, which includes this turn's rows), not a latest-user slice (in-turn synthetic
     # user rows — steer, iteration-limit request, hooks — must not hide the refusal), and
     # not row identity (mid-turn compaction copies rows). Consumed once, so a turn whose
-    # prologue did not run falls back to counting every stamped row.
+    # prologue did not run falls back to counting every row this process stamped.
     _entry_seq = getattr(agent, "_turn_entry_consent_seq", None) or 0
     agent._turn_entry_consent_seq = None
     consent_refused = refused_since(messages, _entry_seq)

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -486,6 +487,9 @@ def content_refuses_consent(content: Any) -> bool:
 
 _consent_seq_lock = threading.Lock()
 _consent_seq_last = 0
+# The sequence restarts in every process; rows carry this token so a stamped row handed in
+# from another process (client-supplied JSON history, an export) is never read as new.
+_CONSENT_PROC = secrets.token_hex(8)
 
 
 def _next_consent_seq() -> int:
@@ -505,12 +509,18 @@ def consent_refusal_watermark() -> int:
         return _consent_seq_last
 
 
+def _stamped_after(m: Any, watermark: int) -> bool:
+    if not (isinstance(m, dict) and m.get("_consent_refusal")):
+        return False
+    seq = m.get("_consent_refusal_seq")
+    return (m.get("_consent_refusal_proc") == _CONSENT_PROC
+            and isinstance(seq, int) and not isinstance(seq, bool) and seq > watermark)
+
+
 def refused_since(messages: Any, watermark: int) -> bool:
-    """Whether ``messages`` holds a consent-refusal row built after ``watermark``."""
-    return any(
-        isinstance(m, dict) and m.get("_consent_refusal")
-        and int(m.get("_consent_refusal_seq") or 0) > watermark
-        for m in (messages or ()))
+    """Whether ``messages`` holds a consent-refusal row this process built after
+    ``watermark``. Rows from another process, or with a malformed stamp, never count."""
+    return any(_stamped_after(m, watermark) for m in (messages or ()))
 
 
 def make_tool_result_message(
@@ -542,6 +552,7 @@ def make_tool_result_message(
         # must never be able to park a kanban card (#160963).
         message["_consent_refusal"] = True
         message["_consent_refusal_seq"] = _next_consent_seq()
+        message["_consent_refusal_proc"] = _CONSENT_PROC
     try:
         risk_metadata = _tool_output_risk_metadata(name, content)
     except Exception as exc:
