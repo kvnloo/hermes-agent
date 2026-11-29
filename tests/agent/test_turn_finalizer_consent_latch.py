@@ -190,8 +190,29 @@ def test_turn_entry_snapshot_records_only_the_carried_refusals():
     refusal = _refusal_row("c1")
     clean = make_tool_result_message("read_file", "README contents", "c2")
     rows = carried_consent_rows([{"role": "user", "content": "x"}, refusal, clean])
-    assert rows == frozenset({id(refusal)})
-    assert carried_consent_rows(None) == frozenset()
+    assert set(rows) == {id(refusal)}
+    assert not carried_consent_rows(None)
+
+
+def test_a_carried_row_dropped_mid_turn_cannot_lend_its_id_to_a_new_refusal():
+    """Rollback/compaction can replace the carried dicts; if the snapshot kept bare ids, a
+    freed carried row's id could be reused by this turn's refusal row and hide it."""
+    from agent.tool_dispatch_helpers import carried_consent_rows
+    history = [_refusal_row(f"old{i}") for i in range(64)]
+    agent = _StubAgent()
+    agent._turn_entry_consent_rows = carried_consent_rows(history)
+    del history  # the turn's messages no longer reference the carried rows
+    messages = [{"role": "user", "content": "deploy the change"}]
+    for i in range(64):
+        messages += [_tool_call(f"c{i}"), _refusal_row(f"c{i}")]
+    assert not any(id(m) in agent._turn_entry_consent_rows for m in messages)
+    result = finalize_turn(
+        agent, final_response="done", api_call_count=2, interrupted=False, failed=False,
+        messages=messages, conversation_history=None, effective_task_id="task-1",
+        turn_id="turn-1", user_message="deploy the change",
+        original_user_message="deploy the change", _should_review_memory=False,
+        _turn_exit_reason="text_response(stop)")
+    assert result["consent_refused"] is True
 
 
 def _wired_agent():
@@ -236,7 +257,7 @@ def test_real_turn_entry_wiring_drops_an_earlier_turns_refusal():
         make_tool_result_message("read_file", "README contents", "c2"),
         {"role": "assistant", "content": "done"},
     ])
-    assert getattr(agent, "_turn_entry_consent_rows", None) == frozenset({id(history[2])})
+    assert set(getattr(agent, "_turn_entry_consent_rows", None) or ()) == {id(history[2])}
     assert result["consent_refused"] is False
     assert turn_exit_code(result, kanban_worker=True) == 0
 
@@ -253,7 +274,8 @@ def test_real_turn_entry_wiring_keeps_this_turns_refusal_after_a_clean_history()
         {"role": "user", "content": "[out-of-band steer] wrap up and report"},
         {"role": "assistant", "content": "done"},
     ])
-    assert getattr(agent, "_turn_entry_consent_rows", None) == frozenset()
+    carried = getattr(agent, "_turn_entry_consent_rows", None)
+    assert carried is not None and len(carried) == 0
     assert result["consent_refused"] is True
     assert turn_exit_code(result, kanban_worker=True) == kb.KANBAN_NEEDS_INPUT_EXIT_CODE
 

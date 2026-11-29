@@ -751,7 +751,7 @@ def finalize_turn(
     # ``conversation_history`` (in-place compaction rebinds that to the flush baseline,
     # which includes this turn's rows) and not a latest-user slice (in-turn synthetic
     # user rows — steer, iteration-limit request, hooks — must not hide the refusal).
-    _carried_rows = getattr(agent, "_turn_entry_consent_rows", None) or frozenset()
+    _carried_rows = getattr(agent, "_turn_entry_consent_rows", None) or {}
     consent_refused = any(
         isinstance(m, dict) and m.get("_consent_refusal") and id(m) not in _carried_rows
         for m in messages)
