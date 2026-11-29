@@ -1832,7 +1832,12 @@ def _desktop_limit_fallback_allowed() -> bool:
 
 def _refresh_desktop_limit_fallback(agent: Any) -> None:
     """Re-read the owning profile on a Desktop 429 without rebuilding the system prompt."""
+    from agent.safe_worker_policy import worker_config_snapshot
+
     if not _desktop_limit_fallback_allowed():
+        return
+    # A managed worker reads its frozen snapshot, not the profile: keep the owner's per-turn chain.
+    if worker_config_snapshot() is not None:
         return
     try:
         from gateway.run import GatewayRunner
