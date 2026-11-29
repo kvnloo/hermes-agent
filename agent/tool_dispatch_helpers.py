@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -483,13 +484,33 @@ def content_refuses_consent(content: Any) -> bool:
     return (status == "blocked" or error.lstrip().startswith("BLOCKED")) and _CONSENT_REFUSAL_MARKER in error
 
 
-def carried_consent_rows(messages: Any) -> dict:
-    """The consent-refusal rows already in ``messages`` at turn entry, keyed by identity. The
-    turn finalizer skips them, so a refusal from an earlier turn never sets a later turn's
-    ``consent_refused`` flag (#160963). The mapping holds the rows themselves, so a carried
-    row dropped mid-turn cannot free its id for a new refusal row to reuse."""
-    return {
-        id(m): m for m in (messages or ()) if isinstance(m, dict) and m.get("_consent_refusal")}
+_consent_seq_lock = threading.Lock()
+_consent_seq_last = 0
+
+
+def _next_consent_seq() -> int:
+    global _consent_seq_last
+    with _consent_seq_lock:
+        _consent_seq_last += 1
+        return _consent_seq_last
+
+
+def consent_refusal_watermark() -> int:
+    """The sequence number of the newest consent-refusal row built so far in this process.
+    Turn entry records it; the finalizer counts only rows stamped above it, so a refusal
+    from an earlier turn never sets a later turn's ``consent_refused`` flag (#160963). The
+    stamp is a plain key, so it survives the row copies mid-turn compaction makes (identity
+    does not)."""
+    with _consent_seq_lock:
+        return _consent_seq_last
+
+
+def refused_since(messages: Any, watermark: int) -> bool:
+    """Whether ``messages`` holds a consent-refusal row built after ``watermark``."""
+    return any(
+        isinstance(m, dict) and m.get("_consent_refusal")
+        and int(m.get("_consent_refusal_seq") or 0) > watermark
+        for m in (messages or ()))
 
 
 def make_tool_result_message(
@@ -520,6 +541,7 @@ def make_tool_result_message(
         # Untrusted wrappers (web/browser/MCP) are attacker-controllable content: a page
         # must never be able to park a kanban card (#160963).
         message["_consent_refusal"] = True
+        message["_consent_refusal_seq"] = _next_consent_seq()
     try:
         risk_metadata = _tool_output_risk_metadata(name, content)
     except Exception as exc:

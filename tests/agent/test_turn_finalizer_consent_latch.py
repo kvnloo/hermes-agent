@@ -113,9 +113,10 @@ def _refusal_row(call_id):
 def _finalize(agent, messages, *, history, user_message, interrupted=False,
               flush_baseline="history"):
     agent._persist_user_message_idx = len(history or [])
-    # What turn entry records: the stamped rows the caller's history already carried.
-    agent._turn_entry_consent_rows = frozenset(
-        id(m) for m in (history or ()) if m.get("_consent_refusal"))
+    # What turn entry records: the refusal-sequence watermark once the caller's history
+    # (built before this turn) exists.
+    agent._turn_entry_consent_seq = max(
+        (m.get("_consent_refusal_seq") or 0 for m in (history or ())), default=0)
     return finalize_turn(
         agent,
         final_response="done",
@@ -185,34 +186,27 @@ def test_same_turn_refusal_survives_in_place_compaction_rebinding_the_baseline()
     assert turn_exit_code(result, kanban_worker=True) == kb.KANBAN_NEEDS_INPUT_EXIT_CODE
 
 
-def test_turn_entry_snapshot_records_only_the_carried_refusals():
-    from agent.tool_dispatch_helpers import carried_consent_rows
-    refusal = _refusal_row("c1")
+def test_only_refusal_rows_advance_the_watermark():
+    from agent.tool_dispatch_helpers import consent_refusal_watermark, refused_since
+    before = consent_refusal_watermark()
     clean = make_tool_result_message("read_file", "README contents", "c2")
-    rows = carried_consent_rows([{"role": "user", "content": "x"}, refusal, clean])
-    assert set(rows) == {id(refusal)}
-    assert not carried_consent_rows(None)
+    assert consent_refusal_watermark() == before and "_consent_refusal_seq" not in clean
+    refusal = _refusal_row("c1")
+    assert refusal["_consent_refusal_seq"] == consent_refusal_watermark() > before
+    assert refused_since([clean, refusal], before)
+    assert not refused_since([clean, refusal], consent_refusal_watermark())
+    assert not refused_since(None, 0)
 
 
-def test_a_carried_row_dropped_mid_turn_cannot_lend_its_id_to_a_new_refusal():
-    """Rollback/compaction can replace the carried dicts; if the snapshot kept bare ids, a
-    freed carried row's id could be reused by this turn's refusal row and hide it."""
-    from agent.tool_dispatch_helpers import carried_consent_rows
-    history = [_refusal_row(f"old{i}") for i in range(64)]
+def test_watermark_is_consumed_so_a_skipped_prologue_counts_every_refusal():
+    """A stale watermark from an earlier turn must not outlive its turn: if the next
+    turn's prologue did not run, the finalizer falls back to counting every stamped row."""
     agent = _StubAgent()
-    agent._turn_entry_consent_rows = carried_consent_rows(history)
-    del history  # the turn's messages no longer reference the carried rows
-    messages = [{"role": "user", "content": "deploy the change"}]
-    for i in range(64):
-        messages += [_tool_call(f"c{i}"), _refusal_row(f"c{i}")]
-    assert not any(id(m) in agent._turn_entry_consent_rows for m in messages)
-    result = finalize_turn(
-        agent, final_response="done", api_call_count=2, interrupted=False, failed=False,
-        messages=messages, conversation_history=None, effective_task_id="task-1",
-        turn_id="turn-1", user_message="deploy the change",
-        original_user_message="deploy the change", _should_review_memory=False,
-        _turn_exit_reason="text_response(stop)")
-    assert result["consent_refused"] is True
+    messages = [{"role": "user", "content": "deploy the change"}, _tool_call("c1"),
+                _refusal_row("c1"), {"role": "assistant", "content": "done"}]
+    first = _finalize(agent, messages, history=None, user_message="deploy the change")
+    assert first["consent_refused"] is True
+    assert getattr(agent, "_turn_entry_consent_seq", None) is None
 
 
 def _wired_agent():
@@ -235,7 +229,8 @@ def _turn_through_the_real_prologue(agent, history, user_message, tail, *, mid_t
 
     with patch("agent.auxiliary_client.set_runtime_main", lambda *a, **k: None):
         ctx = _build(agent, conversation_history=history, user_message=user_message)
-    messages = ctx.messages + tail
+    # The turn's own rows are built AFTER turn entry, as the tool loop builds them.
+    messages = ctx.messages + tail()
     if mid_turn is not None:
         messages = mid_turn(messages)
     return finalize_turn(
@@ -254,12 +249,11 @@ def test_real_turn_entry_wiring_drops_an_earlier_turns_refusal():
         {"role": "assistant", "content": "blocked at the gate"},
     ]
     agent = _wired_agent()
-    result = _turn_through_the_real_prologue(agent, history, "now just read the README", [
+    result = _turn_through_the_real_prologue(agent, history, "now just read the README", lambda: [
         _tool_call("c2", "read_file"),
         make_tool_result_message("read_file", "README contents", "c2"),
         {"role": "assistant", "content": "done"},
     ])
-    assert set(getattr(agent, "_turn_entry_consent_rows", None) or ()) == {id(history[2])}
     assert result["consent_refused"] is False
     assert turn_exit_code(result, kanban_worker=True) == 0
 
@@ -270,14 +264,12 @@ def test_real_turn_entry_wiring_keeps_this_turns_refusal_after_a_clean_history()
         {"role": "assistant", "content": "done"},
     ]
     agent = _wired_agent()
-    result = _turn_through_the_real_prologue(agent, history, "deploy the change", [
+    result = _turn_through_the_real_prologue(agent, history, "deploy the change", lambda: [
         _tool_call("c1"),
         _refusal_row("c1"),
         {"role": "user", "content": "[out-of-band steer] wrap up and report"},
         {"role": "assistant", "content": "done"},
     ])
-    carried = getattr(agent, "_turn_entry_consent_rows", None)
-    assert carried is not None and len(carried) == 0
     assert result["consent_refused"] is True
     assert turn_exit_code(result, kanban_worker=True) == kb.KANBAN_NEEDS_INPUT_EXIT_CODE
 
@@ -298,7 +290,7 @@ def test_earlier_turns_refusal_copied_by_mid_turn_compaction_does_not_book_79():
         {"role": "assistant", "content": "blocked at the gate"},
     ]
     agent = _wired_agent()
-    result = _turn_through_the_real_prologue(agent, history, "now just read the README", [
+    result = _turn_through_the_real_prologue(agent, history, "now just read the README", lambda: [
         _tool_call("c2", "read_file"),
         make_tool_result_message("read_file", "README contents", "c2"),
         {"role": "assistant", "content": "done"},
@@ -313,7 +305,7 @@ def test_this_turns_refusal_copied_by_mid_turn_compaction_still_books_79():
         {"role": "assistant", "content": "done"},
     ]
     agent = _wired_agent()
-    result = _turn_through_the_real_prologue(agent, history, "deploy the change", [
+    result = _turn_through_the_real_prologue(agent, history, "deploy the change", lambda: [
         _tool_call("c1"),
         _refusal_row("c1"),
         {"role": "assistant", "content": "done"},

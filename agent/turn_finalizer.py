@@ -22,6 +22,7 @@ from agent.message_metadata import append_message, stamp_message_timestamp
 from agent.message_sanitization import _sanitize_surrogates
 from agent.review_signals import build_review_signals, skill_review_due
 from agent.served_model import result_model_fields
+from agent.tool_dispatch_helpers import refused_since
 
 # Verification-continuation nudges (verify-on-stop / pre_verify) must be stripped from
 # returned/live history to avoid role-alternation breaks; the assistant response is
@@ -747,14 +748,15 @@ def finalize_turn(
     # not touch ``messages``.
     # Only rows produced by THIS turn count: ``turn_context`` copies the caller's history
     # list (same dicts), so a refusal stamped in an earlier turn would otherwise book 79
-    # on a later clean turn. The carried rows are snapshotted at turn entry, not read from
-    # ``conversation_history`` (in-place compaction rebinds that to the flush baseline,
-    # which includes this turn's rows) and not a latest-user slice (in-turn synthetic
-    # user rows — steer, iteration-limit request, hooks — must not hide the refusal).
-    _carried_rows = getattr(agent, "_turn_entry_consent_rows", None) or {}
-    consent_refused = any(
-        isinstance(m, dict) and m.get("_consent_refusal") and id(m) not in _carried_rows
-        for m in messages)
+    # on a later clean turn. The boundary is the refusal-sequence watermark recorded at turn
+    # entry: not ``conversation_history`` (in-place compaction rebinds that to the flush
+    # baseline, which includes this turn's rows), not a latest-user slice (in-turn synthetic
+    # user rows — steer, iteration-limit request, hooks — must not hide the refusal), and
+    # not row identity (mid-turn compaction copies rows). Consumed once, so a turn whose
+    # prologue did not run falls back to counting every stamped row.
+    _entry_seq = getattr(agent, "_turn_entry_consent_seq", None) or 0
+    agent._turn_entry_consent_seq = None
+    consent_refused = refused_since(messages, _entry_seq)
 
     # Persist only after the transcript tail is shaped and scaffolding removed. Each
     # sub-step runs in the same order as the original inline block, and the
