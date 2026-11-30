@@ -92,6 +92,10 @@ class DispatchResult:
     Code terminal like ``orion-cc``), not a Hermes profile. Expected steady-state
     on multi-lane setups, NOT operator-actionable; tracked apart so health
     telemetry can tell "stuck" from "correctly idle"."""
+    claim_deferred: list[tuple[str, str]] = field(default_factory=list)
+    """``(task_id, reason)`` a ``kanban_pre_claim`` plugin kept unclaimed this
+    tick (e.g. placement: the card runs on another host). Not a failure; the
+    card is asked about again on the next tick."""
     skipped_per_profile_capped: list[tuple[str, str, int]] = field(default_factory=list)
     """``(task_id, assignee, current_running_count)`` deferred because the
     assignee is at ``kanban.max_in_progress_per_profile``. Picked up on a later
@@ -1879,6 +1883,40 @@ def _call_spawn_fn(spawn_fn, task: Task, workspace: str, board: Optional[str]) -
         return spawn_fn(task, workspace)
 
 
+def _pre_claim_defer(task_id: str, assignee: str, lane: str, board: Optional[str]) -> Optional[str]:
+    """Ask ``kanban_pre_claim`` plugins whether to leave this row unclaimed.
+    Returns the first defer reason, else None. Fails open on any error."""
+    try:
+        from hermes_cli.lifecycle import has_hook, invoke_hook
+
+        if not has_hook("kanban_pre_claim"):
+            return None
+        results = invoke_hook(
+            "kanban_pre_claim", task_id=task_id, board=board or _kb.get_current_board(),
+            assignee=assignee, lane=lane, profile_name=_kb._hook_profile_name(),
+        )
+    except Exception as exc:  # pragma: no cover - defensive
+        _kb._log.debug("kanban_pre_claim hook failed for %s: %s", task_id, exc)
+        return None
+    for res in results or []:
+        if isinstance(res, dict) and res.get("action") == "defer":
+            return str(res.get("reason") or "deferred by plugin")[:500]
+    return None
+
+
+def _record_claim_deferred(conn: sqlite3.Connection, task_id: str, reason: str) -> None:
+    """One ``claim_deferred`` event per distinct reason: a card held for hours
+    must not write one row per tick. Same rule as ``skipped_nonspawnable``: a
+    repeat only when the reason changed or something else happened since."""
+    payload = _kb._json_or_null({"reason": reason})
+    with _kb.write_txn(conn):
+        last = conn.execute(
+            "SELECT kind, payload FROM task_events WHERE task_id = ? "
+            "ORDER BY created_at DESC, id DESC LIMIT 1", (task_id,)).fetchone()
+        if last is None or last["kind"] != "claim_deferred" or last["payload"] != payload:
+            _kb._append_event(conn, task_id, "claim_deferred", {"reason": reason})
+
+
 def _dispatch_lane_task(
     conn: sqlite3.Connection,
     row: sqlite3.Row,
@@ -1940,6 +1978,13 @@ def _dispatch_lane_task(
         if not dry_run:
             with _kb.write_txn(conn):
                 _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+        return False
+    # Plugin veto, BEFORE the claim (kanban_task_claimed fires after it and cannot refuse).
+    deferred = _pre_claim_defer(task_id, assignee, lane, board)
+    if deferred is not None:
+        result.claim_deferred.append((task_id, deferred))
+        if not dry_run:
+            _record_claim_deferred(conn, task_id, deferred)
         return False
 
     def _count_spawn(name: str) -> None:
