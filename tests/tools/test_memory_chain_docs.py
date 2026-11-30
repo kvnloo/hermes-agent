@@ -243,3 +243,45 @@ def test_doc_reader_and_writer_keep_latest_live_state(store, monkeypatch):
     assert results["read"]["entries"] == ["initial"]
     assert store._entries_for(f"doc:{DOC}") == ["initial", "latest"]
     assert _call(store, action="read", target="memory", doc=DOC)["entries"] == ["initial", "latest"]
+
+
+def test_anchor_read_never_lists_a_doc_as_both_chained_and_orphaned(store, monkeypatch):
+    """An anchor read derives ``chain_docs`` and ``orphan_docs`` from one snapshot under the
+    anchor's lock: a remove of the ``@doc:`` entry that races the read lands before or after
+    it, never between the two lists (kvnloo's anchor-first rule, #143379)."""
+    from threading import Event, Thread, current_thread
+
+    assert store.add("memory", ANCHOR_REF)["success"]
+    assert store.add(f"doc:{DOC}", "first")["success"]
+    inside, removed = Event(), Event()
+    stats = store.doc_stats
+    results = {}
+
+    def widened(name):
+        if current_thread().name == "anchor-reader":
+            inside.set()
+            removed.wait(1.0)  # a remove can commit here only if the anchor lock is free
+        return stats(name)
+
+    monkeypatch.setattr(store, "doc_stats", widened)
+    other = MemoryStore(memory_char_limit=200, user_char_limit=150)
+
+    def read_anchor():
+        results["read"] = store.read("memory")
+
+    def remove_ref():
+        assert inside.wait(8)
+        results["remove"] = other.remove("memory", ANCHOR_REF)
+        removed.set()
+
+    reader, remover = Thread(name="anchor-reader", target=read_anchor), Thread(target=remove_ref)
+    reader.start()
+    remover.start()
+    reader.join(8)
+    remover.join(8)
+
+    assert not reader.is_alive() and not remover.is_alive()
+    assert results["remove"]["success"] is True
+    chained = {d["name"] for d in results["read"]["chain_docs"]}
+    orphaned = {d["name"] for d in results["read"].get("orphan_docs", [])}
+    assert not chained & orphaned, (chained, orphaned)

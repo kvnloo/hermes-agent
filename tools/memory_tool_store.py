@@ -247,18 +247,22 @@ class MemoryStore:
         entries = self._read_file(self._path_for(doc_target(name)))
         return {"name": name, "entries": len(entries), "chars": len(ENTRY_DELIMITER.join(entries))}
 
-    def orphan_doc_names(self) -> list[str]:
+    def orphan_doc_names(self, anchor_entries: Optional[list[str]] = None) -> list[str]:
         """Chain docs on disk that the anchor no longer references.
 
         Editing the anchor entry that named a doc leaves the file behind: nothing deletes
         ``memories/docs/*.md``, so the doc keeps its entries and stays readable, while the
         chain line no longer mentions it and every write to it is refused by the gate. That
-        makes an anchor read the only place the model can learn they exist.
+        makes an anchor read the only place the model can learn they exist. ``anchor_entries``
+        is the anchor snapshot to judge against (``read`` passes the one it already holds, so
+        ``chain_docs`` and ``orphan_docs`` describe the same anchor); None reads it from disk.
         """
         docs_dir = self._path_for("memory").parent / DOCS_SUBDIR
         if not docs_dir.is_dir():
             return []
-        referenced = set(chain_doc_names(self._read_file(self._path_for("memory"))))
+        if anchor_entries is None:
+            anchor_entries = self._read_file(self._path_for("memory"))
+        referenced = set(chain_doc_names(anchor_entries))
         return sorted(name for p in docs_dir.glob("*.md")
                       if (name := doc_name(p.stem)) and name not in referenced)
 
@@ -503,21 +507,24 @@ class MemoryStore:
 
     def read(self, target: str) -> dict[str, Any]:
         """Entries of *target* as stored on disk (read-only: no gate, no drift guard, no write).
-        Reading the anchor also reports the chain docs it references, with sizes."""
+        Reading the anchor also reports the chain docs it references, with sizes. The anchor's
+        lock is held until the whole response is built: ``chain_docs`` and ``orphan_docs`` both
+        come from the one snapshot, so a concurrent edit of the anchor cannot make a doc show up
+        as referenced and orphaned at once (a state the disk never held)."""
         path = self._path_for(target)
         with self._file_lock(path):
             raw, read_ok = self._read_raw_checked(path)
-        if not read_ok:
-            return _read_failed_error(path)
-        entries = list(dict.fromkeys(self._parse_entries(raw)))
-        # A read snapshot must not replace the writer-owned live cache.
-        response: dict[str, Any] = {
-            "success": True, "target": target, "entries": entries,
-            "usage": self._usage_pct(target, len(ENTRY_DELIMITER.join(entries)))}
-        if target == "memory":
-            response["chain_docs"] = [self.doc_stats(n) for n in chain_doc_names(entries)]
-            if orphans := self.orphan_doc_names():
-                response["orphan_docs"] = [self.doc_stats(n) for n in orphans]
+            if not read_ok:
+                return _read_failed_error(path)
+            entries = list(dict.fromkeys(self._parse_entries(raw)))
+            # A read snapshot must not replace the writer-owned live cache.
+            response: dict[str, Any] = {
+                "success": True, "target": target, "entries": entries,
+                "usage": self._usage_pct(target, len(ENTRY_DELIMITER.join(entries)))}
+            if target == "memory":
+                response["chain_docs"] = [self.doc_stats(n) for n in chain_doc_names(entries)]
+                if orphans := self.orphan_doc_names(entries):
+                    response["orphan_docs"] = [self.doc_stats(n) for n in orphans]
         return response
 
     def add(self, target: str, content: str) -> dict[str, Any]:
