@@ -1,0 +1,5 @@
+Owner: tek, via Kanban task t_2841e4d4. The next dispatched worker on that card continues; no other writer should use this checkout concurrently.
+
+Why retained: the cleanup-policy candidate is uncommitted on pinned main c52847ccbd7d102c3f165f6d14e2150fe96d56f3 with the upstream #159615 patch applied. The Studio disk guard refused the branch-switch/commit. The focused suite passed 154 tests, but the broader suite still needs a same-environment baseline comparison and the final destructive paths need independent review. Do not commit or publish this checkout as-is.
+
+Resume from /Users/kvn/.hermes/kanban/workspaces/t_2841e4d4/HANDOFF.md, which contains the checksummed patches, receipts and unposted draft. Continue on the approved Boat sandbox per the card. No fork push or upstream post has been made. Keep this checkout until the successor has verified recovery from the patches.
