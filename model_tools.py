@@ -287,8 +287,8 @@ def _rewrite_execute_code(td: dict[str, Any], available: set) -> Optional[dict[s
     """List only sandbox tools that are actually available."""
     # Without this, the model sees "web_search is available in execute_code" even when the API key isn't
     # configured or the toolset is disabled (#560-discord).
-    from tools.code_execution_tool import SANDBOX_ALLOWED_TOOLS, build_execute_code_schema, _get_execution_mode
-    return _fn_def(build_execute_code_schema(SANDBOX_ALLOWED_TOOLS & available, mode=_get_execution_mode()))
+    from tools.code_execution_tool import _sandbox_tools_for, build_execute_code_schema, _get_execution_mode
+    return _fn_def(build_execute_code_schema(_sandbox_tools_for(list(available)), mode=_get_execution_mode()))
 
 
 def _discord_rewriter(schema_fn_name: str):
@@ -763,7 +763,8 @@ def _approval_observability(ids: CallIds):
 
 
 def _execute_tool(function_name: str, function_args: dict[str, Any], original_args: dict[str, Any], ids: CallIds,
-                  *, user_task: Optional[str], enabled_tools: Optional[list[str]], skip_tool_execution_middleware: bool) -> Any:
+                  *, user_task: Optional[str], enabled_tools: Optional[list[str]], skip_tool_execution_middleware: bool,
+                  toolsets: tuple = (None, None)) -> Any:
     """Run the registry handler (through tool-execution middleware unless skipped)
     with the approval observability context bound for the duration."""
     dispatch_kwargs: dict[str, Any] = {
@@ -772,7 +773,13 @@ def _execute_tool(function_name: str, function_args: dict[str, Any], original_ar
         dispatch_kwargs["turn_id"] = ids.turn_id
         # Prefer the caller's list so subagents can't overwrite the parent's
         # tool set via the process-global.
-        dispatch_kwargs["enabled_tools"] = enabled_tools if enabled_tools is not None else _last_resolved_tool_names
+        # Operator-listed code_execution.extra_tools may be Tool Search deferred, i.e. absent from the
+        # caller's eager list: add the matching deferred names of the same (enabled, disabled) toolset scope.
+        from tools.code_execution_tool import grant_with_deferred
+        scoped_defs = lambda: get_tool_definitions(enabled_toolsets=toolsets[0], disabled_toolsets=toolsets[1],
+                                                   quiet_mode=True, skip_tool_search_assembly=True)
+        dispatch_kwargs["enabled_tools"] = (grant_with_deferred(enabled_tools, scoped_defs) if enabled_tools is not None
+                                            else _last_resolved_tool_names)
     else:
         dispatch_kwargs["user_task"] = user_task
     from agent.plugin_session_fork import current_turn_origin
@@ -913,7 +920,8 @@ def handle_function_call(
         # duration_ms (monotonic) is exposed to post_tool_call / transform_tool_result.
         start = time.monotonic()
         result = _execute_tool(function_name, function_args, original_args, ids, user_task=user_task,
-                               enabled_tools=enabled_tools, skip_tool_execution_middleware=skip_tool_execution_middleware)
+                               enabled_tools=enabled_tools, skip_tool_execution_middleware=skip_tool_execution_middleware,
+                               toolsets=(enabled_toolsets, disabled_toolsets))
         duration_ms = _elapsed_ms(start)
         _emit(result, duration_ms=duration_ms)
         return _apply_transform_tool_result_hook(function_name, function_args, result, duration_ms, ids)
