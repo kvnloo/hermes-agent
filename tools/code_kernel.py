@@ -1095,7 +1095,7 @@ def _run_cell(kernel: SessionKernel, key: tuple, code: str, *, task_id: str, chi
             assert kernel.proc is not None and kernel.proc.stdin is not None
             staging_dir = kernel.tmpdir  # read before the result is assembled: a timeout tears the kernel down
             # Per-cell tool budget: the RPC loop enforces counter < max; reset without restarting.
-            kernel.tool_call_counter[0] = 0
+            kernel.tool_call_counter[:] = [0]  # total, plus the MCP sub-count the RPC handler appends
             kernel.cell_log_start = len(kernel.tool_call_log)
             kernel.raw.drain(), kernel.stderr.drain()  # raw output leaked between cells belongs to no cell
             kernel.cell_authority = authority

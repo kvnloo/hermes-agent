@@ -1923,7 +1923,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # changing passthrough). Tool RPC authority (approval, session, allow-list, call budget) is
         # rebound per cell — that runtime boundary is the cross-cell enforcement.
         "kernel_idle_timeout": 1800, "max_session_kernels": 4,
-        "extra_tools": [],  # more tools scripts may call: names/globs among the session's tools, e.g. "mcp_docs_*"
+        "extra_tools": [], "max_mcp_calls": 10,  # tools/code_execution_extra_tools.py: more script tools; MCP calls per script
     },
     # Tool Search replaces deferred tools in the model-facing array with the
     # tool_search / tool_describe / tool_call bridges and surfaces them on demand.

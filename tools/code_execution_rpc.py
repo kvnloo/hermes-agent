@@ -19,6 +19,7 @@ from agent.session_worktrees import note_nested_tool_call
 from agent.thread_scoped_output import thread_scoped_silence
 from tools import calls as tool_calls
 from tools.builtin.files.tracking import programmatic_file_read
+from tools.code_execution_extra_tools import count_mcp_call, mcp_budget_error
 from tools.registry import tool_error
 
 # Logger name kept as the origin module's so existing log expectations hold.
@@ -110,6 +111,8 @@ def _handle_rpc_request(request: dict, *, allowed_tools: frozenset, tool_call_co
     if tool_call_counter[0] >= max_tool_calls:
         return tool_error(f"Tool call limit reached ({max_tool_calls}). "
                           "No more tool calls allowed in this execution.")
+    if refusal := mcp_budget_error(tool_name, tool_call_counter, max_tool_calls):
+        return tool_error(refusal)
     if tool_name == "terminal" and isinstance(tool_args, dict):
         for param in _TERMINAL_BLOCKED_PARAMS:
             tool_args.pop(param, None)
@@ -121,6 +124,7 @@ def _handle_rpc_request(request: dict, *, allowed_tools: frozenset, tool_call_co
         logger.error("Tool call failed in %s: %s", where, exc, exc_info=True)
         result = tool_error(str(exc))
     tool_call_counter[0] += 1
+    count_mcp_call(tool_name, tool_call_counter)
     entry = {"tool": tool_name, "args_preview": str(tool_args)[:80],
              "duration": round(time.monotonic() - call_start, 2)}
     error = _result_error(result)

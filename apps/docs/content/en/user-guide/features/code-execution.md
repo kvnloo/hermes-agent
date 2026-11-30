@@ -34,18 +34,23 @@ print(summary)
 ```yaml
 code_execution:
   extra_tools:
-    - mcp_docs_search      # an exact tool name
-    - "mcp_github_get_*"   # or an fnmatch glob (case-sensitive)
+    - mcp__docs__search                # an exact tool name
+    - "mcp__github__get_*"             # or an fnmatch glob (case-sensitive)
+    - name: mcp__github__create_issue  # a tool that may write needs the explicit flag
+      allow_write: true
+  max_mcp_calls: 10                    # MCP calls per script (default: 10)
 ```
 
 Each matching tool becomes importable from `hermes_tools`, with a function generated from the tool's own JSON schema: required parameters are positional, optional ones are keyword arguments, and any parameter whose name is not a Python identifier is passed with `**{"the-name": value}`.
 
 - **Empty by default.** With no entries, scripts see exactly the built-in list above.
+- **Read-only by default.** A plain entry grants only tools known to be read-only: MCP tools whose server declares `readOnlyHint: true`, and the built-in read tools (`session_search` excepted, see below). Anything else, including every plugin tool (Hermes has no read-only annotation for them), is granted only by an entry with `allow_write: true`. The flag must be the YAML boolean `true`.
+- **Separate MCP budget.** One script can make at most `max_mcp_calls` MCP tool calls (default 10), counted inside `max_tool_calls`. When the budget is spent, further MCP calls return an error and other tools keep working. `0` turns MCP calls from scripts off.
 - **Only tools the session already has.** A pattern selects from the tools enabled for the session, including ones Tool Search has deferred. It never enables a tool the agent could not call directly, and a name that matches nothing is ignored.
 - **Set by the operator only.** The list is read from `config.yaml` (and a managed configuration overlay, where one is installed). No tool argument or script can change it, and the agent's file tools refuse to write `config.yaml`.
 - **Same checks as a direct call.** A call made from a script goes through the same dispatcher as a direct call: plugin `pre_tool_call` hooks, tool middleware, the tool's own approval prompts, and the per-run `max_tool_calls` budget all apply. The per-turn repeated-call guardrails do not count calls made inside a script.
 - **Not eligible:** `execute_code` itself, the Tool Search bridge tools, tools the agent runs through its own session state (`memory`, `clarify`, `delegate_task`, `todo_list`, `session_search`, the desktop-app surface tools), memory-provider and context-engine tools, and connector tools. A pattern made only of wildcards (`*`) is ignored, so the whole session surface cannot be exposed by accident.
-- **Choose what you list.** A script can call a listed tool up to `max_tool_calls` times without the model reading each result. Prefer read-only tools; list a tool that writes or sends only when you want scripts to be able to do that.
+- **Choose what you flag.** A script can call a listed tool many times without the model reading each result. Set `allow_write` only for tools you want scripts to be able to write or send with.
 - **Remote backends** (Docker, SSH, Modal) work the same way: the tool still runs in the Hermes process, and only the generated function is shipped to the backend.
 
 Changing the list takes effect on the next `execute_code` call; a session kernel belongs to one tool list, so a changed list starts a fresh kernel and variables from earlier cells are not carried over.
@@ -204,6 +209,7 @@ code_execution:
   mode: project      # project (default) | strict
   timeout: 300       # Max seconds per script (default: 300)
   max_tool_calls: 50 # Max tool calls per execution (default: 50)
+  max_mcp_calls: 10  # Max MCP tool calls per execution, within max_tool_calls (default: 10)
 ```
 
 ## State Between Calls (the session kernel)

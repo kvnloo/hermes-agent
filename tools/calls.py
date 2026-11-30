@@ -321,7 +321,7 @@ def _execute_tool(function_name: str, function_args: dict[str, Any], original_ar
         # tool set via the process-global.
         # Operator-listed code_execution.extra_tools may be Tool Search deferred, i.e. absent from the
         # caller's eager list: add the matching deferred names of the same (enabled, disabled) toolset scope.
-        from tools.code_execution_tool import grant_with_deferred
+        from tools.code_execution_tool import grant_with_deferred  # health: allow PLC0415 -- code_execution_tool imports the call path; keep the sandbox lazy off non-execute_code calls
         scoped_defs = lambda: schemas.get_tool_definitions(
             enabled_toolsets=enabled_toolsets, disabled_toolsets=disabled_toolsets, quiet_mode=True,
             skip_tool_search_assembly=True)
