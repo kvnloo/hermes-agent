@@ -113,3 +113,45 @@ def test_launchd_restart_after_a_refused_rewrite_restarts_the_kept_job(
     assert plist.read_text(encoding="utf-8-sig") == "<working/>"
     assert ["launchctl", "kickstart", "-k", "gui/501/ai.hermes.gateway"] in launchctl
     assert not [argv for argv in launchctl if argv[1] in ("bootstrap", "bootout")], launchctl
+
+
+def _recorded_venv_without_site_packages(tree):
+    """A PM record naming a venv that has ``pyvenv.cfg`` but no ``site-packages`` (an interrupted sync)."""
+    import json
+    from pm.environments import runtime_facts_path
+    facts = runtime_facts_path(tree)
+    generation = facts.parent / "environments" / "incomplete" / "venv"
+    generation.mkdir(parents=True)
+    (generation / "pyvenv.cfg").touch()
+    facts.write_text(json.dumps({"packages": {"venv": {"environment": str(generation)}}}), encoding="utf-8")
+    return generation
+
+
+def test_a_recorded_venv_without_site_packages_is_not_a_startable_launcher(uncommitted_store_tree):
+    from hermes_cli.gateway_launcher_viability import launcher_activation_failure
+    from pm.environments import activate_dependencies
+    tree, _published = uncommitted_store_tree
+    _recorded_venv_without_site_packages(tree)
+    # The launcher the definition would run refuses this record at start ...
+    with pytest.raises(RuntimeError, match="no site-packages"):
+        activate_dependencies(tree)
+    # ... so the pre-write check must refuse it too.
+    assert launcher_activation_failure(tree) is not None
+
+
+def test_boot_refresh_keeps_the_unit_for_a_recorded_venv_without_site_packages(
+        uncommitted_store_tree, tmp_path, monkeypatch):
+    tree, published = uncommitted_store_tree
+    _recorded_venv_without_site_packages(tree)
+    unit = tmp_path / "hermes-gateway.service"
+    hand_fixed = "[Service]\nExecStart=/opt/venv/bin/python -m hermes_cli.main gateway run\n"
+    unit.write_text(hand_fixed, encoding="utf-8")
+    systemctl = []
+    monkeypatch.setattr(gw, "get_systemd_unit_path", lambda system=False: unit)
+    monkeypatch.setattr(gw, "systemd_unit_is_current", lambda system=False: False)
+    monkeypatch.setattr(gateway_service_owner, "unit_belongs_to_caller", lambda *a, **k: True)
+    monkeypatch.setattr(gw, "generate_systemd_unit", lambda **kw: NEW_UNIT)
+    monkeypatch.setattr(gw, "_run_systemctl", lambda args, **kw: systemctl.append(args))
+    gw.refresh_systemd_unit_if_needed(system=False)
+    assert unit.read_text(encoding="utf-8-sig") == hand_fixed
+    assert published == []
