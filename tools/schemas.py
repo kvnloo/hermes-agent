@@ -182,7 +182,7 @@ def _rewrite_execute_code(td: dict[str, Any], available: set) -> Optional[dict[s
     """List only sandbox tools that are actually available."""
     # Without this, the model sees "web_search is available in execute_code" even when the API key isn't
     # configured or the toolset is disabled (#560-discord).
-    from tools.code_execution_tool import _sandbox_tools_for, build_execute_code_schema, _get_execution_mode
+    from tools.code_execution_tool import _sandbox_tools_for, build_execute_code_schema, _get_execution_mode  # health: allow PLC0415 -- code_execution_tool imports the call path; keep the sandbox lazy
     return _fn_def(build_execute_code_schema(_sandbox_tools_for(list(available)), mode=_get_execution_mode()))
 
 

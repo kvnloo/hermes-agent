@@ -6,6 +6,10 @@ text, RPC payloads) takes part in the resolution. A pattern only ever selects to
 already in the calling session's surface (eager tools plus the Tool Search deferred catalog),
 so the key can never grant a tool the session could not call directly, and every nested call
 still goes through ``model_tools.handle_function_call`` like a direct one.
+
+Read-only by default: a plain entry grants only tools known to be read-only (``is_read_only``).
+A tool that may write is granted only by an entry that says so, ``{name: ..., allow_write: true}``.
+MCP calls made from one script are also capped by ``code_execution.max_mcp_calls``.
 """
 
 import fnmatch
@@ -15,14 +19,21 @@ from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
 from agent.inline_tool_executors import INLINE_TOOL_EXECUTORS
-from tools import tool_search
+from agent.tool_guardrails import IDEMPOTENT_TOOL_NAMES
+from tools import deferral
 from tools.connectors.gateway.names import is_connector_name
+from tools.mcp.schema import mcp_prefixed_tool_name
+from tools.mcp.models import _resolve_server_key, get_runtime_store
 from tools.registry import registry
 from tools.tool_search_catalog import BRIDGE_TOOL_NAMES
 
 logger = logging.getLogger("tools.code_execution_tool")
+_mcp_store = get_runtime_store()
 
 CONFIG_KEY = "extra_tools"
+WRITE_FLAG = "allow_write"
+MCP_BUDGET_KEY = "max_mcp_calls"
+DEFAULT_MAX_MCP_CALLS = 10
 # Names the generated hermes_tools module already binds; a tool with one of these names would
 # shadow the transport or a helper, so it is refused instead of generated.
 _RESERVED_STUB_NAMES = frozenset({
@@ -38,9 +49,22 @@ _DOC_CLIP = 300
 _NEVER_EXTRA = frozenset({"execute_code"}) | BRIDGE_TOOL_NAMES | frozenset(INLINE_TOOL_EXECUTORS)
 
 
-def configured_patterns(cfg: Any) -> tuple[str, ...]:
-    """Patterns from the ``code_execution`` config section. Fail closed: anything but a list of
-    strings yields no patterns, and a pattern made only of wildcards is dropped, so a typo cannot
+def load_section() -> dict:
+    """Effective ``code_execution`` config section (defaults + user file + managed overlay)."""
+    try:
+        # health: allow PLC0415 -- this module loads at tool discovery, before the config layer may
+        from hermes_cli.config import load_config_readonly
+        cfg = load_config_readonly().get("code_execution", {})
+        return cfg if isinstance(cfg, dict) else {}
+    except Exception:  # health: allow BLE001 -- an unreadable config means no extra tools, default budget
+        return {}
+
+
+def configured_patterns(cfg: Any) -> tuple[tuple[str, bool], ...]:
+    """``(pattern, allow_write)`` pairs from the ``code_execution`` config section. An entry is a
+    name/glob string (read-only tools only) or ``{name: ..., allow_write: true}``. Fail closed:
+    anything but a list yields nothing, a malformed entry is dropped, ``allow_write`` counts only
+    as the literal ``true``, and a pattern made only of wildcards is dropped so a typo cannot
     expose the whole session surface."""
     raw = cfg.get(CONFIG_KEY) if isinstance(cfg, dict) else None
     if not raw:
@@ -49,14 +73,54 @@ def configured_patterns(cfg: Any) -> tuple[str, ...]:
         logger.warning("Ignoring code_execution.%s: expected a list of at most %d tool names or globs",
                        CONFIG_KEY, _MAX_PATTERNS)
         return ()
-    patterns = []
+    patterns: dict[str, bool] = {}
     for item in raw:
-        text = item.strip() if isinstance(item, str) else ""
+        name, allow_write = (item.get("name"), item.get(WRITE_FLAG) is True) if isinstance(item, dict) else (item, False)
+        text = name.strip() if isinstance(name, str) else ""
         if not text.strip("*?"):
             logger.warning("Ignoring code_execution.%s entry %r: name a tool or a prefix glob", CONFIG_KEY, item)
             continue
-        patterns.append(text)
-    return tuple(dict.fromkeys(patterns))
+        patterns[text] = patterns.get(text, False) or allow_write
+    return tuple(patterns.items())
+
+
+def is_read_only(name: str) -> bool:
+    """True only for a tool known not to change anything: a built-in the agent already treats as
+    an idempotent read, or an MCP tool whose server declared ``readOnlyHint: true`` at discovery.
+    Everything else (plugin tools included: the registry carries no such annotation) counts as
+    write-capable."""
+    if name in IDEMPOTENT_TOOL_NAMES:
+        return True
+    with _mcp_store.lock:
+        server = _mcp_store.tool_server_names.get(name)
+    if not server:
+        return False
+    hints = dict(_mcp_store.tool_read_only_hints.get(_resolve_server_key(server), {}))
+    return any(hint is True and mcp_prefixed_tool_name(server, raw) == name for raw, hint in hints.items())
+
+
+def is_mcp_tool(name: str) -> bool:
+    return str(registry.get_toolset_for_tool(name) or "").startswith("mcp-")
+
+
+def mcp_budget_error(tool_name: str, counter: list, max_tool_calls: int) -> Optional[str]:
+    """Refusal text when *tool_name* is an MCP tool and this run's MCP sub-budget is spent.
+    ``counter`` is the run's ``[total]`` call counter; MCP calls are kept in a second slot."""
+    if not is_mcp_tool(tool_name):
+        return None
+    limit = load_section().get(MCP_BUDGET_KEY, DEFAULT_MAX_MCP_CALLS)
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+        limit = DEFAULT_MAX_MCP_CALLS
+    limit = min(limit, max_tool_calls)
+    if (counter[1] if len(counter) > 1 else 0) < limit:
+        return None
+    return (f"MCP tool call limit reached ({limit}) at '{tool_name}'. No more MCP tool calls allowed in this "
+            f"execution; an operator can raise code_execution.{MCP_BUDGET_KEY}.")
+
+
+def count_mcp_call(tool_name: str, counter: list) -> None:
+    if is_mcp_tool(tool_name):
+        counter[1:] = [(counter[1] if len(counter) > 1 else 0) + 1]
 
 
 def _stub_safe(name: str) -> bool:
@@ -64,10 +128,12 @@ def _stub_safe(name: str) -> bool:
             and name not in _RESERVED_STUB_NAMES)
 
 
-def resolve_extra_tools(patterns: Iterable[str], session_tools: Iterable[str], builtin: frozenset) -> frozenset:
+def resolve_extra_tools(patterns: Iterable[tuple[str, bool]], session_tools: Iterable[str],
+                        builtin: frozenset) -> frozenset:
     """Session tools selected by *patterns*, excluding *builtin* sandbox tools. A name is granted
-    only when it is in *session_tools*, matches a pattern, is registered (so the nested dispatch
-    can run it) and can be bound as a Python function; everything else is refused."""
+    only when it is in *session_tools*, matches a pattern, is read-only or matched by an
+    ``allow_write`` entry, is registered (so the nested dispatch can run it) and can be bound as a
+    Python function; everything else is refused."""
     patterns = tuple(patterns)
     if not patterns:
         return frozenset()
@@ -75,7 +141,11 @@ def resolve_extra_tools(patterns: Iterable[str], session_tools: Iterable[str], b
     for name in session_tools:
         if not isinstance(name, str) or name in builtin or name in _NEVER_EXTRA or is_connector_name(name):
             continue
-        if not any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
+        matched = [allow_write for pattern, allow_write in patterns if fnmatch.fnmatchcase(name, pattern)]
+        if not matched:
+            continue
+        if not (any(matched) or is_read_only(name)):
+            logger.debug("code_execution.%s: %r may write and no matching entry sets %s", CONFIG_KEY, name, WRITE_FLAG)
             continue
         if not _stub_safe(name) or registry.get_entry(name) is None:
             logger.debug("code_execution.%s: %r matched but cannot be exposed to execute_code", CONFIG_KEY, name)
@@ -84,7 +154,7 @@ def resolve_extra_tools(patterns: Iterable[str], session_tools: Iterable[str], b
     return frozenset(granted)
 
 
-def with_deferred_extra_tools(enabled_tools: Optional[list[str]], patterns: Iterable[str],
+def with_deferred_extra_tools(enabled_tools: Optional[list[str]], patterns: Iterable[tuple[str, bool]],
                               tool_defs: Callable[[], list]) -> Optional[list[str]]:
     """*enabled_tools* plus the Tool Search deferred names that match *patterns*. ``tool_defs``
     returns the pre-assembly tool definitions of the caller's toolset scope.
@@ -97,8 +167,8 @@ def with_deferred_extra_tools(enabled_tools: Optional[list[str]], patterns: Iter
     if enabled_tools is None or not patterns:
         return enabled_tools
     try:
-        deferred = [name for name in sorted(tool_search.scoped_deferrable_names(tool_defs() or []))
-                    if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)]
+        deferred = [name for name in sorted(deferral.scoped_deferrable_names(tool_defs() or []))
+                    if any(fnmatch.fnmatchcase(name, pattern) for pattern, _ in patterns)]
     except Exception:
         logger.debug("Could not resolve deferred tools for code_execution.%s", CONFIG_KEY, exc_info=True)
         return enabled_tools

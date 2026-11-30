@@ -1905,10 +1905,15 @@ code_execution:
   max_tool_calls: 50   # Max RPC tool calls per execution (default: 50)
   # Extra tools scripts may import from hermes_tools, on top of the built-in
   # ones: exact tool names or fnmatch globs. Only tools already enabled for
-  # the session match (Tool Search deferred ones included). Default: none.
+  # the session match (Tool Search deferred ones included). A plain entry
+  # grants read-only tools only; a tool that may write needs allow_write.
+  # Default: none.
   # extra_tools:
-  #   - mcp_docs_search
-  #   - "mcp_github_get_*"
+  #   - mcp__docs__search
+  #   - "mcp__github__get_*"
+  #   - name: mcp__github__create_issue
+  #     allow_write: true
+  # max_mcp_calls: 10   # Max MCP tool calls per script, within max_tool_calls
   # Local execution uses a persistent session kernel: variables, imports, and
   # loaded data survive across execute_code calls in one conversation, so
   # multi-step data work stops re-loading its inputs every call. Pass

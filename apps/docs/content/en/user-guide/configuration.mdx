@@ -3070,10 +3070,11 @@ code_execution:
   mode: project                # project (default) | strict
   timeout: 300                 # Max execution time in seconds
   max_tool_calls: 50           # Max tool calls within code execution
-  extra_tools: []              # Extra tools scripts may call: names or globs, e.g. ["mcp_docs_*"]
+  extra_tools: []              # Extra tools scripts may call: names or globs, e.g. ["mcp__docs__*"]
+  max_mcp_calls: 10            # Max MCP tool calls per script, within max_tool_calls
 ```
 
-**`extra_tools`** adds tools (MCP, plugin, or built-in) to the ones scripts can import from `hermes_tools`. It only selects tools already enabled for the session and is empty by default; see [Adding tools to scripts](features/code-execution.md#adding-tools-to-scripts).
+**`extra_tools`** adds tools (MCP, plugin, or built-in) to the ones scripts can import from `hermes_tools`. It only selects tools already enabled for the session, is empty by default, and grants read-only tools unless an entry sets `allow_write: true`. **`max_mcp_calls`** caps MCP tool calls per script. See [Adding tools to scripts](features/code-execution.md#adding-tools-to-scripts).
 
 **`mode`** controls the working directory and Python interpreter for scripts:
 
