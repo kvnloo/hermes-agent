@@ -42,14 +42,19 @@ def launcher_activation_failure(root: Path) -> str | None:
     Read-only: no process is started.
     """
     from hermes_cli._launchers import publishes_service_launcher
-    from pm.environments import committed_venv, named_install_state_dir
+    from pm.environments import committed_venv, named_install_state_dir, runtime_facts_path, site_packages
 
     # A named state folder hides this install's selection from this process; an externally owned
     # interpreter (Nix, developer venv) or a macOS app's own launcher keeps its own packages.
     if named_install_state_dir() is not None or not publishes_service_launcher(root):
         return None
     try:
-        if committed_venv(root) is not None:
+        environment = committed_venv(root)
+        if environment is not None:
+            selected = site_packages(environment)
+            # activate_dependencies refuses a recorded environment whose site-packages is missing.
+            if runtime_facts_path(root).is_file() and not selected.is_dir():
+                return f"dependency environment has no site-packages: {selected}"
             return None
     except RuntimeError as exc:  # an unreadable or foreign record fails the launcher the same way
         return str(exc)
