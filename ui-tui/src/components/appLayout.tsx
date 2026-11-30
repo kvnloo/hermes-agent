@@ -35,6 +35,7 @@ import { GoodVibesHeart, StatusRule, StickyPromptTracker, TranscriptScrollbar } 
 import { FloatingOverlays, PromptZone } from './appOverlays.js'
 import { Banner, Panel, SessionPanel } from './branding.js'
 import { HalfBlockImage, KittyImage } from './cellImage.js'
+import { COMPOSER_RAIL_WIDTH, ComposerRail, composerRailContentColumns } from './composerRail.js'
 import { FpsOverlay } from './fpsOverlay.js'
 import { GoalBar } from './goalBar.js'
 import { HelpHint } from './helpHint.js'
@@ -369,17 +370,22 @@ const ComposerPane = memo(function ComposerPane({
   const isBlocked = useStore($isBlocked)
   const sh = (composer.inputBuf[0] ?? composer.input).startsWith('!')
 
+  // The draft's rail spends one column: size the prompt and the input wrap to what is left.
+  const composerContentCols = composerRailContentColumns(composer.cols)
+  const draftFrameWidth = Math.max(1, composer.cols - 2)
+  const draftRowWidth = Math.max(1, draftFrameWidth - COMPOSER_RAIL_WIDTH)
+
   const promptText = composerPromptText(
     ui.theme.brand.prompt,
     ui.info?.profile_name,
     sh,
     TERMUX_TUI_MODE,
-    composer.cols
+    composerContentCols
   )
 
   const promptWidth = composerPromptWidth(promptText)
   const promptBlank = ' '.repeat(promptWidth)
-  const inputColumns = stableComposerColumns(composer.cols, promptWidth, TERMUX_TUI_MODE)
+  const inputColumns = stableComposerColumns(composerContentCols, promptWidth, TERMUX_TUI_MODE)
   // A paste expanded for editing can be taller than the screen: show a window
   // of rows that follows the cursor instead of pushing it off the bottom.
   const inputSel = useStore($inputSelection)
@@ -489,9 +495,9 @@ const ComposerPane = memo(function ComposerPane({
         {!nativeMode && composer.input === '?' && !composer.inputBuf.length && <HelpHint t={ui.theme} />}
 
         {!isBlocked && (
-          <>
+          <ComposerRail color={sh ? ui.theme.color.shellDollar : ui.theme.color.prompt} width={draftFrameWidth}>
             {composer.inputBuf.map((line, i) => (
-              <Box key={i}>
+              <Box key={i} width={draftRowWidth}>
                 <Box width={promptWidth}>
                   {i === 0 ? (
                     <PromptPrefix color={ui.theme.color.muted} promptText={promptText} width={promptWidth} />
@@ -509,7 +515,7 @@ const ComposerPane = memo(function ComposerPane({
               onMouseDrag={dragFromPromptRow}
               onMouseUp={endInputDrag}
               position="relative"
-              width={Math.max(1, composer.cols - 2)}
+              width={draftRowWidth}
             >
               <Box width={promptWidth}>
                 {sh ? (
@@ -552,7 +558,7 @@ const ComposerPane = memo(function ComposerPane({
             </Box>
 
             <PasteHint hint={composer.pasteHint} indent={promptWidth} t={ui.theme} />
-          </>
+          </ComposerRail>
         )}
       </Box>
 
