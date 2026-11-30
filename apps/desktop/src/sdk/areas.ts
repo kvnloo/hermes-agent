@@ -1,3 +1,7 @@
+import type { ReadableAtom } from 'nanostores'
+
+import { $activeOrbId as $orbSelection } from '@/lib/orb-renderers'
+
 // Contribution-area constants the SDK barrel re-exports whole: host-owned
 // areas with no feature module of their own, plus area contracts whose module
 // lives in core but has no other public door.
@@ -45,6 +49,26 @@ export {
   type OrbState,
   setActiveOrb
 } from '@/lib/orb-renderers'
+
+/** The persisted orb choice (`null` means automatic). Read with `useValue` or
+ *  `get()`, and change it only through `setActiveOrb` so it stays persisted. */
+export const $activeOrbId: ReadableAtom<null | string> = {
+  get: () => $orbSelection.get(),
+  get init() {
+    return $orbSelection.init
+  },
+  get lc() {
+    return $orbSelection.lc
+  },
+  listen: listener => $orbSelection.listen(listener),
+  notify: oldValue => $orbSelection.notify(oldValue),
+  off: () => $orbSelection.off(),
+  subscribe: listener => $orbSelection.subscribe(listener),
+  get value() {
+    return $orbSelection.value
+  }
+}
+
 /** Draw the `MEDIA:` files your package's OWN tools produced, in place of the
  *  built-in player (ownership is checked against the backend's tool registry). */
 export {
