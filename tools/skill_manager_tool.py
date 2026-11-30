@@ -12,8 +12,10 @@ import hashlib
 import json
 from contextlib import ExitStack, suppress
 import logging
+import os
 import re
 import shutil
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -463,6 +465,31 @@ def _clip(text: str, n: int, ellipsis: str) -> str:
     return text[:n] + (ellipsis if len(text) > n else "")
 
 
+# --- changed_paths receipt ------------------------------------------------------
+# A successful real mutation names every file it wrote, created or removed as an absolute,
+# symlink-free path, so a post_tool_call observer (e.g. a Git sink) never guesses from the skill
+# name or scans a dirty tree. Staged, failed and rolled-back results carry no receipt.
+
+def _written_path(path: Path) -> str:
+    """A write lands on the symlink's destination (atomic_write_text follows it)."""
+    return os.path.realpath(path)
+
+
+def _removed_path(path: Path) -> str:
+    """An unlink/rmtree removes the entry itself, link or not: canonical parent + name."""
+    return os.path.join(os.path.realpath(path.parent), path.name)
+
+
+def _tree_paths(root: Path) -> list[str]:
+    """Every non-directory entry under ``root`` (symlinked dirs count as entries, never followed)."""
+    out: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        base = os.path.realpath(dirpath)
+        out += [os.path.join(base, f) for f in filenames]
+        out += [os.path.join(base, d) for d in dirnames if os.path.islink(os.path.join(dirpath, d))]
+    return sorted(out)
+
+
 # --- Core actions -------------------------------------------------------------
 
 def _create_skill(name: str, content: str, category: str | None = None) -> dict[str, Any]:
@@ -498,6 +525,7 @@ def _create_skill(name: str, content: str, category: str | None = None) -> dict[
     result = {
         "success": True, "message": f"Skill '{name}' created.", "path": str(display),
         "skill_md": str(skill_md), "_change": {"description": _description_preview(content)},
+        "changed_paths": [_written_path(skill_md)],
         **({"category": category} if category else {}),
         "hint": "To add reference files, templates, or scripts, use "
                 f"skill_manage(action='write_file', name='{name}', file_path='references/example.md', "
@@ -516,7 +544,8 @@ def _edit_skill(name: str, content: str) -> dict[str, Any]:
         return guard
     result = {
         "success": True, "message": f"Skill '{name}' updated (full rewrite).",
-        "path": str(skill_dir), "_change": {"description": _description_preview(content)}}
+        "path": str(skill_dir), "_change": {"description": _description_preview(content)},
+        "changed_paths": [_written_path(skill_dir / "SKILL.md")]}
     return _add_description_prompt_preview(result, content)
 
 
@@ -564,7 +593,8 @@ def _patch_skill(name: str, old_string: str, new_string: str, file_path: str | N
     result = {
         "success": True,
         "message": f"Patched {target_label} in skill '{name}' ({match_count} replacement{'s' if match_count > 1 else ''}).",
-        "_change": {"old": _clip(old_string, 200, "…"), "new": _clip(new_string, 200, "…")}}
+        "_change": {"old": _clip(old_string, 200, "…"), "new": _clip(new_string, 200, "…")},
+        "changed_paths": [_written_path(target)]}
     if correction_notes:
         result["note"] = "\n".join(correction_notes)
     # SKILL.md grows by patches, not by creates: surface findings on the patch that crosses a line
@@ -595,6 +625,7 @@ def _delete_skill(name: str, absorbed_into: Optional[str] = None) -> dict[str, A
     # Curator consolidations must be RECOVERABLE (`hermes curator restore`): archive instead
     # of rmtree. Foreground deletes keep hard-delete semantics.
     absorbed_note = f" Content absorbed into '{absorbed_target}'." if absorbed_target else ""
+    removed = _tree_paths(skill_dir)  # before the move/rmtree: afterwards there is nothing to list
     if _is_background_review():
         try:
             from tools.skill_usage import archive_skill
@@ -603,12 +634,16 @@ def _delete_skill(name: str, absorbed_into: Optional[str] = None) -> dict[str, A
             return _err(f"failed to archive '{name}': {e}")
         if not ok:
             return _err(archive_msg)
+        # archive_skill reports "archived to <dest>"; the moved files exist there now.
+        dest = archive_msg.partition("archived to ")[2]
+        created = _tree_paths(Path(dest)) if dest else []
         return {"success": True,
                 "message": f"Skill '{name}' archived ({archive_msg}).{absorbed_note}",
-                "_archived": True}
+                "_archived": True, "changed_paths": sorted({*removed, *created})}
     shutil.rmtree(skill_dir)
     _rmdir_if_empty(skill_dir.parent, skills_root)  # empty category dir, never the root
-    return {"success": True, "message": f"Skill '{name}' deleted.{absorbed_note}"}
+    return {"success": True, "message": f"Skill '{name}' deleted.{absorbed_note}",
+            "changed_paths": removed}
 
 
 def _rmdir_if_empty(parent: Path, stop: Path) -> None:
@@ -633,7 +668,8 @@ def _write_file(name: str, file_path: str, file_content: str) -> dict[str, Any]:
     target, err = _resolve_supporting_file(skill_dir, file_path)
     if guard := err or _guarded_write(name, skill_dir, target, "write_file", file_path, file_content):
         return guard
-    result = {"success": True, "message": f"File '{file_path}' written to skill '{name}'.", "path": str(target)}
+    result = {"success": True, "message": f"File '{file_path}' written to skill '{name}'.", "path": str(target),
+              "changed_paths": [_written_path(target)]}
     # references/ is where per-session hoarding shows up; surface the sprawl finding on the write
     # that crosses the line so the review fork sees it in the same turn.
     if file_path.startswith("references/") and (skill_dir / "SKILL.md").exists():
@@ -657,9 +693,11 @@ def _remove_file(name: str, file_path: str) -> dict[str, Any]:
         return _err(f"File '{file_path}' not found in skill '{name}'.", available_files=available or None)
     if read_guard := _background_review_read_before_write_guard(name, target, "remove_file", file_path):
         return read_guard
+    removed = _removed_path(target)
     target.unlink()
     _rmdir_if_empty(target.parent, skill_dir)
-    return {"success": True, "message": f"File '{file_path}' removed from skill '{name}'."}
+    return {"success": True, "message": f"File '{file_path}' removed from skill '{name}'.",
+            "changed_paths": [removed]}
 
 
 # --- Main entry point ---------------------------------------------------------
@@ -718,13 +756,28 @@ def apply_skill_pending(payload: dict[str, Any], origin: str = "foreground") -> 
     background-review fork staged keeps its mandatory scan; only the scan, not the fork's other
     guards, follows it, since the approving user has not skill_view'd the target."""
     from tools.skill_provenance import BACKGROUND_REVIEW
+    start = time.monotonic()
     token = _skill_gate_bypass.set(True)
     bg_token = _replaying_background_write.set(origin == BACKGROUND_REVIEW)
     try:
-        return _skill_manage_from(payload)
+        result = _skill_manage_from(payload)
     finally:
         _replaying_background_write.reset(bg_token)
         _skill_gate_bypass.reset(token)
+    # The staged call already emitted post_tool_call with its staged result (not a mutation); the
+    # replay is the real write and never goes through tool dispatch, so it emits its own, once.
+    _emit_replay_post_tool_call(payload, result, int((time.monotonic() - start) * 1000))
+    return result
+
+
+def _emit_replay_post_tool_call(payload: dict[str, Any], result: str, duration_ms: int) -> None:
+    try:
+        from model_tools import _emit_post_tool_call_hook
+    except Exception as e:  # observer only: never fail the approved write
+        logger.debug("skill replay post_tool_call unavailable: %s", e)
+        return
+    _emit_post_tool_call_hook(function_name="skill_manage", function_args=dict(payload),
+                              result=result, duration_ms=duration_ms)
 
 
 def _act_patch(a):
