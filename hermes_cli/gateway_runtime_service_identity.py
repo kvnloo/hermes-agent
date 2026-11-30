@@ -243,11 +243,24 @@ def _verify_launchd_argv(argv: list[str], home: Path) -> None:
     verify_gateway_argv(command, home, wrapped=wrapped)
 
 
+_SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+
+
 def _launchd_command(argv: list[str]) -> tuple[list[str], bool]:
     """``(command, wrapped)``: the command the launchd job runs, and whether it came out of the Local
     Network wrapper (gateway_launchd.launchd_program_arguments, #71206). The wrapper is accepted only when
     the installer regenerates it byte for byte from the inner command and the two log paths it carries,
-    so no shell operator, substitution, extra JXA or foreign osascript rides along."""
+    so no shell operator, substitution, extra JXA or foreign osascript rides along.
+
+    A leading ``/usr/bin/sandbox-exec -f <absolute profile>`` (a seatbelt profile an operator wrapped
+    the job in) is peeled first: it only narrows what the inner command may do and changes no account,
+    home or program. Only that exact form; the inner command then counts as wrapped (installer forms
+    only, no legacy ``python -m``)."""
+    if argv[:1] == [_SANDBOX_EXEC]:
+        if len(argv) < 4 or argv[1] != "-f" or not Path(argv[2]).is_absolute():
+            _unverified("the sandbox-exec wrapper is not `/usr/bin/sandbox-exec -f <absolute profile> <command>`")
+        command, _ = _launchd_command(argv[3:])
+        return command, True
     if argv[:1] != ["/usr/bin/osascript"]:
         return argv, False
     from hermes_cli.gateway_launchd import launchd_program_arguments
