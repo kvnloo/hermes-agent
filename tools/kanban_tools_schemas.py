@@ -383,6 +383,15 @@ KANBAN_ATTACHMENTS_SCHEMA = _schema(
     [],
 )
 
+KANBAN_REGISTER_ARTIFACT_SCHEMA = _schema(
+    "kanban_register_artifact",
+    "Register a disposable file or directory below the current board's created_paths/<task-id>/ root. "
+    "Available only on an always-cleanup card. This does not upload an attachment.",
+    {"path": {"type": "string", "description": "Absolute path to the disposable artifact."}},
+    ["path"],
+)
+
+
 KANBAN_CREATE_SCHEMA = _schema(
     "kanban_create",
     (
@@ -492,6 +501,8 @@ KANBAN_CREATE_SCHEMA = _schema(
                 "open-ended cards where one shot rarely finishes the "
                 "work. Defaults to false (classic single-shot worker)."
         )),
+        "cleanup": {"type": "string", "enum": ["keep", "safe", "always"],
+                    "description": "Workspace cleanup policy; omitted inherits the default."},
         "completion_contract": _prop("string", (
             "Declare at creation: local-only (default), OWNER/REPO for PR publication, or an exact GitHub PR URL. "
             "PR tasks cannot complete until repository-required exact-head CI passes. On publication pass metadata.published_pr."
