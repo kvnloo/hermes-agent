@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -35,9 +36,19 @@ def validate_contract(value: str | None) -> str:
     return value
 
 
-def _api(endpoint: str, *, query: str | None = None, paginate: bool = False,
+def _resolve_gh() -> str | None:
+    from hermes_platform.resolver import LookupContext, locate_command
+    from tools.environments.local import _SANE_PATH
+
+    entries = os.environ.get("PATH", "").split(os.pathsep) + _SANE_PATH.split(":")
+    path = os.pathsep.join(entry for entry in entries if os.path.isabs(entry))
+    command = locate_command("gh", LookupContext(path=path)).command
+    return command[0] if command else None
+
+
+def _api(gh: str, endpoint: str, *, query: str | None = None, paginate: bool = False,
          profile_home: str | None = None):
-    command = ["gh", "api", endpoint, "--hostname", "github.com"]
+    command = [gh, "api", endpoint, "--hostname", "github.com"]
     if query is not None:
         command += ["-f", "query=" + query]
     if paginate:
@@ -81,10 +92,10 @@ class _RulesUnavailable(RuntimeError):
     from the repo itself (:func:`_repo_declared_checks`) or the all-green fallback."""
 
 
-def _repo_declared_checks(repo: str, ref: str, profile_home: str | None) -> list[str] | None:
+def _repo_declared_checks(gh: str, repo: str, ref: str, profile_home: str | None) -> list[str] | None:
     """Check names declared in REQUIRED_CHECKS_FILE at ``ref``; None when the file is absent."""
     try:
-        blob = _api(f"repos/{repo}/contents/{REQUIRED_CHECKS_FILE}?ref={ref}", profile_home=profile_home)
+        blob = _api(gh, f"repos/{repo}/contents/{REQUIRED_CHECKS_FILE}?ref={ref}", profile_home=profile_home)
     except _GateAuthError as exc:
         if exc.status == 404:  # the repo itself was already readable: 404 here = no such file
             return None
@@ -172,6 +183,11 @@ def _assignee_profile_home(assignee: str | None) -> str | None:
 
 def collect_acceptance(contract: str, published_pr: str | None,
                        assignee: str | None = None) -> dict:
+    return _collect_acceptance(contract, published_pr, assignee, gh=_resolve_gh())
+
+
+def _collect_acceptance(contract: str, published_pr: str | None,
+                        assignee: str | None, *, gh: str | None) -> dict:
     receipt = {"ok": False, "classification": "missing", "head_sha": None,
                "pr_url": published_pr, "checks": [],
                "recovery": "Fix required failures, rerun infrastructure checks or wait, then retry completion. "
@@ -186,9 +202,12 @@ def collect_acceptance(contract: str, published_pr: str | None,
             return receipt
         repo, number = match[1], int(match[2])
         receipt["pr_url"] = url
+        if gh is None:
+            receipt.update(classification="infra", detail="gh not found. Install GitHub CLI (gh) or add its directory to PATH.")
+            return receipt
         owner, name = repo.split("/")
         query = f'{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{pullRequest(number:{number:d}){{headRefOid baseRefName baseRefOid state\n            files(first:100){{totalCount nodes{{path}}}}\n            baseRef{{target{{oid}} branchProtectionRule{{requiredStatusChecks{{context app{{databaseId}}}}}}}}}}}}}}'
-        repository = _api("graphql", query=query, profile_home=profile_home)["data"]["repository"]
+        repository = _api(gh, "graphql", query=query, profile_home=profile_home)["data"]["repository"]
         if repository is None:
             # A private repo the login cannot read resolves to null, not an error.
             raise _GateAuthError(f"HTTP 404 on graphql {repo}")
@@ -200,7 +219,7 @@ def collect_acceptance(contract: str, published_pr: str | None,
         protection = (pr.get("baseRef") or {}).get("branchProtectionRule") or {}
         required = {(r["context"], (r.get("app") or {}).get("databaseId")) for r in protection.get("requiredStatusChecks", [])}
         try:
-            rules = _api(f"repos/{repo}/rules/branches/{quote(branch, safe='')}?per_page=100",
+            rules = _api(gh, f"repos/{repo}/rules/branches/{quote(branch, safe='')}?per_page=100",
                          paginate=True, profile_home=profile_home)
         except _RulesUnavailable:
             rules = None  # free plan + private repo: GitHub enforces nothing here
@@ -213,7 +232,7 @@ def collect_acceptance(contract: str, published_pr: str | None,
                                         for r in rule["parameters"]["required_status_checks"])
         else:
             ref = _declaration_ref(pr)
-            declared_checks = _repo_declared_checks(repo, ref, profile_home)
+            declared_checks = _repo_declared_checks(gh, repo, ref, profile_home)
             if declared_checks is None:
                 receipt["required_source"] = "all-green"
             else:
@@ -225,12 +244,12 @@ def collect_acceptance(contract: str, published_pr: str | None,
                                  if receipt["required_source"] == "server-rules" else
                                  f"{REQUIRED_CHECKS_FILE} declares no checks; list at least one or delete it.")
             return receipt
-        pages = _api(f"repos/{repo}/commits/{sha}/check-runs?per_page=100&filter=latest",
+        pages = _api(gh, f"repos/{repo}/commits/{sha}/check-runs?per_page=100&filter=latest",
                      paginate=True, profile_home=profile_home)
         runs = [run for page in pages for run in page["check_runs"]]
         if len({r["id"] for r in runs}) != pages[0]["total_count"]:
             raise ValueError("Incomplete check-run pagination")
-        statuses = [{**s, "sha": sha} for page in _api(f"repos/{repo}/commits/{sha}/statuses?per_page=100",
+        statuses = [{**s, "sha": sha} for page in _api(gh, f"repos/{repo}/commits/{sha}/statuses?per_page=100",
                                                        paginate=True, profile_home=profile_home) for s in page]
         if receipt["required_source"] == "all-green":
             # Nothing declares which checks matter, so every latest check run (and status
@@ -261,7 +280,7 @@ def collect_acceptance(contract: str, published_pr: str | None,
                     "head_sha": check.get("head_sha", check.get("sha")),
                     "classification": classification, "conclusion": outcome})
         # Re-read after all pages: old-head successes are never transferable.
-        current = _api(f"repos/{repo}/pulls/{number}", profile_home=profile_home)
+        current = _api(gh, f"repos/{repo}/pulls/{number}", profile_home=profile_home)
         if current["head"]["sha"] != sha or current["base"]["ref"] != branch or (current["state"] == "closed" and not current.get("merged")):
             receipt.update(classification="stale", detail="PR head/base changed while collecting evidence; retry.")
             return receipt
@@ -314,11 +333,12 @@ def merge_gated(pr_url: str, *, method: str = "squash", assignee: str | None = N
         raise ValueError("method must be squash, merge, or rebase")
     if not _PR.fullmatch(pr_url):
         raise ValueError("pr_url must be an exact GitHub PR URL")
-    receipt = collect_acceptance(pr_url, pr_url, assignee=assignee)
-    if not receipt["ok"] or dry_run:
+    gh = _resolve_gh()
+    receipt = _collect_acceptance(pr_url, pr_url, assignee, gh=gh)
+    if gh is None or not receipt["ok"] or dry_run:
         return receipt["ok"], receipt
     env = _gh_env(_assignee_profile_home(assignee))
-    done = subprocess.run(["gh", "pr", "merge", pr_url, f"--{method}", "--match-head-commit", receipt["head_sha"]],
+    done = subprocess.run([gh, "pr", "merge", pr_url, f"--{method}", "--match-head-commit", receipt["head_sha"]],
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, env=env)
     receipt["merge"] = {"exit_code": done.returncode, "output": (done.stdout + done.stderr).strip()[-500:]}
     return done.returncode == 0, receipt

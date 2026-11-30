@@ -6,7 +6,6 @@ or, without it, requires every latest check run on the exact head to be green.
 """
 import base64
 import json
-import os
 import sys
 
 import pytest
@@ -25,7 +24,7 @@ class FakeGitHub:
         self.rules, self.file, self.runs, self.pr_files = rules, file, list(runs), list(pr_files)
         self.reads = []
 
-    def __call__(self, endpoint, *, query=None, paginate=False, profile_home=None):
+    def __call__(self, _gh, endpoint, *, query=None, paginate=False, profile_home=None):
         self.reads.append(endpoint)
         if endpoint == "graphql":
             return {"data": {"repository": {"pullRequest": {
@@ -57,6 +56,8 @@ def run(name, conclusion="success", app=15368, rid=None):
 
 @pytest.fixture
 def github(monkeypatch):
+    monkeypatch.setattr(acc, "_resolve_gh", lambda: "/test/bin/gh")
+
     def install(**kw):
         fake = FakeGitHub(**kw)
         monkeypatch.setattr(acc, "_api", fake)
@@ -64,18 +65,18 @@ def github(monkeypatch):
     return install
 
 
-def test_plan_limit_403_from_gh_is_rules_unavailable_not_auth(tmp_path, monkeypatch):
+@pytest.mark.platforms("posix")
+def test_plan_limit_403_from_gh_is_rules_unavailable_not_auth(tmp_path):
     shim = tmp_path / "gh"
     shim.write_text(f"#!{sys.executable}\nimport sys\nprint('{{}}')\n"
                     f"sys.stderr.write({PLAN_403!r})\nsys.exit(1)\n")
     shim.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     with pytest.raises(acc._RulesUnavailable):
-        acc._api("repos/kvnloo/home/rules/branches/main")
+        acc._api(str(shim), "repos/kvnloo/home/rules/branches/main")
     # Any other 403 is still an identity problem.
     shim.write_text(f"#!{sys.executable}\nimport sys\nsys.stderr.write('gh: Resource not accessible (HTTP 403)')\nsys.exit(1)\n")
     with pytest.raises(acc._GateAuthError):
-        acc._api("repos/kvnloo/home/rules/branches/main")
+        acc._api(str(shim), "repos/kvnloo/home/rules/branches/main")
 
 
 def test_plan_403_with_repo_file_requires_exactly_the_declared_checks(github):
@@ -140,5 +141,5 @@ def test_merge_gated_pins_the_gated_head_and_refuses_red(github, monkeypatch):
     assert not ok and calls == []
     github(file="skill-lint\n", runs=[run("skill-lint")])
     ok, receipt = acc.merge_gated(PR)
-    assert ok and calls == [["gh", "pr", "merge", PR, "--squash", "--match-head-commit", HEAD]]
+    assert ok and calls == [["/test/bin/gh", "pr", "merge", PR, "--squash", "--match-head-commit", HEAD]]
     assert receipt["required_source"] == "repo-file"
