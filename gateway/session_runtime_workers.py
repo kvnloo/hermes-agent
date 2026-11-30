@@ -28,9 +28,23 @@ def uncounted_runtime_work(runner):
 
 
 def managed_worker_units(authority):
-    """One ``active_work`` entry per live managed worker of *authority*: its session and its own process."""
-    return [{'kind': 'managed', 'session': sid, 'pid': (worker.worker or (worker.process.pid,))[0]}
-            for sid, worker in list(getattr(authority, '_managed_workers', {}).items()) if not worker.closed.is_set()]
+    """One ``active_work`` entry per live managed worker of *authority*: its session and its own process,
+    plus ``card`` (the kanban task id) when the worker is a card attempt, so a forced restart names it."""
+    units = []
+    for sid, worker in list(getattr(authority, '_managed_workers', {}).items()):
+        if worker.closed.is_set():
+            continue
+        unit = {'kind': 'managed', 'session': sid, 'pid': (worker.worker or (worker.process.pid,))[0]}
+        card = getattr(worker, 'kanban_card', None)
+        if isinstance(card, dict) and card.get('task_id'):
+            unit['card'] = card['task_id']
+        units.append(unit)
+    return units
+
+
+def kanban_cards(units):
+    """The kanban task ids among ``_describe_active_work`` units, in order, deduplicated."""
+    return list(dict.fromkeys(u['card'] for u in units if isinstance(u, dict) and u.get('card')))
 
 
 def wedged_managed_turn_count(runner, timeout):
