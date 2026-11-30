@@ -88,9 +88,34 @@ def background_units(runner) -> list[dict]:
 
 def _log_view(units: list[dict]) -> str:
     """Units for INFO/WARNING logs: kind, id and session only; goals and commands are user content."""
-    keys = ("session", "delegation_id", "process_id", "id", "job_id", "pid")
+    keys = ("card", "session", "delegation_id", "process_id", "id", "job_id", "pid")
     return "; ".join(f"{u.get('kind')}(" + ", ".join(f"{k}={u[k]}" for k in keys if u.get(k)) + ")"
                      for u in units if isinstance(u, dict)) or "nothing"
+
+
+def log_forced_interrupt(units: list[dict]) -> list[str]:
+    """The WARNING a forced restart writes before it stops anything: every unit, and the kanban cards
+    among them by id (their dispatcher requeues them uncounted). Returns those card ids."""
+    from gateway.session_runtime_workers import kanban_cards
+    cards = kanban_cards(units)
+    logger.warning("Forced restart: stopping now and interrupting %d kanban card(s) [%s]: %s",
+                   len(cards), ", ".join(cards) or "none", _log_view(units))
+    return cards
+
+
+def log_drain_timeout(runner, ctx, logger) -> None:
+    """Report the remaining managed turns and Kanban cards before interrupting them."""
+    from gateway.run_runtime import managed_turn_count
+    from gateway.session_runtime_workers import kanban_cards, uncounted_runtime_work_units
+    _cards = kanban_cards(uncounted_runtime_work_units(runner))
+    logger.warning(
+        "Gateway drain timed out after %.1fs with %d active agent(s), "
+        "%d in-flight cron job(s), %d api_server run(s), %d deferred agent worker(s), and "
+        "%d managed worker turn(s) incl. %d kanban card(s) [%s]; interrupting remaining work.",
+        ctx.drain_elapsed, runner._running_agent_count(),
+        runner._active_cron_job_count(), runner._active_api_run_count(), ctx.deferred_count(),
+        managed_turn_count(runner), len(_cards), ", ".join(_cards) or "none",
+    )
 
 
 def _idle(runner) -> bool:
@@ -108,8 +133,13 @@ async def await_idle(runner) -> bool:
     force = getattr(runner, "_restart_force_event", None)
     if force is None:
         force = runner._restart_force_event = asyncio.Event()
-    if _idle(runner) or force.is_set():
-        return not force.is_set()
+    idle = _idle(runner)  # first, as before: a failing idle probe fails the restart before any stop
+    if force.is_set():
+        # Forced before any wait began: still name what it interrupts before stop() acts.
+        log_forced_interrupt(runner._describe_active_work())
+        return False
+    if idle:
+        return True
     warn_every = float(getattr(runner, "_restart_after_turn_timeout", 0.0) or 0.0)
     logger.info("Restart requested; waiting for idle while serving normally (warn after %.0fs): %s",
                 warn_every, _log_view(runner._describe_active_work()))
@@ -131,7 +161,7 @@ async def await_idle(runner) -> bool:
             await asyncio.wait_for(force.wait(), timeout=_POLL_S)
         except TimeoutError:
             continue
-        logger.warning("Forced restart: stopping now and interrupting: %s", _log_view(runner._describe_active_work()))
+        log_forced_interrupt(runner._describe_active_work())
         return False
     logger.info("Restart wait complete after %.1fs: gateway idle; restarting", loop.time() - started)
     return True

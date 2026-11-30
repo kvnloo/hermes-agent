@@ -370,19 +370,26 @@ async def _start_gateway_start_control_socket(runner):
 
             def _request() -> None:
                 try:
-                    from gateway.restart_when_idle import force_restart, request_service_restart
+                    from gateway.restart_when_idle import force_restart, log_forced_interrupt, request_service_restart
+                    # Read the work BEFORE acting, so a force names the kanban cards it is about to
+                    # interrupt (log + ack ``kanban_cards``) while they are still running.
+                    units = runner._describe_active_work()
+                    if force:
+                        log_forced_interrupt(units)
                     accepted_box.append(force_restart(runner) if force else request_service_restart(runner))
-                    accepted_box.append(runner._describe_active_work())
+                    accepted_box.append(units)
                 finally:
                     _done.set()
 
             _main_loop.call_soon_threadsafe(_request)
             _done.wait(timeout=5.0)
             accepted = bool(accepted_box and accepted_box[0])
+            from gateway.session_runtime_workers import kanban_cards
+            waiting_on = accepted_box[1] if len(accepted_box) > 1 else []
             return {
                 "pausing": accepted, "already_stopping": not accepted,
                 "pid": os.getpid(), "drain_timeout": _drain, "force": force,
-                "waiting_on": accepted_box[1] if len(accepted_box) > 1 else []}
+                "waiting_on": waiting_on, "kanban_cards": kanban_cards(waiting_on)}
 
         def _rescan_profiles_handler() -> dict:
             """``hermes profile create/delete`` asks the multiplexer to reconcile ``profiles/`` now

@@ -1,8 +1,66 @@
 """Read-only canonical admission fences for dispatcher reclaim paths."""
+from dataclasses import dataclass
 import json
+import sqlite3
 from pathlib import Path
 import time
 import psutil
+
+
+WORKER_OUTPUT_SEP = " Worker's last output: "  # dead-worker error text: our words, then the worker's
+
+
+@dataclass
+class DeadWorker:
+    """How ``detect_crashed_workers`` should book one dead worker."""
+
+    kind: str
+    code: int | None
+    error_text: str
+    event_kind: str
+    event_payload: dict
+    protocol_violation: bool = False
+    rate_limited: bool = False
+    terminal_provider: bool = False
+    """``KANBAN_TERMINAL_PROVIDER_EXIT_CODE``: the provider rejected the worker's
+    credential/model — trips the breaker on this first occurrence."""
+    owner_restart: bool = False
+    """The owner's gateway restart/stop interrupted the attempt (``owner_restart_interrupted``):
+    requeued to the source phase as ``reclaimed``, never charged to the breaker."""
+
+    @property
+    def run_outcome(self) -> str:
+        # A rate-limited requeue is recorded as ``rate_limited`` so board history
+        # doesn't show a phantom crash for a quota wall.
+        if self.owner_restart:
+            return "reclaimed"
+        return "rate_limited" if self.rate_limited else "crashed"
+
+    def mark_owner_restart(self) -> None:
+        self.owner_restart = True
+        self.event_kind = "reclaimed"
+        self.event_payload["owner_restart"] = True
+        head, sep, output = self.error_text.partition(WORKER_OUTPUT_SEP)
+        self.error_text = (f"{head}: its gateway restart interrupted the attempt; requeued without "
+                           f"counting a failure{sep}{output}")
+
+
+# A card whose own work keeps restarting its gateway (or a gateway in a restart loop) must not be
+# requeued for free forever: past this many owner-restart requeues in the window, the attempt is
+# booked as an ordinary crash and the breaker applies again.
+OWNER_RESTART_REQUEUE_LIMIT = 3
+OWNER_RESTART_WINDOW_SECONDS = 6 * 3600
+
+
+def owner_restart_requeues(conn: sqlite3.Connection, task_id: str) -> int:
+    """Owner-restart requeues this card already got inside ``OWNER_RESTART_WINDOW_SECONDS``."""
+    from hermes_cli import kanban_db as _kb
+
+    rows = conn.execute(
+        "SELECT metadata FROM task_runs WHERE task_id = ? AND outcome = 'reclaimed' AND ended_at >= ?",
+        (task_id, int(time.time()) - OWNER_RESTART_WINDOW_SECONDS),
+    ).fetchall()
+    return sum(1 for row in rows if _kb._json_dict(row["metadata"]).get("owner_restart"))
 
 
 def _owner_receipt(conn, task_id):
@@ -185,6 +243,58 @@ def owner_attempt_provably_over(conn, task_id) -> bool:
         return False
     # A lapsed claim: a settled admission is proof; an unsettled one needs recorded pids and a dead owner.
     return settled or (bool(pids) and _owner_process_gone(receipt))
+
+
+# The causes a gateway's own stop()/restart interrupts its turns with (``gateway/run.py``
+# ``_INTERRUPT_REASON_GATEWAY_RESTART`` / ``_SHUTDOWN``), saved on the admission's result.
+OWNER_STOP_CAUSES = frozenset({'Gateway restarting', 'Gateway shutting down'})
+
+
+def _owner_saved_stop_cause(receipt):
+    """The owner's own saved record that ITS restart/shutdown interrupted this turn, or None.
+
+    ``session_managed_worker._with_stop_cause`` stamps the stop's ``interrupt_message`` on the
+    turn's saved result before settling. A user's Stop saves no such cause. Unreadable is None.
+    """
+    from collections.abc import Mapping
+    from persistence.core.errors import STORE_FAILURES
+    from persistence_assembly import open_persistence_reader
+
+    try:
+        session_id, request_id = receipt['session_id'], receipt['request_id']
+        if session_id is None or request_id is None:
+            return None
+        with open_persistence_reader(Path(receipt['db'])) as owner:
+            matches = owner.admissions.match(session_id=session_id, request_id=request_id)
+            if not matches:
+                return None
+            saved = owner.admissions.settled_result(admission_id=matches[0].admission_id)
+    except (OSError, KeyError, TypeError, ValueError, *STORE_FAILURES):
+        return None
+    result = saved.result.get('result') if saved and isinstance(saved.result, Mapping) else None
+    cause = result.get('interrupt_message') if isinstance(result, Mapping) else None
+    return cause if isinstance(cause, str) and cause in OWNER_STOP_CAUSES else None
+
+
+def owner_restart_interrupted(conn, task_id) -> bool:
+    """True when the task's current attempt ended because its OWNER went away, not because of the card.
+
+    The shape a planned or forced gateway restart leaves: the owner's stop settled the
+    admission ``terminal/interrupted``, and the owner process that admitted it (receipt pid + birth)
+    is gone or replaced, i.e. that gateway restarted or stopped, OR the owner saved its own stop
+    cause on the turn's result (``OWNER_STOP_CAUSES``): the sweep can tick inside a restarting
+    owner's shutdown grace, while that process is still alive. Excluded: a
+    ``worker_lost`` the owner recorded (the worker died under a live owner), and a live owner with
+    no saved stop cause (a user's Stop). Missing or unreadable evidence is never proof.
+    """
+    if _latest_run_event(conn, task_id, 'worker_lost'):
+        return False
+    receipt = _owner_receipt(conn, task_id)
+    if not receipt:
+        return False
+    if _admission_row(receipt) != ('terminal', 'interrupted'):
+        return False
+    return _owner_process_gone(receipt) or _owner_saved_stop_cause(receipt) is not None
 
 
 def owner_attempt_note(conn, task_id, lost=None) -> str:
