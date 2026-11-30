@@ -179,6 +179,15 @@ export const MessageLine = memo(function MessageLine({
 
   const showResponseSeparator = shouldShowResponseSeparator(msg, showDetails)
 
+  const stamp = timestamps ? messageStamp(msg) : null
+
+  // The stamp rides inline on the gutter row, so the body yields its width
+  // (stamp + one space) to keep the row within `cols`.
+  const contentWidth = Math.max(
+    1,
+    transcriptBodyWidth(cols, msg.role, t.brand.prompt, TERMUX_TUI_MODE) - (stamp ? stamp.length + 1 : 0)
+  )
+
   const content = (() => {
     if (msg.kind === 'slash') {
       return <Text color={t.color.muted}>{msg.text}</Text>
@@ -217,15 +226,13 @@ export const MessageLine = memo(function MessageLine({
     }
 
     if (msg.role === 'assistant') {
-      const bodyWidth = transcriptBodyWidth(cols, msg.role, t.brand.prompt, TERMUX_TUI_MODE)
-
       return isStreaming ? (
         // Incremental markdown: split at the last stable block boundary so
         // only the in-flight tail re-tokenizes per delta. See
         // streamingMarkdown.tsx for the cost model.
-        <StreamingMd cols={bodyWidth} compact={compact} t={t} text={boundedLiveRenderText(msg.text)} />
+        <StreamingMd cols={contentWidth} compact={compact} t={t} text={boundedLiveRenderText(msg.text)} />
       ) : (
-        <Md cols={bodyWidth} compact={compact} t={t} text={msg.text} />
+        <Md cols={contentWidth} compact={compact} t={t} text={msg.text} />
       )
     }
 
@@ -272,8 +279,6 @@ export const MessageLine = memo(function MessageLine({
   // against the prose around it.
   const isDiffSegment = msg.kind === 'diff'
 
-  const stamp = timestamps ? messageStamp(msg) : null
-
   return (
     <Box
       flexDirection="column"
@@ -308,25 +313,19 @@ export const MessageLine = memo(function MessageLine({
         </Box>
       )}
 
-      {stamp && (
-        <Box>
-          <NoSelect flexShrink={0} fromLeftEdge width={gutterWidth}>
-            <Text> </Text>
-          </NoSelect>
-          <Text color={t.color.muted} dim>
-            {stamp}
-          </Text>
-        </Box>
-      )}
-
       <Box>
         <NoSelect flexShrink={0} fromLeftEdge width={gutterWidth}>
           <Text bold={msg.role === 'user'} color={prefix} inverse={selected}>
             {glyph}{' '}
           </Text>
         </NoSelect>
+        {stamp && (
+          <Text color={t.color.muted} dim>
+            {stamp}{' '}
+          </Text>
+        )}
 
-        <Box width={transcriptBodyWidth(cols, msg.role, t.brand.prompt, TERMUX_TUI_MODE)}>{content}</Box>
+        <Box width={contentWidth}>{content}</Box>
       </Box>
 
       <MessageImages cols={cols} msg={msg} spaced t={t} />
