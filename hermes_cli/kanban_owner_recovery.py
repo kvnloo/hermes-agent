@@ -184,14 +184,41 @@ def owner_attempt_provably_over(conn, task_id) -> bool:
     return settled or (bool(pids) and _owner_process_gone(receipt))
 
 
+# The causes a gateway's own stop()/restart interrupts its turns with (``gateway/run.py``
+# ``_INTERRUPT_REASON_GATEWAY_RESTART`` / ``_SHUTDOWN``), saved on the admission's result.
+OWNER_STOP_CAUSES = frozenset({'Gateway restarting', 'Gateway shutting down'})
+
+
+def _owner_saved_stop_cause(receipt):
+    """The owner's own saved record that ITS restart/shutdown interrupted this turn, or None.
+
+    ``session_managed_worker._with_stop_cause`` stamps the stop's ``interrupt_message`` on the
+    turn's saved result before settling. A user's Stop saves no such cause. Unreadable is None.
+    """
+    from hermes_state_terminal import RESULT_PREFIX, load_result
+    try:
+        with closing(sqlite3.connect(Path(receipt['db']).as_uri() + '?mode=ro', uri=True)) as owner:
+            row = owner.execute(
+                'SELECT m.value FROM session_admissions a JOIN state_meta m ON m.key = ? || a.admission_id '
+                'WHERE a.target_session_id=? AND a.request_id=?',
+                (RESULT_PREFIX, receipt['session_id'], receipt['request_id'])).fetchone()
+        result = load_result(row[0]).get('result') if row and row[0] else None
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, sqlite3.Error):
+        return None
+    cause = result.get('interrupt_message') if isinstance(result, dict) else None
+    return cause if cause in OWNER_STOP_CAUSES else None
+
+
 def owner_restart_interrupted(conn, task_id) -> bool:
     """True when the task's current attempt ended because its OWNER went away, not because of the card.
 
     The shape a planned or forced gateway restart leaves (t_b5830724): the owner's stop settled the
     admission ``terminal/interrupted``, and the owner process that admitted it (receipt pid + birth)
-    is gone or replaced, i.e. that gateway restarted or stopped. Excluded: a ``worker_lost`` the owner
-    recorded (the worker died under a live owner), and a live owner (a user's Stop). Missing or
-    unreadable evidence is never proof.
+    is gone or replaced, i.e. that gateway restarted or stopped, OR the owner saved its own stop
+    cause on the turn's result (``OWNER_STOP_CAUSES``): the sweep can tick inside a restarting
+    owner's shutdown grace, while that process is still alive (t_cdbe393b). Excluded: a
+    ``worker_lost`` the owner recorded (the worker died under a live owner), and a live owner with
+    no saved stop cause (a user's Stop). Missing or unreadable evidence is never proof.
     """
     if _latest_run_event(conn, task_id, 'worker_lost'):
         return False
@@ -200,7 +227,7 @@ def owner_restart_interrupted(conn, task_id) -> bool:
         return False
     if _admission_row(receipt) != ('terminal', 'interrupted'):
         return False
-    return _owner_process_gone(receipt)
+    return _owner_process_gone(receipt) or _owner_saved_stop_cause(receipt) is not None
 
 
 def owner_attempt_note(conn, task_id, lost=None) -> str:

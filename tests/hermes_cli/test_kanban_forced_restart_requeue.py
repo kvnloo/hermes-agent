@@ -51,8 +51,10 @@ def board(tmp_path, monkeypatch):
     conn = kbc.connect()
     ledger = tmp_path / "state.db"
     with sqlite3.connect(ledger) as store:
+        # The owner ledger columns the sweep reads (gateway session_admissions + state_meta).
         store.execute("CREATE TABLE session_admissions "
-                      "(target_session_id TEXT, request_id TEXT, status TEXT, outcome TEXT)")
+                      "(admission_id TEXT, target_session_id TEXT, request_id TEXT, status TEXT, outcome TEXT)")
+        store.execute("CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT)")
     yield _Board(conn, ledger)
     conn.close()
 
@@ -109,8 +111,8 @@ class _Board:
                     "last_output": "Operation interrupted: waiting for model response (2.8s elapsed)."},
                    NOW - 10)
         with sqlite3.connect(self.ledger) as store:
-            store.execute("INSERT INTO session_admissions VALUES (?, ?, ?, ?)",
-                          (session, request_id, *admission))
+            store.execute("INSERT INTO session_admissions VALUES (?, ?, ?, ?, ?)",
+                          (f"adm-{tid}-{run_id}", session, request_id, *admission))
         self.conn.commit()
         return run_id
 
@@ -186,6 +188,58 @@ def test_a_users_stop_under_a_live_owner_still_counts(board):
     row = board.state("t_stop")
     assert row["consecutive_failures"] == 1
     assert "crashed" in board.kinds("t_stop")
+
+
+def _alive_owner(board, tid, *, cause):
+    """``tid``'s receipt names THIS (live, same-birth) process, and the owner saved the turn's
+    result with ``cause`` as its ``interrupt_message`` (``session_managed_worker._with_stop_cause``)."""
+    run_id = board.live_worker(tid, owner_pid=os.getpid())
+    from hermes_cli.process_identity import worker_birth
+    board.conn.execute(
+        "UPDATE task_events SET payload=json_set(payload, '$.birth', ?) WHERE task_id=? "
+        "AND kind='owner_admitted'", (worker_birth(psutil.Process(os.getpid())), tid))
+    board.conn.commit()
+    from hermes_state_terminal import RESULT_PREFIX
+    with sqlite3.connect(board.ledger) as store:
+        result = {"final_response": "Now the core module.", "interrupted": True}
+        if cause:
+            result["interrupt_message"] = cause
+        store.execute("INSERT INTO state_meta VALUES (?, ?)",
+                      (RESULT_PREFIX + f"adm-{tid}-{run_id}", json.dumps({"result": result})))
+
+
+@pytest.mark.parametrize("cause", ["Gateway restarting", "Gateway shutting down"])
+def test_a_restart_seen_inside_the_owners_shutdown_grace_still_requeues(board, cause):
+    """Gap 1 (t_cdbe393b): the sweep can tick while the restarting owner is still alive (pc's
+    3-5 s shutdown grace). The owner's own saved stop cause is the proof, not its absence."""
+    for i in range(4):  # >= 3 identical fingerprints: the systemic branch that blocked 11-29
+        _alive_owner(board, f"t_grace{i}", cause=cause)
+    board.tick()
+    for i in range(4):
+        _assert_requeued(board, f"t_grace{i}", "ready")
+
+
+def test_owner_stop_causes_are_the_gateways_own_interrupt_reasons():
+    """The sweep matches the exact strings stop() interrupts with; a rename must break here."""
+    import ast
+    from hermes_cli.kanban_owner_recovery import OWNER_STOP_CAUSES
+    # Parsed, not imported: importing gateway.run touches the gateway's own home at import time.
+    source = (Path(kb.__file__).resolve().parents[1] / "gateway" / "run.py").read_text()
+    reasons = {node.targets[0].id: node.value.value for node in ast.parse(source).body
+               if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+               and node.targets[0].id in {"_INTERRUPT_REASON_GATEWAY_RESTART", "_INTERRUPT_REASON_GATEWAY_SHUTDOWN"}}
+    assert len(reasons) == 2
+    assert OWNER_STOP_CAUSES == set(reasons.values())
+
+
+def test_a_users_stop_saved_without_an_owner_cause_still_counts(board):
+    """Live owner, saved result with no (or a user's) interrupt cause: the card's crash."""
+    _alive_owner(board, "t_user", cause=None)
+    _alive_owner(board, "t_user2", cause="Stopped by user")
+    board.tick()
+    for tid in ("t_user", "t_user2"):
+        assert board.state(tid)["consecutive_failures"] == 1
+        assert "crashed" in board.kinds(tid)
 
 
 def test_a_worker_loss_the_owner_recorded_still_counts(board):
