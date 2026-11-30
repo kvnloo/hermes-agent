@@ -27,7 +27,28 @@ for r in results["data"]["web"]:
 print(summary)
 ```
 
-**Available tools inside scripts:** `web_search`, `web_extract`, `read_file`, `write_file`, `search_files`, `patch`, `terminal` (foreground only).
+**Available tools inside scripts:** `web_search`, `web_extract`, `read_file`, `write_file`, `search_files`, `patch`, `terminal` (foreground only). An operator can add more, such as MCP or plugin tools, with [`code_execution.extra_tools`](#adding-tools-to-scripts).
+
+### Adding tools to scripts
+
+```yaml
+code_execution:
+  extra_tools:
+    - mcp_docs_search      # an exact tool name
+    - "mcp_github_get_*"   # or an fnmatch glob (case-sensitive)
+```
+
+Each matching tool becomes importable from `hermes_tools`, with a function generated from the tool's own JSON schema: required parameters are positional, optional ones are keyword arguments, and any parameter whose name is not a Python identifier is passed with `**{"the-name": value}`.
+
+- **Empty by default.** With no entries, scripts see exactly the built-in list above.
+- **Only tools the session already has.** A pattern selects from the tools enabled for the session, including ones Tool Search has deferred. It never enables a tool the agent could not call directly, and a name that matches nothing is ignored.
+- **Set by the operator only.** The list is read from `config.yaml` (and a managed configuration overlay, where one is installed). No tool argument or script can change it, and the agent's file tools refuse to write `config.yaml`.
+- **Same checks as a direct call.** A call made from a script goes through the same dispatcher as a direct call: plugin `pre_tool_call` hooks, tool middleware, the tool's own approval prompts, and the per-run `max_tool_calls` budget all apply. The per-turn repeated-call guardrails do not count calls made inside a script.
+- **Not eligible:** `execute_code` itself, the Tool Search bridge tools, tools the agent runs through its own session state (`memory`, `clarify`, `delegate_task`, `todo_list`, `session_search`, the desktop-app surface tools), memory-provider and context-engine tools, and connector tools. A pattern made only of wildcards (`*`) is ignored, so the whole session surface cannot be exposed by accident.
+- **Choose what you list.** A script can call a listed tool up to `max_tool_calls` times without the model reading each result. Prefer read-only tools; list a tool that writes or sends only when you want scripts to be able to do that.
+- **Remote backends** (Docker, SSH, Modal) work the same way: the tool still runs in the Hermes process, and only the generated function is shipped to the backend.
+
+Changing the list takes effect on the next `execute_code` call; a session kernel belongs to one tool list, so a changed list starts a fresh kernel and variables from earlier cells are not carried over.
 
 ## When the Agent Uses This
 

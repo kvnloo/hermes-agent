@@ -319,7 +319,14 @@ def _execute_tool(function_name: str, function_args: dict[str, Any], original_ar
         dispatch_kwargs["turn_id"] = ids.turn_id
         # Prefer the caller's list so subagents can't overwrite the parent's
         # tool set via the process-global.
-        dispatch_kwargs["enabled_tools"] = enabled_tools if enabled_tools is not None else schemas._last_resolved_tool_names
+        # Operator-listed code_execution.extra_tools may be Tool Search deferred, i.e. absent from the
+        # caller's eager list: add the matching deferred names of the same (enabled, disabled) toolset scope.
+        from tools.code_execution_tool import grant_with_deferred
+        scoped_defs = lambda: schemas.get_tool_definitions(
+            enabled_toolsets=enabled_toolsets, disabled_toolsets=disabled_toolsets, quiet_mode=True,
+            skip_tool_search_assembly=True)
+        dispatch_kwargs["enabled_tools"] = (grant_with_deferred(enabled_tools, scoped_defs) if enabled_tools is not None
+                                            else schemas._last_resolved_tool_names)
     else:
         dispatch_kwargs["user_task"] = user_task
     from agent.plugin_session_fork import current_turn_origin

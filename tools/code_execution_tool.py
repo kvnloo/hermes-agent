@@ -30,6 +30,9 @@ from tools.registry import registry, tool_error
 
 from hermes_time import get_timezone_name
 from tools.code_execution_env import _child_cwd_ladder, _resolve_child_cwd, _resolve_child_python
+from tools.code_execution_extra_tools import (
+    configured_patterns, extra_tool_stubs, extra_tools_doc_line, resolve_extra_tools, with_deferred_extra_tools,
+)
 from tools.code_execution_rpc import (
     _execute_checked, _private_dirs_cmd, _remote_write, _rpc_poll_loop, tool_errors_since,
 )
@@ -38,6 +41,7 @@ from tools.results import head_tail_split, truncation_notice
 logger = logging.getLogger(__name__)
 
 # Tools allowed inside the sandbox; ∩ the session's enabled tools decides which stubs are generated.
+# Operators add more with code_execution.extra_tools (tools/code_execution_extra_tools.py).
 SANDBOX_ALLOWED_TOOLS = frozenset([
     "web_search", "web_extract", "read_file", "write_file", "search_files", "patch", "terminal",
 ])
@@ -199,13 +203,16 @@ def _sandbox_failure_hint(stderr_text: str, enabled_tools=None) -> Optional[str]
 
 def generate_hermes_tools_module(enabled_tools: list[str],
                                  transport: str = "uds") -> str:
-    """Source of the hermes_tools.py stub module for SANDBOX_ALLOWED_TOOLS ∩ *enabled_tools*.
+    """Source of the hermes_tools.py stub module for the resolved sandbox tools in *enabled_tools*:
+    the built-in templates plus schema-generated stubs for operator-enabled extra tools.
     ``transport``: ``"uds"`` (local socket client) or ``"file"`` (file RPC, remote backends)."""
     header = _FILE_TRANSPORT_HEADER if transport == "file" else _UDS_TRANSPORT_HEADER
-    return header + "\n".join(
+    builtin = header + "\n".join(
         f"def {name}({sig}):\n    {doc}\n    return _call({name!r}, {args_expr})\n"
         for name, (sig, doc, args_expr) in sorted(_TOOL_STUBS.items()) if name in set(enabled_tools)
     )
+    extra = extra_tool_stubs(set(enabled_tools) - SANDBOX_ALLOWED_TOOLS)
+    return f"{builtin}\n{extra}" if extra else builtin
 
 
 # ---- Shared helpers section (embedded in both transport headers) ----------
@@ -600,10 +607,19 @@ def _sandbox_tools_for(enabled_tools: Optional[list[str]]) -> frozenset:
     """Tri-state sandbox tool resolution. None → legacy default (every sandbox tool); an
     explicit list (possibly empty) → exact intersection with SANDBOX_ALLOWED_TOOLS, so an
     empty grant denies all rather than broadening to the default
-    (SECURITY-CLASS-faf9d60580300e16 / #84271)."""
+    (SECURITY-CLASS-faf9d60580300e16 / #84271). Operator patterns in ``code_execution.extra_tools``
+    add matching tools from the same explicit list, never from outside it."""
     if enabled_tools is None:
         return SANDBOX_ALLOWED_TOOLS
-    return frozenset(SANDBOX_ALLOWED_TOOLS & set(enabled_tools))
+    enabled = set(enabled_tools)
+    extra = resolve_extra_tools(configured_patterns(_load_config()), enabled, SANDBOX_ALLOWED_TOOLS)
+    return frozenset(SANDBOX_ALLOWED_TOOLS & enabled) | extra
+
+
+def grant_with_deferred(enabled_tools: Optional[list[str]], tool_defs) -> Optional[list[str]]:
+    """The grant for one execute_code dispatch: the caller's eager tool list plus the Tool Search
+    deferred tools of its toolset scope (``tool_defs()``) that ``code_execution.extra_tools`` selects."""
+    return with_deferred_extra_tools(enabled_tools, configured_patterns(_load_config()), tool_defs)
 
 
 def _run_remote_per_call(env, env_type: str, code: str, effective_task_id: str,
@@ -874,6 +890,7 @@ def build_execute_code_schema(enabled_sandbox_tools: AbstractSet[str] | None = N
     if mode is None:
         mode = _get_execution_mode()
     tool_lines = "\n".join(doc for name, doc in _TOOL_DOC_LINES if name in enabled_sandbox_tools)
+    tool_lines += extra_tools_doc_line(set(enabled_sandbox_tools) - SANDBOX_ALLOWED_TOOLS)
     if mode == "strict":
         cwd_note = (
             "Scripts run in their own temp dir, not the session's CWD — pass "
