@@ -1,0 +1,130 @@
+▶ not activated — using HERMES_PYTHON: /Users/kvn/workspace/sandbox/wt/small-repos/.venv-sprites/bin/python
+▶ running per-file parallel test suite via run_tests_parallel.py
+  (TZ=UTC LANG=C.UTF-8 PYTHONHASHSEED=0; clean env)
+▶ pre-compiling bytecode cache
+▶ launching test runner
+Discovered 1 test files (~2 tests) under ['tests/hermes_cli/test_kanban_forced_skill_preflight.py']; running with -j 18
+[100.0% |     2/~2 | ✓0 | ✗2] ✗ tests/hermes_cli/test_kanban_forced_skill_preflight.py (2✗, 1.6s)
+
+  ╔╍ Failed: tests/hermes_cli/test_kanban_forced_skill_preflight.py ╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered image_gen provider: deepinfra
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered image_gen provider: fal
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'krea' registered image_gen provider: krea
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'meta-ai-image-gen' registered image_gen provider: meta-ai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai' registered image_gen provider: openai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai-codex' registered image_gen provider: openai-codex
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: openrouter
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: nous
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered image_gen provider: xai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered video_gen provider: deepinfra
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered video_gen provider: fal
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered video_gen provider: openrouter
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered video_gen provider: xai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-brave-free' registered web provider: brave-free
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-ddgs' registered web provider: ddgs
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-exa' registered web provider: exa
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-firecrawl' registered web provider: firecrawl
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-keenable' registered web provider: keenable
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-openai-native' registered web provider: openai-native
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-parallel' registered web provider: parallel
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-perplexity' registered web provider: perplexity
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-searxng' registered web provider: searxng
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-tavily' registered web provider: tavily
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-xai' registered web provider: xai
+  ║ INFO     hermes_cli.plugins:plugins.py:544 Plugin discovery complete: 63 found, 58 enabled
+  ║ WARNING  hermes_cli.kanban_db:kanban_db_workspace.py:608 kanban: scratch workspaces are ephemeral — they're deleted when the task completes. Use --workspace worktree: (git worktree) or --workspace dir:/abs/path (existing dir) to preserve worker output. (task t_2ca4a588)
+  ║ =========================== short test summary info ============================
+  ║ FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_create_rejects_mixed_pins_atomically
+  ║ FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_queued_card_blocks_once_without_spawning
+  ║ 2 failed in 1.15s
+  ║
+  ║  Repro: python -m pytest tests/hermes_cli/test_kanban_forced_skill_preflight.py -q
+  ╚╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍
+
+
+=== Summary: 1 files, 0 tests passed, 2 failed; FAILED: 1 of 1 file (100% complete) in 1.6s (18 workers) ===
+
+=== Per-file subprocess time distribution ===
+  Files:   1
+  Total subprocess CPU-wall: 1.6s  (runner wall: 1.6s, parallelism: 18x)
+  P50: 1.56s  P90: 1.56s  P95: 1.56s  P99: 1.56s  Max: 1.56s
+  <1s: 0 files (0%)  <2s: 1 files (100%)
+  Top 10 slowest:
+      1.56s  tests/hermes_cli/test_kanban_forced_skill_preflight.py
+
+=== Failure output ===
+
+--- tests/hermes_cli/test_kanban_forced_skill_preflight.py ---
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+__________________ test_create_rejects_mixed_pins_atomically ___________________
+
+seat = PosixPath('/private/var/tmp/hermes-pytest-501/r-pcsou60f/pytest-of-kvn/pytest-0/test_create_rejects_mixed_pins0/.hermes/profiles/worker')
+
+    def test_create_rejects_mixed_pins_atomically(seat):
+        with connect_closing() as conn:
+>           with pytest.raises(ValueError) as exc:
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE ValueError
+
+tests/hermes_cli/test_kanban_forced_skill_preflight.py:33: Failed
+________________ test_queued_card_blocks_once_without_spawning _________________
+
+seat = PosixPath('/private/var/tmp/hermes-pytest-501/r-pcsou60f/pytest-of-kvn/pytest-0/test_queued_card_blocks_once_w0/.hermes/profiles/worker')
+
+    def test_queued_card_blocks_once_without_spawning(seat):
+        with connect_closing() as conn:
+            task_id = kb.create_task(conn, title='old card', assignee='worker')
+            conn.execute('UPDATE tasks SET skills = ? WHERE id = ?',
+                         (json.dumps(['creator-only']), task_id))
+            conn.commit()
+        spawned = []
+        with connect_closing() as conn:
+            for _ in range(3):
+                dispatch_once(conn, spawn_fn=lambda task, workspace: spawned.append(task.id),
+                              failure_limit=3)
+>       assert spawned == []
+E       AssertionError: assert ['t_2ca4a588'] == []
+E         
+E         Left contains one more item: 't_2ca4a588'
+E         Use -v to get more diff
+
+tests/hermes_cli/test_kanban_forced_skill_preflight.py:56: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'browser-browser-use' registered browser provider: browser-use
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'browser-browserbase' registered browser provider: browserbase
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'browser-firecrawl' registered browser provider: firecrawl
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'default' registered delegation provider: default
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered image_gen provider: deepinfra
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered image_gen provider: fal
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'krea' registered image_gen provider: krea
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'meta-ai-image-gen' registered image_gen provider: meta-ai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai' registered image_gen provider: openai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai-codex' registered image_gen provider: openai-codex
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: openrouter
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: nous
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered image_gen provider: xai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered video_gen provider: deepinfra
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered video_gen provider: fal
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered video_gen provider: openrouter
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered video_gen provider: xai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-brave-free' registered web provider: brave-free
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-ddgs' registered web provider: ddgs
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-exa' registered web provider: exa
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-firecrawl' registered web provider: firecrawl
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-keenable' registered web provider: keenable
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-openai-native' registered web provider: openai-native
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-parallel' registered web provider: parallel
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-perplexity' registered web provider: perplexity
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-searxng' registered web provider: searxng
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-tavily' registered web provider: tavily
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-xai' registered web provider: xai
+INFO     hermes_cli.plugins:plugins.py:544 Plugin discovery complete: 63 found, 58 enabled
+WARNING  hermes_cli.kanban_db:kanban_db_workspace.py:608 kanban: scratch workspaces are ephemeral — they're deleted when the task completes. Use --workspace worktree: (git worktree) or --workspace dir:/abs/path (existing dir) to preserve worker output. (task t_2ca4a588)
+=========================== short test summary info ============================
+FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_create_rejects_mixed_pins_atomically
+FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_queued_card_blocks_once_without_spawning
+2 failed in 1.15s
+
+=== 1 file with test failures ===
+  tests/hermes_cli/test_kanban_forced_skill_preflight.py  (2 tests failed)
