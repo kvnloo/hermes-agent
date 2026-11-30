@@ -1,0 +1,8 @@
+owner: tek (kanban t_16533a52, blocked needs_input)
+continues: Kevin opens the upstream PR (exact command in card comment 1273 and in
+  ~/.hermes/profiles/tek/workspace/asks/unattended-escalation-20261125/README.md); then tek follows its CI.
+state: HEAD a245766f285603e85657a021032faf6744352609 is pushed. It is exactly
+  kvnloo/hermes-agent:fix/approval-unattended-escalation (verified with gh api). Nothing local is unpushed.
+  The clone is a depth-1 clone of upstream main 873e50b5 with the commit detached on top.
+why kept: lets tek answer review/CI on that branch without re-cloning. Safe to delete once the PR is
+  merged or closed (the fork branch holds the commit).
