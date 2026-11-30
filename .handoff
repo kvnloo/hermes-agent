@@ -1,0 +1,5 @@
+Owner: @tek, Kanban t_8490ec6b. @pc owns Studio rollout preflight t_bbcda014; the implementation card resumes after that dependency clears.
+
+Keep this checkout: it contains the tested, uncommitted forced-skill fix on fork base 883887d6cd0f9af3f7fd78c207a187ba0f7af3b9. The Studio disk guard refused the feature-branch switch at 8.104% free (15% minimum). Do not commit on main or delete the checkout while work is uncommitted.
+
+Candidate patch and continuation: /Users/kvn/.hermes/kanban/workspaces/t_8490ec6b/{forced-skills.patch,RESUME.md}. Fresh isolated verification: 57 tests passed, zero failures. The fork PR, Studio deployment, and live verification are pending. Continue via the fork feature branch when the safe rollout path is available; do not post upstream without Kevin.

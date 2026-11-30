@@ -1,0 +1,20 @@
+▶ not activated — using HERMES_PYTHON: /Users/kvn/workspace/sandbox/wt/small-repos/.venv-sprites/bin/python
+▶ running per-file parallel test suite via run_tests_parallel.py
+  (TZ=UTC LANG=C.UTF-8 PYTHONHASHSEED=0; clean env)
+▶ pre-compiling bytecode cache
+▶ launching test runner
+Discovered 2 test files (~54 tests) under ['tests/hermes_cli/test_kanban_forced_skill_preflight.py', 'tests/tools/test_kanban_tools.py']; running with -j 18
+[  5.6% |     3/~54 | ✓3 | ✗0] ✓ tests/hermes_cli/test_kanban_forced_skill_preflight.py (3✓, 3.8s)
+[100.0% |    54/~54 | ✓57 | ✗ 0] ✓ tests/tools/test_kanban_tools.py (54✓, 9.9s)
+
+=== Summary: 2 files, 57 tests passed, 0 failed (100% complete) in 9.9s (18 workers) ===
+  Durations cached to test_durations.json (2 files)
+
+=== Per-file subprocess time distribution ===
+  Files:   2
+  Total subprocess CPU-wall: 13.7s  (runner wall: 9.9s, parallelism: 18x)
+  P50: 9.86s  P90: 9.86s  P95: 9.86s  P99: 9.86s  Max: 9.86s
+  <1s: 0 files (0%)  <2s: 0 files (0%)
+  Top 10 slowest:
+      9.86s  tests/tools/test_kanban_tools.py
+      3.81s  tests/hermes_cli/test_kanban_forced_skill_preflight.py

@@ -1,0 +1,188 @@
+▶ not activated — using HERMES_PYTHON: /Users/kvn/workspace/sandbox/wt/small-repos/.venv-sprites/bin/python
+▶ running per-file parallel test suite via run_tests_parallel.py
+  (TZ=UTC LANG=C.UTF-8 PYTHONHASHSEED=0; clean env)
+▶ pre-compiling bytecode cache
+▶ launching test runner
+Discovered 1 test files (~2 tests) under ['tests/hermes_cli/test_kanban_forced_skill_preflight.py']; running with -j 18
+[100.0% |     2/~2 | ✓0 | ✗2] ✗ tests/hermes_cli/test_kanban_forced_skill_preflight.py (2✗, 1.4s)
+
+  ╔╍ Failed: tests/hermes_cli/test_kanban_forced_skill_preflight.py ╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'default' registered delegation provider: default
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered image_gen provider: deepinfra
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered image_gen provider: fal
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'krea' registered image_gen provider: krea
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'meta-ai-image-gen' registered image_gen provider: meta-ai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai' registered image_gen provider: openai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai-codex' registered image_gen provider: openai-codex
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: openrouter
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: nous
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered image_gen provider: xai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered video_gen provider: deepinfra
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered video_gen provider: fal
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered video_gen provider: openrouter
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered video_gen provider: xai
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-brave-free' registered web provider: brave-free
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-ddgs' registered web provider: ddgs
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-exa' registered web provider: exa
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-firecrawl' registered web provider: firecrawl
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-keenable' registered web provider: keenable
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-openai-native' registered web provider: openai-native
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-parallel' registered web provider: parallel
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-perplexity' registered web provider: perplexity
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-searxng' registered web provider: searxng
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-tavily' registered web provider: tavily
+  ║ INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-xai' registered web provider: xai
+  ║ INFO     hermes_cli.plugins:plugins.py:544 Plugin discovery complete: 63 found, 58 enabled
+  ║ =========================== short test summary info ============================
+  ║ FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_create_rejects_mixed_pins_atomically
+  ║ FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_queued_card_blocks_once_without_spawning
+  ║ 2 failed in 1.01s
+  ║
+  ║  Repro: python -m pytest tests/hermes_cli/test_kanban_forced_skill_preflight.py -q
+  ╚╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍╍
+
+
+=== Summary: 1 files, 0 tests passed, 2 failed; FAILED: 1 of 1 file (100% complete) in 1.4s (18 workers) ===
+
+=== Per-file subprocess time distribution ===
+  Files:   1
+  Total subprocess CPU-wall: 1.4s  (runner wall: 1.4s, parallelism: 18x)
+  P50: 1.37s  P90: 1.37s  P95: 1.37s  P99: 1.37s  Max: 1.37s
+  <1s: 0 files (0%)  <2s: 1 files (100%)
+  Top 10 slowest:
+      1.37s  tests/hermes_cli/test_kanban_forced_skill_preflight.py
+
+=== Failure output ===
+
+--- tests/hermes_cli/test_kanban_forced_skill_preflight.py ---
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+__________________ test_create_rejects_mixed_pins_atomically ___________________
+
+seat = PosixPath('/private/var/tmp/hermes-pytest-501/r-03s7r_lx/pytest-of-kvn/pytest-0/test_create_rejects_mixed_pins0/.hermes/profiles/worker')
+
+    def test_create_rejects_mixed_pins_atomically(seat):
+        with connect_closing() as conn:
+            with pytest.raises(ValueError) as exc:
+>               kb.create_task(conn, title='rejected', assignee='worker',
+                               skills=['worker-skill', 'creator-only', 'typo'])
+
+tests/hermes_cli/test_kanban_forced_skill_preflight.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hermes_cli/kanban_db.py:1238: in create_task
+    if error := forced_skill_error(assignee, skills_list):
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+hermes_cli/kanban_db_skills.py:50: in forced_skill_error
+    available = sorted(item['name'] for item in find_all_skills(include_project=False))
+                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/skills_tool.py:282: in find_all_skills
+    for s in _skill_catalog(skip_disabled=skip_disabled, include_project=include_project) if s["load_name"]]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+skip_disabled = False, include_hidden = False, include_project = False
+
+    def _skill_catalog(*, skip_disabled: bool = False, include_hidden: bool = False, include_project: bool = True) -> list[dict[str, Any]]:
+        """Every scanned skill resolved by ``agent.skill_utils.resolve_skill_catalog`` (status /
+        load_name / tier / path), visible ones only unless *include_hidden*; cached per session.
+        Resolution runs over ALL files first — skill_view ignores platform/disabled gates when
+        collecting candidates, so it asks for hidden rows too."""
+        from agent.skill_utils import (
+            TIER_PROJECT, is_disabled_entry, iter_project_skill_files, iter_skill_index_files, resolve_skill_catalog)
+        cache_key = ("with_disabled" if skip_disabled else "filtered", include_hidden)
+        disabled = set() if skip_disabled else _get_disabled_skill_names()
+>       roots, _ = skill_search_dirs() if include_project else (get_skill_search_roots(_skills_dir(), include_project=False), None)
+                                                                ^^^^^^^^^^^^^^^^^^^^^^
+E       NameError: name 'get_skill_search_roots' is not defined
+
+tools/skills_tool.py:238: NameError
+________________ test_queued_card_blocks_once_without_spawning _________________
+
+seat = PosixPath('/private/var/tmp/hermes-pytest-501/r-03s7r_lx/pytest-of-kvn/pytest-0/test_queued_card_blocks_once_w0/.hermes/profiles/worker')
+
+    def test_queued_card_blocks_once_without_spawning(seat):
+        with connect_closing() as conn:
+            task_id = kb.create_task(conn, title='old card', assignee='worker')
+            conn.execute('UPDATE tasks SET skills = ? WHERE id = ?',
+                         (json.dumps(['creator-only']), task_id))
+            conn.commit()
+        spawned = []
+        with connect_closing() as conn:
+            for _ in range(3):
+>               dispatch_once(conn, spawn_fn=lambda task, workspace: spawned.append(task.id),
+                              failure_limit=3)
+
+tests/hermes_cli/test_kanban_forced_skill_preflight.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+hermes_cli/kanban_db_dispatch.py:2030: in dispatch_once
+    result = _locked_tick()
+             ^^^^^^^^^^^^^^
+hermes_cli/kanban_db_dispatch.py:2004: in _locked_tick
+    return _dispatch_once_locked(
+hermes_cli/kanban_db_dispatch.py:2448: in _dispatch_once_locked
+    if _dispatch_lane_task(conn, row, row_assignee, result, lane="ready", **lane_kwargs):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+hermes_cli/kanban_db_dispatch.py:2131: in _dispatch_lane_task
+    if error := forced_skill_error(claimed.assignee, claimed.skills):
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+hermes_cli/kanban_db_skills.py:50: in forced_skill_error
+    available = sorted(item['name'] for item in find_all_skills(include_project=False))
+                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tools/skills_tool.py:282: in find_all_skills
+    for s in _skill_catalog(skip_disabled=skip_disabled, include_project=include_project) if s["load_name"]]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+skip_disabled = False, include_hidden = False, include_project = False
+
+    def _skill_catalog(*, skip_disabled: bool = False, include_hidden: bool = False, include_project: bool = True) -> list[dict[str, Any]]:
+        """Every scanned skill resolved by ``agent.skill_utils.resolve_skill_catalog`` (status /
+        load_name / tier / path), visible ones only unless *include_hidden*; cached per session.
+        Resolution runs over ALL files first — skill_view ignores platform/disabled gates when
+        collecting candidates, so it asks for hidden rows too."""
+        from agent.skill_utils import (
+            TIER_PROJECT, is_disabled_entry, iter_project_skill_files, iter_skill_index_files, resolve_skill_catalog)
+        cache_key = ("with_disabled" if skip_disabled else "filtered", include_hidden)
+        disabled = set() if skip_disabled else _get_disabled_skill_names()
+>       roots, _ = skill_search_dirs() if include_project else (get_skill_search_roots(_skills_dir(), include_project=False), None)
+                                                                ^^^^^^^^^^^^^^^^^^^^^^
+E       NameError: name 'get_skill_search_roots' is not defined
+
+tools/skills_tool.py:238: NameError
+------------------------------ Captured log call -------------------------------
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'browser-browser-use' registered browser provider: browser-use
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'browser-browserbase' registered browser provider: browserbase
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'browser-firecrawl' registered browser provider: firecrawl
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'default' registered delegation provider: default
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered image_gen provider: deepinfra
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered image_gen provider: fal
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'krea' registered image_gen provider: krea
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'meta-ai-image-gen' registered image_gen provider: meta-ai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai' registered image_gen provider: openai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openai-codex' registered image_gen provider: openai-codex
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: openrouter
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered image_gen provider: nous
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered image_gen provider: xai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'deepinfra' registered video_gen provider: deepinfra
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'fal' registered video_gen provider: fal
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'openrouter' registered video_gen provider: openrouter
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'xai' registered video_gen provider: xai
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-brave-free' registered web provider: brave-free
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-ddgs' registered web provider: ddgs
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-exa' registered web provider: exa
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-firecrawl' registered web provider: firecrawl
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-keenable' registered web provider: keenable
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-openai-native' registered web provider: openai-native
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-parallel' registered web provider: parallel
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-perplexity' registered web provider: perplexity
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-searxng' registered web provider: searxng
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-tavily' registered web provider: tavily
+INFO     hermes_cli.plugins:plugins_context.py:180 Plugin 'web-xai' registered web provider: xai
+INFO     hermes_cli.plugins:plugins.py:544 Plugin discovery complete: 63 found, 58 enabled
+=========================== short test summary info ============================
+FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_create_rejects_mixed_pins_atomically
+FAILED tests/hermes_cli/test_kanban_forced_skill_preflight.py::test_queued_card_blocks_once_without_spawning
+2 failed in 1.01s
+
+=== 1 file with test failures ===
+  tests/hermes_cli/test_kanban_forced_skill_preflight.py  (2 tests failed)
