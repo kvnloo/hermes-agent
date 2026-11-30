@@ -103,6 +103,7 @@ class FakeAudioContext {
     return Promise.resolve()
   })
   resume = vi.fn(() => Promise.resolve())
+  createAnalyser = vi.fn(() => ({ connect: vi.fn() }))
   createBuffer = vi.fn((_channels: number, length: number, rate: number) => ({
     duration: length / rate,
     getChannelData: () => new Float32Array(length)
@@ -206,12 +207,14 @@ describe('voice-playback teardown (#91991)', () => {
     ws.serverPcm(64)
 
     expect($voicePlayback.get().status).toBe('speaking')
+    expect($voicePlayback.get().streamAnalyser).toBe(FakeAudioContext.instances[0]?.createAnalyser.mock.results[0]?.value)
 
     stopVoicePlayback()
 
     expect(ws.close).toHaveBeenCalled()
     expect(FakeAudioContext.instances[0]?.closed).toBe(true)
     expect($voicePlayback.get().status).toBe('idle')
+    expect($voicePlayback.get().streamAnalyser).toBeUndefined()
     await expect(session.done).resolves.toBe('done')
 
     // A settled session can no longer feed text — nothing reaches the socket.

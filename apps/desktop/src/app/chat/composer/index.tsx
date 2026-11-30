@@ -1116,6 +1116,7 @@ export function ChatBar({
     dictate,
     endConversation,
     handleToggleAutoSpeak,
+    liveOutputLevel,
     startConversation,
     voiceActivityState,
     voiceConversationActive,
@@ -1163,6 +1164,7 @@ export function ChatBar({
       conversation={{
         active: voiceConversationActive,
         levelStore: conversation.levelStore,
+        liveOutputLevel,
         muted: conversation.muted,
         onEnd: endConversation,
         onStart: startConversation,

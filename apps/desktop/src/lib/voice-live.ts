@@ -66,7 +66,9 @@ export interface VoiceLiveHandlers {
   onClosed: (reason: string, usageSeconds: null | number) => void
   /** Transcript deltas, for captions / live UI. */
   onTranscript?: (fragment: LiveTranscriptFragment) => void
-  /** Assistant audio output level hint: the remote track is speaking. */
+  /** Normalized amplitude of the remote audio, independent of the speaking hold. */
+  onOutputLevel?: (level: number) => void
+  /** The remote track is speaking. */
   onSpeakingChange?: (speaking: boolean) => void
 }
 
@@ -351,6 +353,7 @@ export class VoiceLiveSession {
   }
 
   private armSpeakingProbe(stream: MediaStream): void {
+    this.stopSpeakingProbe()
     try {
       const context = new AudioContext()
       const source = context.createMediaStreamSource(stream)
@@ -359,6 +362,9 @@ export class VoiceLiveSession {
       source.connect(analyser)
       this.audioContext = context
       this.analyser = analyser
+      if (context.state === 'suspended') {
+        void context.resume().catch(() => undefined)
+      }
       const buffer = new Uint8Array(analyser.frequencyBinCount)
       let quietFrames = 0
 
@@ -371,6 +377,7 @@ export class VoiceLiveSession {
         }
 
         const loud = peak > 6
+        this.handlers.onOutputLevel?.(loud ? peak / 128 : 0)
         quietFrames = loud ? 0 : quietFrames + 1
         const speaking = loud || quietFrames < 4
 
@@ -382,6 +389,18 @@ export class VoiceLiveSession {
     } catch {
       // No analyser → no speaking indicator; the conversation still works.
     }
+  }
+
+  private stopSpeakingProbe(): void {
+    if (this.speakingProbe !== null) {
+      window.clearInterval(this.speakingProbe)
+      this.speakingProbe = null
+    }
+    this.analyser?.disconnect()
+    this.analyser = null
+    void this.audioContext?.close().catch(() => undefined)
+    this.audioContext = null
+    this.handlers.onOutputLevel?.(0)
   }
 
   private handleEvent(raw: string): void {
@@ -532,13 +551,7 @@ export class VoiceLiveSession {
       this.closeTimer = null
     }
 
-    if (this.speakingProbe) {
-      window.clearInterval(this.speakingProbe)
-      this.speakingProbe = null
-    }
-
-    this.analyser?.disconnect()
-    void this.audioContext?.close().catch(() => undefined)
+    this.stopSpeakingProbe()
     this.microphone?.getTracks().forEach(track => track.stop())
     this.events?.close()
     this.peer?.close()

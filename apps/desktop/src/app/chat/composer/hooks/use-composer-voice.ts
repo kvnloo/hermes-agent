@@ -452,6 +452,7 @@ export function useComposerVoice({
     dictate,
     endConversation,
     handleToggleAutoSpeak,
+    liveOutputLevel: liveEngineActive ? liveConversation.levelStore : undefined,
     startConversation,
     voiceActivityState,
     voiceConversationActive,

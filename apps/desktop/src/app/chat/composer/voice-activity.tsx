@@ -1,5 +1,6 @@
 import { useStore } from '@nanostores/react'
-import { useEffect, useRef } from 'react'
+import { atom, type WritableAtom } from 'nanostores'
+import { useEffect, useRef, useState } from 'react'
 
 import { OrbSlot } from '@/components/orb/orb-slot'
 import { Button } from '@/components/ui/button'
@@ -90,7 +91,7 @@ function getElementAnalyser(audioElement: HTMLAudioElement): ElementAnalyser | n
     elementAnalysers.set(audioElement, entry)
   }
 
-  void playbackAudioContext?.resume()
+  void playbackAudioContext?.resume().catch(() => undefined)
 
   return entry
 }
@@ -103,42 +104,50 @@ const STEP = BAR_W + BAR_GAP
 const BARS = Math.floor((WAVE_W + BAR_GAP) / STEP)
 const X0 = Math.round((WAVE_W - (BARS * STEP - BAR_GAP)) / 2)
 
-function PlaybackWaveform({ audioElement }: { audioElement: HTMLAudioElement | null }) {
+function PlaybackWaveform({
+  audioElement,
+  levelStore,
+  streamAnalyser
+}: {
+  audioElement: HTMLAudioElement | null
+  levelStore: WritableAtom<number>
+  streamAnalyser?: AnalyserNode
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
-
-    if (!canvas || !audioElement) {
+    const analyser = streamAnalyser ?? (audioElement ? getElementAnalyser(audioElement)?.analyser : null)
+    if (!analyser) {
       return
     }
 
-    const entry = getElementAnalyser(audioElement)
-    const ctx = canvas.getContext('2d')
-
-    if (!entry || !ctx) {
-      return
-    }
-
+    const ctx = canvas?.getContext('2d')
     const dpr = Math.max(1, window.devicePixelRatio || 1)
-    const { analyser } = entry
     const buf = new Uint8Array(analyser.frequencyBinCount)
     const hi = Math.floor(buf.length * 0.9)
 
-    canvas.width = Math.round(WAVE_W * dpr)
-    canvas.height = Math.round(WAVE_H * dpr)
-    canvas.style.width = `${WAVE_W}px`
-    canvas.style.height = `${WAVE_H}px`
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.imageSmoothingEnabled = false
-    ctx.fillStyle = getComputedStyle(canvas).color
+    if (canvas && ctx) {
+      canvas.width = Math.round(WAVE_W * dpr)
+      canvas.height = Math.round(WAVE_H * dpr)
+      canvas.style.width = `${WAVE_W}px`
+      canvas.style.height = `${WAVE_H}px`
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.imageSmoothingEnabled = false
+      ctx.fillStyle = getComputedStyle(canvas).color
+    }
 
     let raf = 0
 
     const tick = () => {
-      analyser.getByteFrequencyData(buf)
-      ctx.clearRect(0, 0, WAVE_W, WAVE_H)
+      if (audioElement?.paused || audioElement?.ended) {
+        buf.fill(0)
+      } else {
+        analyser.getByteFrequencyData(buf)
+      }
+      ctx?.clearRect(0, 0, WAVE_W, WAVE_H)
 
+      let level = 0
       for (let i = 0; i < BARS; i++) {
         const a = Math.floor((i / BARS) * hi)
         const b = Math.floor(((i + 1) / BARS) * hi)
@@ -149,17 +158,23 @@ function PlaybackWaveform({ audioElement }: { audioElement: HTMLAudioElement | n
         }
 
         const amp = Math.sqrt(peak / 255)
+        level = Math.max(level, amp)
         const bh = Math.max(3, Math.round((0.18 + amp * 0.82) * WAVE_H))
-        ctx.fillRect(X0 + i * STEP, Math.round((WAVE_H - bh) / 2), BAR_W, bh)
+        ctx?.fillRect(X0 + i * STEP, Math.round((WAVE_H - bh) / 2), BAR_W, bh)
       }
 
+      levelStore.set(level)
       raf = requestAnimationFrame(tick)
     }
 
     tick()
 
-    return () => cancelAnimationFrame(raf)
-  }, [audioElement])
+    return () => {
+      cancelAnimationFrame(raf)
+      levelStore.set(0)
+      ctx?.clearRect(0, 0, WAVE_W, WAVE_H)
+    }
+  }, [audioElement, levelStore, streamAnalyser])
 
   return <canvas aria-hidden="true" className="block h-4 w-[88px]" ref={canvasRef} />
 }
@@ -217,6 +232,7 @@ export function VoiceActivity({ state }: { state: VoiceActivityState }) {
 export function VoicePlaybackActivity() {
   const { t } = useI18n()
   const playback = useStore($voicePlayback)
+  const [levelStore] = useState(() => atom(0))
 
   if (playback.status === 'idle') {
     return null
@@ -242,6 +258,7 @@ export function VoicePlaybackActivity() {
       <div className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
         <OrbSlot
           fallback={preparing ? <Loader2 className={cn('animate-spin', iconSize.xs)} /> : <Volume2 className={iconSize.xs} />}
+          levelStore={levelStore}
           size={20}
           state={preparing ? 'thinking' : 'speaking'}
         />
@@ -249,7 +266,13 @@ export function VoicePlaybackActivity() {
 
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <span className="truncate font-medium text-foreground/85">{title}</span>
-        {!preparing && <PlaybackWaveform audioElement={playback.audioElement} />}
+        {!preparing && (
+          <PlaybackWaveform
+            audioElement={playback.audioElement}
+            levelStore={levelStore}
+            streamAnalyser={playback.streamAnalyser}
+          />
+        )}
       </div>
 
       <Button

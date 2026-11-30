@@ -300,17 +300,13 @@ function openClientDirectSpeechSession(tts: DirectTtsConfig, options: VoicePlayb
           return
         }
 
-        if (!started) {
-          started = true
-          setVoicePlaybackState(currentState('speaking', options))
-        }
-
         const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }))
-
+        const audio = new Audio(url)
         try {
           await new Promise<void>((resolve, reject) => {
-            const audio = new Audio(url)
+            started = true
             playing = audio
+            setVoicePlaybackState(currentState('speaking', options, audio))
             audio.addEventListener('ended', () => resolve(), { once: true })
             audio.addEventListener('error', () => reject(new Error('Playback failed')), { once: true })
             void audio.play().catch(reject)
@@ -320,6 +316,9 @@ function openClientDirectSpeechSession(tts: DirectTtsConfig, options: VoicePlayb
 
           return
         } finally {
+          if ($voicePlayback.get().audioElement === audio) {
+            setVoicePlaybackState(currentState('speaking', options))
+          }
           playing = null
           URL.revokeObjectURL(url)
         }
@@ -394,6 +393,7 @@ function openSpeechStream(wsUrl: string, options: VoicePlaybackOptions): SpeechS
   ws.binaryType = 'arraybuffer'
 
   let context: AudioContext | null = null
+  let streamAnalyser: AnalyserNode | undefined
   let streamRate = 24_000
   let nextStartAt = 0
   let carry: null | Uint8Array = null
@@ -484,7 +484,7 @@ function openSpeechStream(wsUrl: string, options: VoicePlaybackOptions): SpeechS
 
     const source = context.createBufferSource()
     source.buffer = buffer
-    source.connect(context.destination)
+    source.connect(streamAnalyser ?? context.destination)
 
     const startAt = Math.max(context.currentTime + 0.05, nextStartAt)
     source.start(startAt)
@@ -492,7 +492,7 @@ function openSpeechStream(wsUrl: string, options: VoicePlaybackOptions): SpeechS
 
     if (!started) {
       started = true
-      setVoicePlaybackState(currentState('speaking', options))
+      setVoicePlaybackState({ ...currentState('speaking', options), streamAnalyser })
     }
   }
 
@@ -518,6 +518,10 @@ function openSpeechStream(wsUrl: string, options: VoicePlaybackOptions): SpeechS
     if (frame.type === 'start') {
       streamRate = frame.sample_rate || 24_000
       context = new AudioContext()
+      streamAnalyser = context.createAnalyser()
+      streamAnalyser.fftSize = 512
+      streamAnalyser.smoothingTimeConstant = 0.65
+      streamAnalyser.connect(context.destination)
 
       // Autoplay policy can hand back a suspended context when playback wasn't
       // started by a user gesture (e.g. a wake-word-started voice turn). Resume

@@ -119,8 +119,7 @@ export function useVoiceLiveConversation({
   const voiceCopy = t.notifications.voice
   const [status, setStatus] = useState<ConversationStatus>('idle')
   const [muted, setMuted] = useState(false)
-  // Level is a coarse speaking/quiet signal here, but it shares the composer's
-  // level-store contract so the meter never lands in ChatBar's render path.
+  // The remote audio probe publishes outside ChatBar's render path.
   // Lazily initialized inside the ref: useRef(atom(0)) would allocate and
   // discard an atom on every render of the composer.
   const levelStoreRef = useRef<WritableAtom<number> | null>(null)
@@ -287,6 +286,8 @@ export function useVoiceLiveConversation({
           }
 
           sessionRef.current = null
+          speakingRef.current = false
+          levelStore.set(0)
           setDelegation(null)
           setStatus('idle')
 
@@ -338,10 +339,16 @@ export function useVoiceLiveConversation({
         onError: (message, fatal) => {
           notify({ kind: fatal ? 'error' : 'warning', message, title: voiceCopy.liveError })
         },
+        onOutputLevel: level => {
+          if (sessionRef.current === session) {
+            levelStore.set(level)
+          }
+        },
         onSpeakingChange: speaking => {
-          speakingRef.current = speaking
-          levelStore.set(speaking ? 0.6 : 0)
-          refreshStatus()
+          if (sessionRef.current === session) {
+            speakingRef.current = speaking
+            refreshStatus()
+          }
         }
       },
       ownerRef.current

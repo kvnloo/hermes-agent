@@ -9,6 +9,7 @@ export interface VoicePlaybackState {
   sequence: number
   source: VoicePlaybackSource | null
   status: VoicePlaybackStatus
+  streamAnalyser?: AnalyserNode
 }
 
 export const $voicePlayback = atom<VoicePlaybackState>({

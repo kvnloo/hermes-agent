@@ -1,6 +1,7 @@
 import { useStore } from '@nanostores/react'
 import type { ReadableAtom } from 'nanostores'
 
+import { OrbSlot } from '@/components/orb/orb-slot'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
@@ -40,6 +41,7 @@ const keepEditorFocus = (event: { preventDefault: () => void }) => {
 interface ConversationProps {
   active: boolean
   levelStore: ReadableAtom<number>
+  liveOutputLevel?: ReadableAtom<number>
   muted: boolean
   status: ConversationStatus
   onEnd: () => void
@@ -296,6 +298,7 @@ function HudWindowButtons() {
 function ConversationPill({
   disabled,
   levelStore,
+  liveOutputLevel,
   muted,
   onEnd,
   onStopTurn,
@@ -366,7 +369,20 @@ function ConversationPill({
         }}
         type="button"
       >
-        <ConversationIndicator levelStore={levelStore} listening={listening} speaking={speaking} />
+        {speaking ? (
+          liveOutputLevel ? (
+            <OrbSlot
+              fallback={<Loader2 className={cn('animate-spin', iconSize.xs)} />}
+              levelStore={liveOutputLevel}
+              size={12}
+              state="speaking"
+            />
+          ) : (
+            <Loader2 className={cn('animate-spin', iconSize.xs)} />
+          )
+        ) : (
+          <ConversationIndicator levelStore={levelStore} listening={listening} />
+        )}
         <span>{c.endShort}</span>
       </Button>
       <span className="sr-only" role="status">
@@ -376,22 +392,10 @@ function ConversationPill({
   )
 }
 
-function ConversationIndicator({
-  levelStore,
-  listening,
-  speaking
-}: {
-  levelStore: ReadableAtom<number>
-  listening: boolean
-  speaking: boolean
-}) {
+function ConversationIndicator({ levelStore, listening }: { levelStore: ReadableAtom<number>; listening: boolean }) {
   // Only the indicator subscribes to the audio meter. The level used to be
   // React state in ChatBar, so every meter report re-rendered the composer.
   const level = useStore(levelStore)
-
-  if (speaking) {
-    return <Loader2 className={cn('animate-spin', iconSize.xs)} />
-  }
 
   const bars = [0.55, 0.85, 1, 0.85, 0.55]
   const normalized = Math.max(0, Math.min(level, 1))
