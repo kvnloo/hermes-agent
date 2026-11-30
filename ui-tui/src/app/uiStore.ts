@@ -3,6 +3,7 @@ import { atom, computed } from 'nanostores'
 import { MOUSE_TRACKING } from '../config/env.js'
 import { ZERO } from '../domain/usage.js'
 import { t } from '../i18n/runtime.js'
+import { DEFAULT_GLYPH_PRESET } from '../lib/glyphs.js'
 import { bootTheme } from '../lib/themeBoot.js'
 import { DEFAULT_THEME } from '../theme.js'
 
@@ -20,6 +21,7 @@ const buildUiState = (): UiState => ({
   detailsMode: 'collapsed',
   detailsModeCommandOverride: false,
   focusView: false,
+  glyphPreset: DEFAULT_GLYPH_PRESET,
   indicatorStyle: DEFAULT_INDICATOR_STYLE,
   info: null,
   liveSessionCount: 0,

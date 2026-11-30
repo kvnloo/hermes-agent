@@ -6,6 +6,7 @@ import spinners, { type BrailleSpinnerName } from 'unicode-animations'
 import { THINKING_COT_MAX } from '../config/limits.js'
 import { sectionMode } from '../domain/details.js'
 import { useT } from '../i18n/useT.js'
+import { type ChromeGlyphs, useChromeGlyphs } from '../lib/glyphs.js'
 import {
   buildSubagentTree,
   fmtTokens,
@@ -53,8 +54,8 @@ type TreeRails = readonly boolean[]
 
 const nextTreeRails = (rails: TreeRails, branch: TreeBranch) => [...rails, branch === 'mid']
 
-const treeLead = (rails: TreeRails, branch: TreeBranch) =>
-  `${rails.map(on => (on ? '│ ' : '  ')).join('')}${branch === 'mid' ? '├─ ' : '└─ '}`
+const treeLead = (rails: TreeRails, branch: TreeBranch, glyphs: ChromeGlyphs) =>
+  `${rails.map(on => (on ? glyphs.treePipe : '  ')).join('')}${branch === 'mid' ? glyphs.treeMid : glyphs.treeLast}`
 
 // ── Primitives ───────────────────────────────────────────────────────
 
@@ -73,7 +74,8 @@ function TreeRow({
   stemDim?: boolean
   t: Theme
 }) {
-  const lead = treeLead(rails, branch)
+  const glyphs = useChromeGlyphs()
+  const lead = treeLead(rails, branch, glyphs)
 
   return (
     <Box>
@@ -247,12 +249,13 @@ function Chevron({
   title: string
   tone?: 'dim' | 'error' | 'warn'
 }) {
+  const glyphs = useChromeGlyphs()
   const color = tone === 'error' ? t.color.error : tone === 'warn' ? t.color.warn : t.color.muted
 
   return (
     <Box onClick={(e: any) => onClick(!!e?.shiftKey || !!e?.ctrlKey)}>
       <Text color={color} dim={tone === 'dim'}>
-        <Text color={t.color.accent}>{open ? '▾ ' : '▸ '}</Text>
+        <Text color={t.color.accent}>{open ? glyphs.disclosureOpen : glyphs.disclosureClosed}</Text>
         {title}
         {typeof count === 'number' ? ` (${count})` : ''}
         {suffix ? (
@@ -295,6 +298,7 @@ function SubagentAccordion({
   t: Theme
 }) {
   const T = useT().chatBits.thinking
+  const glyphs = useChromeGlyphs()
   const [open, setOpen] = useState(expanded)
   const [deep, setDeep] = useState(expanded)
   const [openThinking, setOpenThinking] = useState(expanded)
@@ -467,7 +471,7 @@ function SubagentAccordion({
               color={t.color.text}
               content={
                 <>
-                  <Text color={t.color.tool}>● </Text>
+                  <Text color={t.color.tool}>{glyphs.toolBullet}</Text>
                   {line}
                 </>
               }
@@ -727,6 +731,7 @@ export const ToolTrail = memo(function ToolTrail({
   activity?: ActivityItem[]
 }) {
   const T = useT().chatBits.thinking
+  const glyphs = useChromeGlyphs()
 
   const visible = useMemo(
     () => ({
@@ -924,7 +929,7 @@ export const ToolTrail = memo(function ToolTrail({
   }
 
   for (const item of activity.slice(-4)) {
-    const glyph = item.tone === 'error' ? '✗' : item.tone === 'warn' ? '!' : '·'
+    const glyph = item.tone === 'error' ? glyphs.error : item.tone === 'warn' ? glyphs.warn : glyphs.info
     const color = item.tone === 'error' ? t.color.error : item.tone === 'warn' ? t.color.warn : t.color.muted
     meta.push({ color, content: `${glyph} ${item.text}`, dimColor: item.tone === 'info', key: `a-${item.id}` })
   }
@@ -989,7 +994,7 @@ export const ToolTrail = memo(function ToolTrail({
       <Box flexDirection="column">
         {alerts.map(i => (
           <Text color={i.tone === 'error' ? t.color.error : t.color.warn} key={`ha-${i.id}`}>
-            {i.tone === 'error' ? '✗' : '!'} {i.text}
+            {i.tone === 'error' ? glyphs.error : glyphs.warn} {i.text}
           </Text>
         ))}
       </Box>
@@ -1062,7 +1067,7 @@ export const ToolTrail = memo(function ToolTrail({
           }}
         >
           <Text color={t.color.muted} dim={!thinkingLive}>
-            <Text color={t.color.accent}>{openThinking ? '▾ ' : '▸ '}</Text>
+            <Text color={t.color.accent}>{openThinking ? glyphs.disclosureOpen : glyphs.disclosureClosed}</Text>
             {thinkingLive ? (
               <Text bold color={t.color.text}>
                 {T.thinking}
@@ -1135,7 +1140,7 @@ export const ToolTrail = memo(function ToolTrail({
                   color={group.color}
                   content={
                     <>
-                      <Text color={t.color.tool}>● </Text>
+                      <Text color={t.color.tool}>{glyphs.toolBullet}</Text>
                       {toolLabel(group)}
                       {isDelegateGroup ? (
                         <Text color={t.color.statusFg} dim>

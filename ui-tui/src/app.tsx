@@ -8,10 +8,11 @@ import { useProgramResume } from './app/useProgramResume.js'
 import { useProgramStatus } from './app/useProgramStatus.js'
 import { AppLayout } from './components/appLayout.js'
 import type { GatewayClient } from './gatewayClient.js'
+import { GlyphProvider } from './lib/glyphs.js'
 
 export function App({ gw }: { gw: GatewayClient }) {
   const { appActions, appComposer, appProgress, appStatus, appTranscript, gateway } = useMainApp(gw)
-  const { mouseTracking } = useStore($uiState)
+  const { glyphPreset, mouseTracking } = useStore($uiState)
   const { stdout } = useStdout()
 
   useProgramStatus(stdout)
@@ -19,14 +20,16 @@ export function App({ gw }: { gw: GatewayClient }) {
 
   return (
     <GatewayProvider value={gateway}>
-      <AppLayout
-        actions={appActions}
-        composer={appComposer}
-        mouseTracking={mouseTracking}
-        progress={appProgress}
-        status={appStatus}
-        transcript={appTranscript}
-      />
+      <GlyphProvider preset={glyphPreset}>
+        <AppLayout
+          actions={appActions}
+          composer={appComposer}
+          mouseTracking={mouseTracking}
+          progress={appProgress}
+          status={appStatus}
+          transcript={appTranscript}
+        />
+      </GlyphProvider>
     </GatewayProvider>
   )
 }

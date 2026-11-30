@@ -194,6 +194,21 @@ display:
 
 Or in-session: `/statusbar indicator emoji` (etc.). Styles ship with matched glyph widths so the rest of the status bar doesn't jitter on rotation.
 
+## Glyph presets
+
+The transcript chrome (disclosure arrows, activity-tree rails and branches, tool bullets, and the activity and alert markers) draws from one of three glyph tiers. This is independent of the busy indicator above: the preset picks symbols, the indicator style picks the animation.
+
+```yaml
+display:
+  tui_glyph_preset: unicode   # nerd | unicode | ascii
+```
+
+- `unicode` (default) uses portable box-drawing and geometric symbols.
+- `nerd` uses Nerd Font / Font Awesome glyphs for disclosure and status markers; it needs a Nerd Font in your terminal.
+- `ascii` keeps the chrome to 7-bit characters for terminals and fonts without Unicode box drawing.
+
+An unknown value falls back to `unicode`. A config change applies live; no restart is needed. Status-bar icons and a few other decorative symbols are not on the preset yet.
+
 ## Auto-resume
 
 By default, `hermes --tui` starts a fresh session each launch. To re-attach to the most recent TUI session automatically (useful when your terminal or SSH connection drops unexpectedly), opt in:
