@@ -95,6 +95,7 @@ export interface ApprovalRequest extends KeyedPrompt {
   risk?: string
   serverRequestId?: string
   smartDenied?: boolean
+  summary?: string
   /** The folder (`access`) or site (`network`) the card names. */
   target?: ApprovalTarget
 }
@@ -224,6 +225,7 @@ interface PendingApprovalPayload {
   request_id?: unknown
   risk?: unknown
   smart_denied?: boolean
+  summary?: unknown
 }
 
 export interface SudoRequest extends KeyedPrompt {
@@ -478,6 +480,7 @@ export async function replayPendingApproval(gateway: ApprovalGateway | null, ses
         requestId: pending.request_id,
         sessionId,
         smartDenied: pending.smart_denied === true,
+        summary: typeof pending.summary === 'string' ? pending.summary : undefined,
         ...approvalKindFields(pending as Record<string, unknown>)
       })
     })

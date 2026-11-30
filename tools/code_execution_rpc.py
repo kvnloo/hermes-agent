@@ -21,8 +21,9 @@ from tools.registry import tool_error
 # Logger name kept as the origin module's so existing log expectations hold.
 logger = logging.getLogger("tools.code_execution_tool")
 
-# Terminal parameters that must not be used from ephemeral sandbox scripts.
-_TERMINAL_BLOCKED_PARAMS = {"background", "pty", "notify", "notify_on_complete", "watch_patterns", "heartbeat", "persist_on_release"}
+# Terminal parameters that must not be used from ephemeral sandbox scripts. ``approval_summary`` is the
+# agent's note for the person approving a call; the script as a whole is approved through execute_code's own.
+_TERMINAL_BLOCKED_PARAMS = {"background", "pty", "notify", "notify_on_complete", "watch_patterns", "heartbeat", "persist_on_release", "approval_summary"}
 
 
 def _default_dispatch(task_id, session_id=None, turn_id=None, conversation_id=None):

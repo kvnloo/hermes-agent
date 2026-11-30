@@ -109,6 +109,7 @@
     "assistant.approval.access.readWrite",
     "assistant.approval.access.timedOut",
     "assistant.approval.access.title",
+    "assistant.approval.agentSummary",
     "assistant.approval.allow",
     "assistant.approval.allowHint",
     "assistant.approval.allowSession",

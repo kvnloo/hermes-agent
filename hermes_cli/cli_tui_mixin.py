@@ -167,8 +167,12 @@ class CLITuiMixin:
         show_full = state.get("show_full", False)
         title = t("cli.tui.approval_title")
 
-        preview_lines = wrap(description, 60)
-        preview_lines.extend(wrap(command, 60))
+        summary = state.get("summary")
+        collapsed = bool(summary and "view" in choices and not show_full)
+        lead = f"Agent summary: {summary}" if summary else ""
+        preview_lines = wrap(description, 60) + wrap(lead, 60)
+        if not collapsed:
+            preview_lines.extend(wrap(command, 60))
         for i, choice in enumerate(choices):
             prefix = '❯ ' if i == selected else '  '
             label = _approval_choice_label(choice)
@@ -177,8 +181,8 @@ class CLITuiMixin:
         inner_text_width = max(8, box_width - 2)
 
         # Pre-wrap the mandatory content — command + choices must always render.
-        cmd_wrapped = wrap(command, inner_text_width)
-        if not show_full and "view" in choices and len(cmd_wrapped) > 4:
+        cmd_wrapped = wrap(lead if collapsed else command, inner_text_width)
+        if not collapsed and not show_full and "view" in choices and len(cmd_wrapped) > 4:
             cmd_wrapped = cmd_wrapped[:3] + wrap(
                 t("cli.tui.approval_choose_full", label=t("cli.tui.approval_view")), inner_text_width)
         choice_labels = [

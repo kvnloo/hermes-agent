@@ -586,6 +586,13 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
   const showsDescription = !hasCommand || SYNTHETIC_COMMAND_RE.test(request.command.trim())
 
   const details = showsDescription ? request.description.trim() : request.command.trim()
+  const summary = showsDescription ? '' : request.summary?.trim()
+
+  const detailsBlock = (
+    <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-xs leading-relaxed text-(--ui-text-primary)">
+      {details}
+    </pre>
+  )
 
   return (
     <article
@@ -606,11 +613,20 @@ const CommandApprovalCard: FC<ApprovalCardProps> = ({ request, total, position, 
           </span>
         )}
       </div>
-      {details.length > 0 && (
-        <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words px-2.5 py-2 font-mono text-xs leading-relaxed text-(--ui-text-primary)">
-          {details}
-        </pre>
+      {summary && (
+        <p aria-label={copy.agentSummary} className="m-0 break-words px-2.5 pt-2 text-sm font-medium">
+          {summary}
+        </p>
       )}
+      {summary && request.description.trim() && (
+        <p className="m-0 break-words px-2.5 py-1 text-xs text-(--ui-text-secondary)">{request.description.trim()}</p>
+      )}
+      {summary ? (
+        <details className="px-2.5 text-xs text-(--ui-text-secondary)">
+          <summary className="cursor-pointer" role="button">{copy.commandDetails}</summary>
+          {detailsBlock}
+        </details>
+      ) : details.length > 0 ? detailsBlock : null}
       <div className="flex items-center justify-end gap-1.5 px-2 pb-2 pt-1" data-slot="tool-approval-actions">
         <Button data-approval-deny="" disabled={busy} onClick={() => void respond('deny')} size="sm" variant="text">
           {submitting === 'deny' ? <Loader2 className="size-3 animate-spin" /> : copy.reject}

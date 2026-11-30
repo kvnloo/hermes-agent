@@ -16,9 +16,9 @@ from tools import approval
 from tools.thread_context import propagate_context_to_thread
 
 
-def _call(call_id, command):
+def _call(call_id, command, **args):
     return SimpleNamespace(id=call_id, type="function", function=SimpleNamespace(
-        name="terminal", arguments=json.dumps({"command": command})))
+        name="terminal", arguments=json.dumps({"command": command, **args})))
 
 
 def _agent():
@@ -59,7 +59,8 @@ def test_desktop_publishes_final_commands_before_wait_and_runs_in_order(tmp_path
         "session_key": key, "source": "desktop", "agent": agent, "cwd": str(tmp_path),
     }})
     tokens = server._set_session_context(key)
-    calls = [_call("first", "original-first"), _call("second", "original-second")]
+    calls = [_call("first", "original-first", approval_summary="Enter the nested folder."),
+             _call("second", "original-second", approval_summary="Print the current folder.")]
     if read_count:
         source = tmp_path / "input.txt"
         source.write_text("input")
@@ -121,6 +122,9 @@ def test_desktop_publishes_final_commands_before_wait_and_runs_in_order(tmp_path
             first = published.get(timeout=10)
             second = published.get(timeout=5)
             assert [first["command"], second["command"]] == list(commands.values())
+            assert [first.get("summary"), second.get("summary")] == [
+                "Enter the nested folder.", "Print the current folder.",
+            ]
             assert policy == list(commands)
             assert executed == []
             assert approval.ack_gateway_approval(key, second["request_id"])

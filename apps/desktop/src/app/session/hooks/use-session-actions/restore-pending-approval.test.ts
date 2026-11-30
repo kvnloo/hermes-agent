@@ -64,6 +64,23 @@ describe('restorePendingApproval', () => {
     ])
   })
 
+  it('restores the agent summary that came with a command approval', () => {
+    const pending = {
+      command: 'osascript setup.scpt',
+      description: 'Runs a script that can control apps.',
+      request_id: 'apr-sum',
+      summary: 'Configure the app. Restore settings from backup to undo.'
+    }
+
+    expect(restorePendingApproval(resumed(pending), 's1')).toBe(true)
+    expect(sessionApprovalRequests('s1').get()).toEqual([
+      expect.objectContaining({
+        requestId: 'apr-sum',
+        summary: 'Configure the app. Restore settings from backup to undo.'
+      })
+    ])
+  })
+
   it('restores a command approval and says that the turn waits on it', () => {
     const pending = { command: 'rm -rf build', description: 'delete the build folder', request_id: 'apr-1' }
 

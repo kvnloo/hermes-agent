@@ -7,6 +7,7 @@ export interface ApprovalCopy {
   run: string
   command: string
   commandDetails: string
+  agentSummary: string
   moreOptions: string
   allowSession: string
   alwaysAllowMenu: string

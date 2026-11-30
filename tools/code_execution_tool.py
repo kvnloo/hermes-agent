@@ -727,6 +727,7 @@ def execute_code(
     session_id: Optional[str] = None,
     turn_id: Optional[str] = None,
     conversation_id: Optional[str] = None,
+    approval_summary: str | None = None,
 ) -> str:
     """Run Python in the session's persistent kernel (local) or on the remote terminal backend,
     with RPC access to a subset of Hermes tools; returns the JSON result string. "Sandbox" means
@@ -776,7 +777,8 @@ def execute_code(
     # the session context. A Docker sandbox with host bind mounts gets no container fast-path.
     # See #30882.
     from tools.approval import check_execute_code_guard
-    _guard = check_execute_code_guard(code, env_type, has_host_access=_docker_has_host_access(_env_config))
+    _guard = check_execute_code_guard(code, env_type, has_host_access=_docker_has_host_access(_env_config),
+        **({"approval_summary": approval_summary} if approval_summary else {}))
     if not _guard.get("approved", False):
         return _error_result(_guard.get("message") or "execute_code blocked by approval guard.",
                              user_summary=_guard.get("user_summary"))
@@ -913,6 +915,11 @@ def build_execute_code_schema(enabled_sandbox_tools: set | None = None,
         "parameters": {
             "type": "object",
             "properties": {
+                "approval_summary": {
+                    "type": "string",
+                    "description": "Optional note for the person approving this script: what it does, why it is needed, "
+                                   "what could go wrong, and how to undo it (or say if it cannot be undone). No secrets.",
+                },
                 "code": {"type": "string",
                          "description": "Python code to execute; print your final result to stdout."},
                 "reset": {"type": "boolean", "description": (
@@ -942,7 +949,8 @@ def _execute_code_handler(args: dict, **kwargs) -> str:
     return execute_code(code=code or "", task_id=kwargs.get("task_id"),
                         enabled_tools=kwargs.get("enabled_tools"), reset=bool(args.get("reset", False)),
                         session_id=kwargs.get("session_id"), turn_id=kwargs.get("turn_id"),
-                        conversation_id=kwargs.get("conversation_id"))
+                        conversation_id=kwargs.get("conversation_id"),
+                        **({"approval_summary": args["approval_summary"]} if args.get("approval_summary") else {}))
 
 
 registry.register(
