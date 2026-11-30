@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "ターン完了 · 自由に確認できます 
 hubs.agents.hint.controls: " · e ステア · t 追跡 · x 停止 · X サブツリー · p {0}"
 hubs.agents.hint.controlsLocked: " · 操作ロック中"
 hubs.agents.hint.detail: "↑↓/jk スクロール · PgUp/PgDn ページ · g/G 先頭/末尾 · Esc/← 一覧へ戻る{0} · q 閉じる"
+hubs.agents.hint.expandFull: " · F 全画面"
 hubs.agents.hint.footerLive: "Enter/t 追跡 · d 詳細 · e ステア · x 停止 · Esc 戻る"
 hubs.agents.hint.footerReplay: "Enter/d 詳細 · e ステア · x 停止 · Esc 戻る"
 hubs.agents.hint.history: " · [ / ] 履歴 {0}/{1}"

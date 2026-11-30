@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "턴 완료 · 자유롭게 살펴보세요 · q
 hubs.agents.hint.controls: " · e 조정 · t 출력 보기 · x 중지 · X 하위 트리 · p {0}"
 hubs.agents.hint.controlsLocked: " · 조작 잠김"
 hubs.agents.hint.detail: "↑↓/jk 스크롤 · PgUp/PgDn 페이지 · g/G 맨 위/맨 아래 · Esc/← 목록으로{0} · q 닫기"
+hubs.agents.hint.expandFull: " · F 전체 화면"
 hubs.agents.hint.footerLive: "Enter/t 출력 보기 · d 상세 · e 조정 · x 중지 · Esc 뒤로"
 hubs.agents.hint.footerReplay: "Enter/d 상세 · e 조정 · x 중지 · Esc 뒤로"
 hubs.agents.hint.history: " · [ / ] 기록 {0}/{1}"

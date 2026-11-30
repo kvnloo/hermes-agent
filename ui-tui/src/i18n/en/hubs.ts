@@ -113,6 +113,8 @@ export const hubsEn = {
         controlsLocked: ' · controls locked',
         // {0} is `pause` / `resume` below
         controls: (pauseVerb: string) => ` · e steer · t tail · x stop · X subtree · p ${pauseVerb}`,
+        // appended to `controls` while the roster is a bottom card over the transcript
+        expandFull: ' · F full',
         pause: 'pause',
         resume: 'resume',
         footerReplay: 'Enter/d detail · e steer · x stop · Esc back',

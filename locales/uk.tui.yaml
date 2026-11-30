@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "хід завершено · перегляда
 hubs.agents.hint.controls: " · e скерувати · t стежити · x стоп · X піддерево · p {0}"
 hubs.agents.hint.controlsLocked: " · керування заблоковано"
 hubs.agents.hint.detail: "↑↓/jk прокрутка · PgUp/PgDn сторінка · g/G верх/низ · Esc/← до списку{0} · q закрити"
+hubs.agents.hint.expandFull: " · F на весь екран"
 hubs.agents.hint.footerLive: "Enter/t стежити · d деталі · e скерувати · x стоп · Esc назад"
 hubs.agents.hint.footerReplay: "Enter/d деталі · e скерувати · x стоп · Esc назад"
 hubs.agents.hint.history: " · [ / ] історія {0}/{1}"

@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "seal críochnaithe · scrúdaigh go réidh · q
 hubs.agents.hint.controls: " · e stiúir · t lean · x stop · X fochrann · p {0}"
 hubs.agents.hint.controlsLocked: " · rialtáin glasáilte"
 hubs.agents.hint.detail: "↑↓/jk scrollaigh · PgUp/PgDn leathanach · g/G barr/bun · Esc/← siar chuig an liosta{0} · q dún"
+hubs.agents.hint.expandFull: " · F lán"
 hubs.agents.hint.footerLive: "Enter/t lean · d sonraí · e stiúir · x stop · Esc siar"
 hubs.agents.hint.footerReplay: "Enter/d sonraí · e stiúir · x stop · Esc siar"
 hubs.agents.hint.history: " · [ / ] stair {0}/{1}"

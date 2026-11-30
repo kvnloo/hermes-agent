@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "tur bitti · serbestçe inceleyin · kapatmak i
 hubs.agents.hint.controls: " · e yönlendir · t izle · x durdur · X alt ağaç · p {0}"
 hubs.agents.hint.controlsLocked: " · kontroller kilitli"
 hubs.agents.hint.detail: "↑↓/jk kaydır · PgUp/PgDn sayfa · g/G üst/alt · Esc/← listeye dön{0} · q kapat"
+hubs.agents.hint.expandFull: " · F tam ekran"
 hubs.agents.hint.footerLive: "Enter/t izle · d ayrıntı · e yönlendir · x durdur · Esc geri"
 hubs.agents.hint.footerReplay: "Enter/d ayrıntı · e yönlendir · x durdur · Esc geri"
 hubs.agents.hint.history: " · [ / ] geçmiş {0}/{1}"

@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "انتهى الدور · تصفّح بحرية 
 hubs.agents.hint.controls: " · e توجيه · t تتبّع · x إيقاف · X الشجرة الفرعية · p {0}"
 hubs.agents.hint.controlsLocked: " · عناصر التحكم مقفلة"
 hubs.agents.hint.detail: "↑↓/jk تمرير · PgUp/PgDn صفحة · g/G الأعلى/الأسفل · Esc/← رجوع إلى القائمة{0} · q إغلاق"
+hubs.agents.hint.expandFull: " · F ملء الشاشة"
 hubs.agents.hint.footerLive: "Enter/t تتبّع · d التفاصيل · e توجيه · x إيقاف · Esc رجوع"
 hubs.agents.hint.footerReplay: "Enter/d التفاصيل · e توجيه · x إيقاف · Esc رجوع"
 hubs.agents.hint.history: " · [ / ] السجل {0}/{1}"

@@ -48,7 +48,7 @@ export const chromeEn = {
     applyCompletion: 'apply completion',
     arrows: 'completions / queue edit / history',
     sessionSwitcher: 'open live session switcher (deletes queued message while editing)',
-    expandAgents: 'expand live agents (keeps your draft)',
+    expandAgents: 'agents roster over the transcript (keeps your draft; F = full height)',
     pasteExpand: 'expand / collapse a pasted-text chip (sent pastes when the composer has none)',
     collapseAgents: 'collapse / restore live agent preview',
     modelPicker: 'open model picker (keeps your draft; applies to next turn mid-stream)',

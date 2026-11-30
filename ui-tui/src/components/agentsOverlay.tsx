@@ -638,7 +638,15 @@ function DiffView({
 
 // ── Main overlay ─────────────────────────────────────────────────────
 
-export function AgentsOverlay({ gw, initialHistoryIndex = 0, onClose, t }: AgentsOverlayProps) {
+export function AgentsOverlay({
+  gw,
+  initialHistoryIndex = 0,
+  layoutMode = 'full',
+  maxRows,
+  onClose,
+  onExpand,
+  t
+}: AgentsOverlayProps) {
   const T = useT().hubs.agents
   const liveSubagents = useAgentRoster()
   const delegation = useStore($delegationState)
@@ -691,7 +699,7 @@ export function AgentsOverlay({ gw, initialHistoryIndex = 0, onClose, t }: Agent
     rows: rowsH,
     start: listWindowStart,
     timelineRows
-  } = rosterViewport((stdout?.rows ?? 24) - (flash ? 1 : 0), rows.length, cursor)
+  } = rosterViewport((maxRows ?? stdout?.rows ?? 24) - (flash ? 1 : 0), rows.length, cursor)
 
   // ── Effects ────────────────────────────────────────────────────────
 
@@ -824,6 +832,11 @@ export function AgentsOverlay({ gw, initialHistoryIndex = 0, onClose, t }: Agent
 
     if (key.ctrl && ch === 't') {
       return closeWithCleanup()
+    }
+
+    // Explicit full-height expand from the bottom card.
+    if (layoutMode === 'overlay' && onExpand && ch === 'F' && !key.ctrl && !key.meta) {
+      return onExpand()
     }
 
     if (ch === 'e' && selected && sid && !replayMode) {
@@ -967,7 +980,8 @@ export function AgentsOverlay({ gw, initialHistoryIndex = 0, onClose, t }: Agent
 
   const controlsHint = replayMode
     ? T.hint.controlsLocked
-    : T.hint.controls(delegation.paused ? T.hint.resume : T.hint.pause)
+    : T.hint.controls(delegation.paused ? T.hint.resume : T.hint.pause) +
+      (layoutMode === 'overlay' && onExpand ? T.hint.expandFull : '')
 
   // ── Rendering ──────────────────────────────────────────────────────
 
@@ -1076,9 +1090,17 @@ export function AgentsOverlay({ gw, initialHistoryIndex = 0, onClose, t }: Agent
 interface AgentsOverlayProps {
   gw: GatewayClient
   initialHistoryIndex?: number
+  /** Bottom card over the live transcript, or the full-height roster. */
+  layoutMode?: 'full' | 'overlay'
+  /** Row budget for the context-overlay card; defaults to full terminal. */
+  maxRows?: number
   onClose: () => void
+  /** Promote the bottom card to the full-height roster. */
+  onExpand?: () => void
   t: Theme
 }
 
-export const closeAgentsOverlay = () => patchOverlayState({ agents: false })
-export const openAgentsOverlay = () => patchOverlayState({ agents: true })
+export const closeAgentsOverlay = () =>
+  patchOverlayState({ agents: false, agentsExpanded: false, agentsInitialHistoryIndex: 0 })
+export const openAgentsOverlay = () =>
+  patchOverlayState({ agents: true, agentsExpanded: false, agentsInitialHistoryIndex: 0 })

@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "ход завершён · можно своб�
 hubs.agents.hint.controls: " · e корректировать · t хвост · x стоп · X поддерево · p {0}"
 hubs.agents.hint.controlsLocked: " · управление заблокировано"
 hubs.agents.hint.detail: "↑↓/jk прокрутка · PgUp/PgDn страница · g/G начало/конец · Esc/← к списку{0} · q закрыть"
+hubs.agents.hint.expandFull: " · F во весь экран"
 hubs.agents.hint.footerLive: "Enter/t хвост · d подробности · e корректировать · x стоп · Esc назад"
 hubs.agents.hint.footerReplay: "Enter/d подробности · e корректировать · x стоп · Esc назад"
 hubs.agents.hint.history: " · [ / ] история {0}/{1}"

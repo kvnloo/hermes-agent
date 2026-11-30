@@ -465,6 +465,7 @@
   "hubs.agents.hint.controls",
   "hubs.agents.hint.controlsLocked",
   "hubs.agents.hint.detail",
+  "hubs.agents.hint.expandFull",
   "hubs.agents.hint.footerLive",
   "hubs.agents.hint.footerReplay",
   "hubs.agents.hint.history",

@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "kör befejezve · szabadon vizsgálható · q b
 hubs.agents.hint.controls: " · e irányítás · t követés · x leállítás · X részfa · p {0}"
 hubs.agents.hint.controlsLocked: " · vezérlés zárolva"
 hubs.agents.hint.detail: "↑↓/jk görgetés · PgUp/PgDn oldal · g/G eleje/vége · Esc/← vissza a listához{0} · q bezárás"
+hubs.agents.hint.expandFull: " · F teljes"
 hubs.agents.hint.footerLive: "Enter/t követés · d részletek · e irányítás · x leállítás · Esc vissza"
 hubs.agents.hint.footerReplay: "Enter/d részletek · e irányítás · x leállítás · Esc vissza"
 hubs.agents.hint.history: " · [ / ] előzmények {0}/{1}"

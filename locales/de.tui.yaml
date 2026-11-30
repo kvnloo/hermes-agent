@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "Zug beendet · frei inspizieren · q schließen
 hubs.agents.hint.controls: " · e lenken · t verfolgen · x stoppen · X Teilbaum · p {0}"
 hubs.agents.hint.controlsLocked: " · Steuerung gesperrt"
 hubs.agents.hint.detail: "↑↓/jk scrollen · PgUp/PgDn blättern · g/G Anfang/Ende · Esc/← zurück zur Liste{0} · q schließen"
+hubs.agents.hint.expandFull: " · F Vollbild"
 hubs.agents.hint.footerLive: "Enter/t verfolgen · d Details · e lenken · x stoppen · Esc zurück"
 hubs.agents.hint.footerReplay: "Enter/d Details · e lenken · x stoppen · Esc zurück"
 hubs.agents.hint.history: " · [ / ] Verlauf {0}/{1}"

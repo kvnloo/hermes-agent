@@ -477,6 +477,7 @@ hubs.agents.flash.turnFinished: "turno terminado · explora libremente · q para
 hubs.agents.hint.controls: " · e redirigir · t seguir · x detener · X subárbol · p {0}"
 hubs.agents.hint.controlsLocked: " · controles bloqueados"
 hubs.agents.hint.detail: "↑↓/jk desplazar · PgUp/PgDn página · g/G inicio/fin · Esc/← volver a la lista{0} · q cerrar"
+hubs.agents.hint.expandFull: " · F completo"
 hubs.agents.hint.footerLive: "Enter/t seguir · d detalle · e redirigir · x detener · Esc volver"
 hubs.agents.hint.footerReplay: "Enter/d detalle · e redirigir · x detener · Esc volver"
 hubs.agents.hint.history: " · [ / ] historial {0}/{1}"

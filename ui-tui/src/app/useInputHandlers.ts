@@ -365,7 +365,7 @@ const CTRL_CHORDS: Record<string, (composer: InputHandlerContext['composer']) =>
   // of messages already sent.
   p: ({ actions, state }) =>
     void (actions.togglePaste(getInputSelection()?.cursor ?? state.input.length) || togglePasteSections()),
-  t: () => patchOverlayState({ agents: true, agentsInitialHistoryIndex: 0 })
+  t: () => patchOverlayState({ agents: true, agentsExpanded: false, agentsInitialHistoryIndex: 0 })
 }
 
 /** Keys while the text pager (`overlay.pager`) is open: scroll, page, jump, close. */
@@ -557,7 +557,7 @@ export function useInputHandlers(ctx: InputHandlerContext): InputHandlerResult {
     }
 
     if (overlay.agents) {
-      return patchOverlayState({ agents: false })
+      return patchOverlayState({ agents: false, agentsExpanded: false })
     }
 
     if (overlay.journey) {
