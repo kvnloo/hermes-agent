@@ -172,6 +172,8 @@ class ManagedWorker:
         self.stopped_at = None
         # The gateway restart/shutdown reason when that stop (not a user's) signalled this worker.
         self.stop_cause = None
+        # The kanban card this worker is attempting (``_kanban_card_of``), or None for a chat turn.
+        self.kanban_card: dict | None = None
         self.writer = threading.Thread(target=self._write_controls, name='managed-control-writer', daemon=True)
         # One dedicated reader thread per worker (never the loop's shared default executor, which
         # parked pipe reads would exhaust). It reads one frame per demand, so the pipe keeps its
@@ -601,6 +603,14 @@ async def _settle_lost(authority, row, scope, recording):
         await tracked_write(authority, partial(lose_admission_worker, authority, row, scope))
 
 
+def _kanban_card_of(row):
+    """``{"board", "task_id", "run_id"}`` when this turn is a kanban card attempt, else None: lets a
+    forced restart name the cards it is about to interrupt (t_b5830724)."""
+    payload = row.get('payload') if isinstance(row, dict) else None
+    card = payload.get('kanban_card_v1') if isinstance(payload, dict) else None
+    return dict(card) if isinstance(card, dict) and card.get('task_id') else None
+
+
 async def _spawn_registered_worker(authority, ref, row):
     """Spawn the turn's child and register it for Stops: ``(worker, process)``, or None when the spawn was cancelled (the
     interrupted result is already recorded). The generation stays marked spawning until registration."""
@@ -624,6 +634,7 @@ async def _spawn_registered_worker(authority, ref, row):
         spawning.pop(ref.session_id, None)
         raise
     worker = ManagedWorker(process)
+    worker.kanban_card = _kanban_card_of(row)
     if log_path is not None:
         worker.drain_stderr(log_path)
     workers = getattr(authority, '_managed_workers', None)

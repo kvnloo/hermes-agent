@@ -1050,12 +1050,41 @@ class _DeadWorker:
     terminal_provider: bool = False
     """``KANBAN_TERMINAL_PROVIDER_EXIT_CODE``: the provider rejected the worker's
     credential/model — trips the breaker on this first occurrence."""
+    owner_restart: bool = False
+    """The owner's gateway restart/stop interrupted the attempt (``owner_restart_interrupted``):
+    requeued to the source phase as ``reclaimed``, never charged to the breaker."""
 
     @property
     def run_outcome(self) -> str:
         # A rate-limited requeue is recorded as ``rate_limited`` so board history
         # doesn't show a phantom crash for a quota wall.
+        if self.owner_restart:
+            return "reclaimed"
         return "rate_limited" if self.rate_limited else "crashed"
+
+    def mark_owner_restart(self) -> None:
+        self.owner_restart = True
+        self.event_kind = "reclaimed"
+        self.event_payload["owner_restart"] = True
+        head, sep, output = self.error_text.partition(WORKER_OUTPUT_SEP)
+        self.error_text = (f"{head}: its gateway restart interrupted the attempt; requeued without "
+                           f"counting a failure{sep}{output}")
+
+
+# A card whose own work keeps restarting its gateway (or a gateway in a restart loop) must not be
+# requeued for free forever: past this many owner-restart requeues in the window, the attempt is
+# booked as an ordinary crash and the breaker applies again.
+OWNER_RESTART_REQUEUE_LIMIT = 3
+OWNER_RESTART_WINDOW_SECONDS = 6 * 3600
+
+
+def _owner_restart_requeues(conn: sqlite3.Connection, task_id: str) -> int:
+    """Owner-restart requeues this card already got inside ``OWNER_RESTART_WINDOW_SECONDS``."""
+    rows = conn.execute(
+        "SELECT metadata FROM task_runs WHERE task_id = ? AND outcome = 'reclaimed' AND ended_at >= ?",
+        (task_id, int(time.time()) - OWNER_RESTART_WINDOW_SECONDS),
+    ).fetchall()
+    return sum(1 for row in rows if _kb._json_dict(row["metadata"]).get("owner_restart"))
 
 
 def _classify_dead_worker(
@@ -1154,6 +1183,8 @@ class _CrashSweep:
 
     crashed: list[str] = field(default_factory=list)
     rate_limited: list[str] = field(default_factory=list)
+    # Requeued after their owner's gateway restart, uncounted (``_DeadWorker.owner_restart``).
+    owner_restarted: list[str] = field(default_factory=list)
     # ``(task_id, pid, claimer, dead_worker)``: accounted after the txn via
     # ``_record_task_failure`` (needs its own write_txn).
     crash_details: list[tuple[str, int, str, _DeadWorker]] = field(default_factory=list)
@@ -1172,7 +1203,9 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             "WHERE status = 'running' AND worker_pid IS NOT NULL"
         ).fetchall()
         host_prefix = _kb._host_prefix()
-        from hermes_cli.kanban_owner_recovery import apply_attempt_note, managed_run_exit_code, owner_reclaim_blocked
+        from hermes_cli.kanban_owner_recovery import (
+            apply_attempt_note, managed_run_exit_code, owner_reclaim_blocked, owner_restart_interrupted,
+        )
         for row in rows:
             lock = row["claim_lock"] or ""
             if not lock.startswith(host_prefix):
@@ -1194,6 +1227,13 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             exit_code = managed_run_exit_code(conn, row["id"], pid, row["claim_lock"])
             dead = _classify_dead_worker(pid, row["claim_lock"], exit_code, task_id=row["id"], board=board)
             apply_attempt_note(conn, row["id"], pid, dead)
+            # A gateway restart/stop interrupted it (t_b5830724): the owner's act, not the card's. Every
+            # worker it killed shares one exit fingerprint, so booking them as crashes tripped the
+            # systemic breaker (limit 1, sticky) for a whole restart's worth of cards at once.
+            if (not dead.rate_limited and not dead.terminal_provider
+                    and owner_restart_interrupted(conn, row["id"])
+                    and _owner_restart_requeues(conn, row["id"]) < OWNER_RESTART_REQUEUE_LIMIT):
+                dead.mark_owner_restart()
             retry_status = _kb._retry_status_for_run(conn, row["id"])
             dead.event_payload["retry_status"] = retry_status
             cur = conn.execute(
@@ -1232,7 +1272,9 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
                     "UPDATE tasks SET last_failure_error = ? WHERE id = ?",
                     (dead.error_text[:500], row["id"]),
                 )
-            if dead.rate_limited:
+            if dead.owner_restart:
+                sweep.owner_restarted.append(row["id"])
+            elif dead.rate_limited:
                 sweep.rate_limited.append(row["id"])
             else:
                 sweep.crashed.append(row["id"])

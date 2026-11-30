@@ -184,6 +184,25 @@ def owner_attempt_provably_over(conn, task_id) -> bool:
     return settled or (bool(pids) and _owner_process_gone(receipt))
 
 
+def owner_restart_interrupted(conn, task_id) -> bool:
+    """True when the task's current attempt ended because its OWNER went away, not because of the card.
+
+    The shape a planned or forced gateway restart leaves (t_b5830724): the owner's stop settled the
+    admission ``terminal/interrupted``, and the owner process that admitted it (receipt pid + birth)
+    is gone or replaced, i.e. that gateway restarted or stopped. Excluded: a ``worker_lost`` the owner
+    recorded (the worker died under a live owner), and a live owner (a user's Stop). Missing or
+    unreadable evidence is never proof.
+    """
+    if _latest_run_event(conn, task_id, 'worker_lost'):
+        return False
+    receipt = _owner_receipt(conn, task_id)
+    if not receipt:
+        return False
+    if _admission_row(receipt) != ('terminal', 'interrupted'):
+        return False
+    return _owner_process_gone(receipt)
+
+
 def owner_attempt_note(conn, task_id, lost=None) -> str:
     """One clause naming why the owner says the attempt ended, or ``""``.
 
