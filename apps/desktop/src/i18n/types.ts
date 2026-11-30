@@ -2917,6 +2917,8 @@ export interface Translations extends NoticeTranslations {
       copyId: string
       export: string
       branchFrom: string
+      handoff: string
+      handoffNoPlatforms: string
       rename: string
       archive: string
       unarchive: string
