@@ -10,6 +10,7 @@ org's private repos (#122689).
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import subprocess
@@ -18,6 +19,12 @@ from urllib.parse import quote
 
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _PR = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([1-9][0-9]*)")
+# Where a repo declares its required checks when GitHub cannot (free plan, private repo):
+# one check-run/status name per line, blank lines and '#' lines ignored.
+REQUIRED_CHECKS_FILE = ".github/required-checks.txt"
+# GitHub's refusal of rulesets/branch protection on a private repo of a free plan. A plan
+# limit, not an identity problem: the login can read the repo, GitHub just has no rules.
+_PLAN_LIMITED = re.compile(r"Upgrade to GitHub Pro|make this repository public")
 
 
 def validate_contract(value: str | None) -> str:
@@ -44,8 +51,11 @@ def _api(endpoint: str, *, query: str | None = None, paginate: bool = False,
         # or missing grant), not a transient API failure. Persist only the status
         # code + endpoint, never gh's stderr (credentials/host details).
         denied = re.search(r"HTTP (40[134])", exc.stderr or "")
+        if denied and denied[1] == "403" and _PLAN_LIMITED.search(exc.stderr or ""):
+            raise _RulesUnavailable(endpoint.split("?")[0]) from None
         if denied:
-            raise _GateAuthError(f"HTTP {denied[1]} on {endpoint.split('?')[0]}") from None
+            raise _GateAuthError(f"HTTP {denied[1]} on {endpoint.split('?')[0]}",
+                                 status=int(denied[1])) from None
         if exc.returncode == 4:  # gh's authentication-required exit: this profile has no login
             raise _GateAuthError(f"gh has no login for {endpoint.split('?')[0]}") from None
         raise
@@ -59,6 +69,31 @@ class _GateAuthError(RuntimeError):
     """gh was refused at HTTP 401/403/404 (or GraphQL returned no repository):
     this profile's login cannot see the repo — an identity problem to fix, not
     an infrastructure blip to retry."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+class _RulesUnavailable(RuntimeError):
+    """GitHub's plan-limit 403 ("Upgrade to GitHub Pro or make this repository
+    public"): the repo has no server-side rules to read, so required checks come
+    from the repo itself (:func:`_repo_declared_checks`) or the all-green fallback."""
+
+
+def _repo_declared_checks(repo: str, ref: str, profile_home: str | None) -> list[str] | None:
+    """Check names declared in REQUIRED_CHECKS_FILE at ``ref``; None when the file is absent."""
+    try:
+        blob = _api(f"repos/{repo}/contents/{REQUIRED_CHECKS_FILE}?ref={ref}", profile_home=profile_home)
+    except _GateAuthError as exc:
+        if exc.status == 404:  # the repo itself was already readable: 404 here = no such file
+            return None
+        raise
+    if not isinstance(blob, dict) or blob.get("type") != "file" or blob.get("encoding") != "base64":
+        raise ValueError(f"{REQUIRED_CHECKS_FILE} is not a readable file")
+    text = base64.b64decode(blob["content"]).decode("utf-8")
+    return sorted({line.strip() for line in text.splitlines()
+                   if line.strip() and not line.strip().startswith("#")})
 
 
 # Every key gh can read a login from, github.com and GitHub Enterprise alike. All of them are
@@ -152,7 +187,7 @@ def collect_acceptance(contract: str, published_pr: str | None,
         repo, number = match[1], int(match[2])
         receipt["pr_url"] = url
         owner, name = repo.split("/")
-        query = f'{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{pullRequest(number:{number:d}){{headRefOid baseRefName state\n            baseRef{{branchProtectionRule{{requiredStatusChecks{{context app{{databaseId}}}}}}}}}}}}}}'
+        query = f'{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{pullRequest(number:{number:d}){{headRefOid baseRefName baseRefOid state\n            files(first:100){{totalCount nodes{{path}}}}\n            baseRef{{target{{oid}} branchProtectionRule{{requiredStatusChecks{{context app{{databaseId}}}}}}}}}}}}}}'
         repository = _api("graphql", query=query, profile_home=profile_home)["data"]["repository"]
         if repository is None:
             # A private repo the login cannot read resolves to null, not an error.
@@ -164,16 +199,31 @@ def collect_acceptance(contract: str, published_pr: str | None,
             raise ValueError("PR is closed or current head is unavailable")
         protection = (pr.get("baseRef") or {}).get("branchProtectionRule") or {}
         required = {(r["context"], (r.get("app") or {}).get("databaseId")) for r in protection.get("requiredStatusChecks", [])}
-        rules = _api(f"repos/{repo}/rules/branches/{quote(branch, safe='')}?per_page=100",
-                     paginate=True, profile_home=profile_home)
-        for page in rules:
-            for rule in page:
-                if rule["type"] == "required_status_checks":
-                    required.update((r["context"], r.get("integration_id"))
-                                    for r in rule["parameters"]["required_status_checks"])
+        try:
+            rules = _api(f"repos/{repo}/rules/branches/{quote(branch, safe='')}?per_page=100",
+                         paginate=True, profile_home=profile_home)
+        except _RulesUnavailable:
+            rules = None  # free plan + private repo: GitHub enforces nothing here
+        if rules is not None:
+            receipt["required_source"] = "server-rules"
+            for page in rules:
+                for rule in page:
+                    if rule["type"] == "required_status_checks":
+                        required.update((r["context"], r.get("integration_id"))
+                                        for r in rule["parameters"]["required_status_checks"])
+        else:
+            ref = _declaration_ref(pr)
+            declared_checks = _repo_declared_checks(repo, ref, profile_home)
+            if declared_checks is None:
+                receipt["required_source"] = "all-green"
+            else:
+                receipt.update(required_source="repo-file", required_file=REQUIRED_CHECKS_FILE, required_ref=ref)
+                required.update((c, None) for c in declared_checks)
         receipt["required"] = [{"context": c, "app_id": a} for c, a in sorted(required, key=str)]
-        if not required:
-            receipt["detail"] = "No repository-required checks are configured; explicitly use a local-only contract for non-CI tasks."
+        if not required and receipt["required_source"] != "all-green":
+            receipt["detail"] = ("No repository-required checks are configured; explicitly use a local-only contract for non-CI tasks."
+                                 if receipt["required_source"] == "server-rules" else
+                                 f"{REQUIRED_CHECKS_FILE} declares no checks; list at least one or delete it.")
             return receipt
         pages = _api(f"repos/{repo}/commits/{sha}/check-runs?per_page=100&filter=latest",
                      paginate=True, profile_home=profile_home)
@@ -182,6 +232,15 @@ def collect_acceptance(contract: str, published_pr: str | None,
             raise ValueError("Incomplete check-run pagination")
         statuses = [{**s, "sha": sha} for page in _api(f"repos/{repo}/commits/{sha}/statuses?per_page=100",
                                                        paginate=True, profile_home=profile_home) for s in page]
+        if receipt["required_source"] == "all-green":
+            # Nothing declares which checks matter, so every latest check run (and status
+            # context) on the exact head is required; none at all is never a pass.
+            required = {(r["name"], r["app"]["id"]) for r in runs} | {(s["context"], None) for s in statuses}
+            receipt["required"] = [{"context": c, "app_id": a} for c, a in sorted(required, key=str)]
+            if not required:
+                receipt["detail"] = (f"No server rules (free plan) and no {REQUIRED_CHECKS_FILE}: the exact head "
+                                     "needs at least one check run, all green. It has none.")
+                return receipt
         outcomes = []
         for context, app_id in sorted(required, key=str):
             matching = [r for r in runs if r["name"] == context and
@@ -221,9 +280,65 @@ def collect_acceptance(contract: str, published_pr: str | None,
         return receipt
 
 
+def _declaration_ref(pr: dict) -> str:
+    """Commit to read REQUIRED_CHECKS_FILE at: the base branch tip, like server rules, which
+    are read live. A PR that edits the file itself is judged by the base it was opened
+    against instead, so a merged PR can never pick its own required checks."""
+    tip = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
+    files = pr.get("files") or {}
+    paths = {node["path"] for node in files.get("nodes") or []}
+    touches = REQUIRED_CHECKS_FILE in paths or files.get("totalCount", 0) > len(paths)
+    ref = pr.get("baseRefOid") if touches or not tip else tip
+    if not re.fullmatch(r"[0-9a-f]{40}", ref or ""):
+        raise ValueError("PR base commit is unavailable")
+    return ref
+
+
 def _classify(check: dict, sha: str, outcome: str | None, is_run: bool) -> str:
     if check.get("head_sha", check.get("sha")) != sha:
         return "stale"
     if is_run and check.get("status") != "completed":
         return "pending"
     return {"success": "success", "failure": "failure", "error": "infra", "pending": "pending"}.get(outcome, "infra")
+
+
+def merge_gated(pr_url: str, *, method: str = "squash", assignee: str | None = None,
+                dry_run: bool = False) -> tuple[bool, dict]:
+    """Merge ``pr_url`` only if it passes the same exact-head gate as card completion.
+
+    Private repos on a free plan have no branch protection, so GitHub merges anything;
+    this is the enforcement. The merge is pinned to the gated head with
+    ``--match-head-commit``: a push between the check and the merge makes GitHub refuse.
+    """
+    if method not in {"squash", "merge", "rebase"}:
+        raise ValueError("method must be squash, merge, or rebase")
+    if not _PR.fullmatch(pr_url):
+        raise ValueError("pr_url must be an exact GitHub PR URL")
+    receipt = collect_acceptance(pr_url, pr_url, assignee=assignee)
+    if not receipt["ok"] or dry_run:
+        return receipt["ok"], receipt
+    env = _gh_env(_assignee_profile_home(assignee))
+    done = subprocess.run(["gh", "pr", "merge", pr_url, f"--{method}", "--match-head-commit", receipt["head_sha"]],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, env=env)
+    receipt["merge"] = {"exit_code": done.returncode, "output": (done.stdout + done.stderr).strip()[-500:]}
+    return done.returncode == 0, receipt
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``hermes --run-module hermes_cli.kanban_pr_acceptance {check|merge} PR_URL``."""
+    import argparse
+    parser = argparse.ArgumentParser(prog="kanban_pr_acceptance",
+                                     description="Exact-head required-checks gate; merge only when it passes.")
+    parser.add_argument("action", choices=["check", "merge"])
+    parser.add_argument("pr_url")
+    parser.add_argument("--method", default="squash", choices=["squash", "merge", "rebase"])
+    parser.add_argument("--profile", help="profile whose gh login reads/merges (default: ambient gh login)")
+    args = parser.parse_args(argv)
+    ok, receipt = merge_gated(args.pr_url, method=args.method, assignee=args.profile,
+                              dry_run=args.action == "check")
+    print(json.dumps(receipt, indent=2))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
