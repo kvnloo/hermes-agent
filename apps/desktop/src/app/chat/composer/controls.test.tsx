@@ -253,3 +253,53 @@ describe('wake-word ear visibility', () => {
     expect((ear as HTMLButtonElement).disabled).toBe(true)
   })
 })
+
+describe('voice pill turn-status caption', () => {
+  it('renders the turn-status caption as visible text (not sr-only) during every active voice state', () => {
+    const labels = {
+      listening: 'Listening',
+      speaking: 'Speaking',
+      thinking: 'Thinking',
+      transcribing: 'Transcribing'
+    } as const
+
+    for (const [status, label] of Object.entries(labels)) {
+      cleanup()
+      renderControls({
+        conversation: {
+          active: true,
+          levelStore: atom(0),
+          muted: false,
+          onEnd: vi.fn(),
+          onStart: vi.fn(),
+          onStopTurn: vi.fn(),
+          onToggleMute: vi.fn(),
+          status: status as 'listening' | 'speaking' | 'thinking' | 'transcribing'
+        }
+      })
+
+      const caption = screen.getByRole('status')
+      expect(caption.textContent).toBe(label)
+      expect(caption.classList.contains('sr-only')).toBe(false)
+    }
+  })
+
+  it('shows Muted as visible text while the mic is muted', () => {
+    renderControls({
+      conversation: {
+        active: true,
+        levelStore: atom(0),
+        muted: true,
+        onEnd: vi.fn(),
+        onStart: vi.fn(),
+        onStopTurn: vi.fn(),
+        onToggleMute: vi.fn(),
+        status: 'listening'
+      }
+    })
+
+    const caption = screen.getByRole('status')
+    expect(caption.textContent).toBe('Muted')
+    expect(caption.classList.contains('sr-only')).toBe(false)
+  })
+})
