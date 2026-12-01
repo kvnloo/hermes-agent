@@ -12,6 +12,7 @@ call time.
 
 import hashlib
 import logging
+import os
 import threading
 import time
 import uuid
@@ -188,6 +189,15 @@ def _await_gateway_decision(session_key: str, notify_cb, approval_data: dict, *,
         "pattern_keys": list(approval_data.get("pattern_keys", [primary_key])),
         "session_key": session_key, "surface": surface,
     }
+    # evd approvals ledger (kanban workers only, real executed command only): Kevin's one-shot
+    # receipt for exactly this command (sha256(cwd+argv)) answers it without a new prompt.
+    evd_task = (os.environ.get("HERMES_KANBAN_TASK") or "").strip() if identity is not None else ""
+    if evd_task:
+        from hermes_cli.evd_bridge import approval_receipt
+        receipt = approval_receipt(identity, os.getcwd())
+        if receipt:
+            logger.info("Approval answered by an evd receipt (id=%s, session=%s)", receipt[:12], session_key)
+            return _finish(payload, True, "once", None, evd_receipt=receipt)
     from tools.approval_notify_lease import current
     owner = current(session_key)
     keys = list(approval_data.get("pattern_keys") or [])
@@ -298,10 +308,30 @@ def _await_gateway_decision(session_key: str, notify_cb, approval_data: dict, *,
         # not a timeout (#112548) — the same first-settlement rule as server_requests.send().
         resolved = state != "timeout" or choice is not None
         extra = {"cancelled": cancelled} if cancelled else {}
+        reason = entry.reason
+        if not resolved and evd_task:
+            # A timeout is not a silent deny: persist the request; Kevin's receipt resumes the card.
+            reason, choice, resolved = _evd_park_timeout(identity, evd_task, payload, extra) or (reason, choice, resolved)
         human.outcome = _hook_choice(resolved, choice, extra)
         # Bounded settle trace (#138133): without this, a timeout that nobody answered leaves no
         # gateway-side record of how the wait ended — only the BLOCKED text the agent sees.
         logger.info(
             "Approval wait ended (state=%s, resolved=%s, choice=%s, request_id=%s, session=%s)",
             state, resolved, choice, entry.data.get("request_id"), session_key)
-        return _finish(payload, resolved, choice, entry.reason, **extra)
+        return _finish(payload, resolved, choice, reason, **extra)
+
+
+def _evd_park_timeout(command: str, task_id: str, payload: dict, extra: dict):
+    """``(reason, choice, resolved)`` after persisting a timed-out request in the evd ledger, or
+    None when evd is off (the plain timeout deny stands)."""
+    from hermes_cli.evd_bridge import approval_park
+    parked = approval_park(command, os.getcwd(), task_id, reason=payload.get("description") or "")
+    if not parked:
+        return None
+    status, req_id = parked
+    if status == "allowed":  # Kevin's receipt landed while we waited
+        return None, "once", True
+    extra["evd_pending"] = req_id
+    return (f"approval request saved as {req_id[:12]} (evd ledger); nothing ran. Block this card "
+            f"with kanban_block (reason: awaiting approval {req_id[:12]}); it resumes when Kevin "
+            f"grants it.", None, False)

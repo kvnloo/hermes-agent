@@ -1367,6 +1367,32 @@ def _account_crashes(conn: sqlite3.Connection, crash_details: list) -> list[str]
     return auto_blocked
 
 
+def evd_seat(assignee: Optional[str]) -> str:
+    """The seat a card bills: its profile (each profile's Claude account follows routing.json
+    ``claude_seats``; a routing.json change closes every seat breaker)."""
+    return f"profile:{assignee}" if assignee else ""
+
+
+def _evd_book_rate_limits(conn: sqlite3.Connection, sweep: "_CrashSweep", *, board: Optional[str]) -> list[str]:
+    """Exit 75: open the seat's evd breaker so the seat's cards park instead of hot-looping, and
+    block a card on its last allowed rate-limited attempt (config, default 3) with the provider's own message. evd off:
+    nothing happens (the respawn guard's cooldown stays the only brake, as before)."""
+    from hermes_cli.evd_bridge import breaker_exit
+    blocked: list[str] = []
+    assignees = {p["task_id"]: p.get("assignee") for p in sweep.exited_hook_payloads}
+    for tid in sweep.rate_limited:
+        message = _worker_final_output(tid, board=board) or "rate limited"
+        verdict = breaker_exit(tid, evd_seat(assignees.get(tid)), _kb.KANBAN_RATE_LIMIT_EXIT_CODE,
+                               message=message[-300:], cooldown_s=_kb._resolve_rate_limit_cooldown_seconds())
+        if verdict == "blocked" and _record_task_failure(
+                conn, tid, error=(f"rate-limit attempt limit reached on {evd_seat(assignees.get(tid))} "
+                       f"(evd breaker): {message[-300:]}"),
+                outcome="rate_limited", force_trip=True, release_claim=False, end_run=False,
+                event_payload_extra={"evd_breaker": True}):
+            blocked.append(tid)
+    return blocked
+
+
 def detect_crashed_workers(conn: sqlite3.Connection, board: Optional[str] = None) -> list[str]:
     """Reclaim ``running`` tasks whose worker PID is no longer alive.
 
@@ -1380,6 +1406,7 @@ def detect_crashed_workers(conn: sqlite3.Connection, board: Optional[str] = None
     sweep = _reclaim_dead_workers(conn, board=board)
     # Outside the main txn: account each crash and maybe trip the breaker.
     auto_blocked = _account_crashes(conn, sweep.crash_details) if sweep.crash_details else []
+    auto_blocked += _evd_book_rate_limits(conn, sweep, board=board)
     # Side-channel attributes keep the public ``list[str]`` return stable;
     # ``dispatch_once`` reads them to populate ``DispatchResult``. Rate-limited
     # requeues did NOT count a failure and are NOT crashes.
@@ -2084,6 +2111,39 @@ def dispatch_once(
     return result
 
 
+def _evd_card_activity(conn: sqlite3.Connection, task_id: str) -> tuple:
+    """(last event id, last comment id): anything newer wakes a card parked on an evd wait key."""
+    ev = conn.execute("SELECT MAX(id) FROM task_events WHERE task_id = ?", (task_id,)).fetchone()[0]
+    cm = conn.execute("SELECT MAX(id) FROM task_comments WHERE task_id = ?", (task_id,)).fetchone()[0]
+    return (ev or 0, cm or 0)
+
+
+def _evd_park_guarded(conn: sqlite3.Connection, task_id: str, reason: str, assignee: str) -> None:
+    """Park an ``active_pr`` card on ``pr:<owner/repo>#N`` and a ``blocker_auth`` card on
+    ``file:<profile auth.json>`` (evd waits). Other guards are timed and stay as they are."""
+    try:
+        from hermes_cli.evd_bridge import wait_park
+        key, until = None, None
+        if reason == "active_pr":
+            since = int(time.time()) - _RESPAWN_GUARD_PR_WINDOW
+            for row in conn.execute(
+                    "SELECT body, created_at FROM task_comments WHERE task_id = ? AND created_at >= ? "
+                    "ORDER BY id DESC", (task_id, since)):
+                urls = _RESPAWN_GUARD_PR_URL_RE.findall(_kb._lossy_text(row["body"]) or "")
+                if urls:
+                    m = re.search(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)", urls[-1], re.IGNORECASE)
+                    key = f"pr:{m.group(1)}#{m.group(2)}" if m else None
+                    until = (_kb._to_epoch(row["created_at"]) or 0) + _RESPAWN_GUARD_PR_WINDOW
+                    break
+        elif reason == "blocker_auth" and assignee:
+            from hermes_cli.profiles import get_profile_dir
+            key = f"file:{get_profile_dir(assignee) / 'auth.json'}"
+        if key:
+            wait_park(task_id, key, reason, activity=_evd_card_activity(conn, task_id), until=until)
+    except Exception as exc:  # fail-soft: an unparked card is simply re-evaluated next tick
+        _kb._log.debug("evd wait park failed for %s: %s", task_id, exc)
+
+
 def _call_spawn_fn(spawn_fn, task: Task, workspace: str, board: Optional[str]) -> Optional[int]:
     """Back-compat: older spawn_fn signatures (and test stubs) accept only
     ``(task, workspace)``; pass ``board`` only when the callable supports it."""
@@ -2179,6 +2239,19 @@ def _dispatch_lane_task(
         if current >= per_profile_cap:
             result.skipped_per_profile_capped.append((task_id, assignee, current))
             return False
+    # evd seat breaker: while this card's seat is rate-limited it parks on the breaker (no
+    # spawn into a wall); the breaker closes on routing.json change / seat success / reset_at.
+    from hermes_cli.evd_bridge import breaker_admit
+    if not breaker_admit(task_id, evd_seat(assignee)):
+        result.respawn_guarded.append((task_id, "seat_breaker_open"))
+        return False
+    # evd wait key: a card parked on its guard condition (pr:<repo>#N, file:<cred>) is not
+    # re-evaluated, and writes no respawn_guarded row, until that key fires.
+    from hermes_cli.evd_bridge import wait_parked
+    parked = wait_parked(task_id, lambda: _evd_card_activity(conn, task_id))
+    if parked is not None:
+        result.respawn_guarded.append((task_id, parked))
+        return False
     open_prs: list[tuple[str, str, Optional[str]]] = []
     guard_reason = check_respawn_guard(conn, task_id, lane=lane, open_prs=open_prs)
     if guard_reason == "pr_review":
@@ -2215,9 +2288,13 @@ def _dispatch_lane_task(
         if not dry_run:
             with _kb.write_txn(conn):
                 _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+            _evd_park_guarded(conn, task_id, guard_reason, assignee)
         return False
     # Plugin veto, BEFORE the claim (kanban_task_claimed fires after it and cannot refuse).
-    deferred = _pre_claim_defer(task_id, assignee, lane, board)
+    # evd's disk Admission goes first: a claim below the Data floor is HELD (logged once) and
+    # released by the next space event, instead of a "dispatcher will recheck" every tick.
+    from hermes_cli.evd_bridge import admission_hold
+    deferred = admission_hold(task_id) or _pre_claim_defer(task_id, assignee, lane, board)
     if deferred is not None:
         result.claim_deferred.append((task_id, deferred))
         if not dry_run:
@@ -2462,6 +2539,11 @@ def _dispatch_once_locked(
         conn, result, max_spawn=max_spawn, max_in_progress=max_in_progress, board=board,
     )
     if not may_spawn:
+        return result
+    # evd gateway gate: while the gateway is down, or a restart is draining, spawn nothing (the
+    # worker would die with it); the first tick after it is back spawns the held cards.
+    from hermes_cli.evd_bridge import dispatch_hold_reason
+    if not dry_run and dispatch_hold_reason():
         return result
 
     ready_rows = _lane_rows(conn, "ready")

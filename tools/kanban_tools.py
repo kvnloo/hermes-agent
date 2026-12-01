@@ -795,6 +795,11 @@ def _handle_complete(args: dict, **kw) -> str:
                 f"in-flight (no state change). Retry kanban_complete with the same "
                 f"summary/metadata and either drop these ids from created_cards, or pass "
                 f"created_cards=[] to skip the card-claim check entirely.")
+        except kb.DoneGateRefused as gate_err:
+            return tool_error(
+                f"kanban_complete blocked: {gate_err}. Your task is still in-flight (no state "
+                f"change). Fix what the check reports, or make the summary match its output, then "
+                f"retry kanban_complete.")
         except kb.EmptyCompletionError as empty_err:
             # Same shape as the card gate: nothing was mutated, the audit event
             # already landed; the worker retries with evidence instead of stalling.
