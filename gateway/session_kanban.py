@@ -11,6 +11,29 @@ import sqlite3
 from hermes_state_runtime import RuntimeStoreError
 
 
+# Local: provider -> lane name in ~/.local/state/routing/live.json (tools/routing-live in
+# kvnloo/home). Claude providers are not mapped: the provider does not say which seat a
+# worker lands on, so a seat's cap cannot be read from it.
+_LIVE_LANE_BY_PROVIDER = {'openai-codex': 'codex'}
+
+
+def _capped_lane(provider):
+    """The live lane *provider* draws on when the band holds it at ``max_workflow_agents: 0``.
+
+    Missing, unreadable or unmapped data returns None (the configured pin stands). A stale
+    zero still counts: falling back to the profile default is always safe.
+    """
+    lane = _LIVE_LANE_BY_PROVIDER.get(provider.strip()) if isinstance(provider, str) else None
+    if lane is None:
+        return None
+    try:
+        live = json.loads((Path.home() / '.local' / 'state' / 'routing' / 'live.json').read_text())
+        cap = live['lanes'][lane]['max_workflow_agents']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return lane if type(cap) in (int, float) and cap <= 0 else None
+
+
 def build_kanban_policy(connection, params, config):
     from hermes_cli import kanban_db as kb
     from hermes_cli.profiles import resolve_profile_env
@@ -64,7 +87,15 @@ def build_kanban_policy(connection, params, config):
         kcfg = own.get('kanban')
         kcfg = kcfg if isinstance(kcfg, dict) else {}
         default_model = kcfg.get('worker_model')
-        if isinstance(default_model, str) and default_model.strip():
+        lane = _capped_lane(kcfg.get('worker_provider'))
+        if lane:
+            # The pin names a quota lane the live band holds at zero agents: run on the
+            # profile default instead of a provider the worker must refuse (t_5f41a425).
+            import logging
+            logging.getLogger(__name__).warning(
+                'kanban %s: worker pin %s skipped, live lane %r at max_workflow_agents=0',
+                task.id, kcfg.get('worker_provider'), lane)
+        elif isinstance(default_model, str) and default_model.strip():
             params_policy['model'] = default_model.strip()
             default_provider = kcfg.get('worker_provider')
             if isinstance(default_provider, str) and default_provider.strip():
