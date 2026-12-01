@@ -526,99 +526,92 @@ def launchd_plist_is_current() -> bool:
     return norm(installed) == norm(_gw().generate_launchd_plist())
 
 
-def _deferred_launchd_reload_script(
-    *, domain: str, label: str, target: str, plist_path: Path, gateway_pid: int,
-    reload_log_path: Path, submit_label: str, reload_budget: int,
-) -> str:
-    """The bash script the ``launchctl submit`` reload helper runs.
+class LaunchdRestartNotForced(subprocess.CalledProcessError):
+    """A plain restart stopped short rather than force anything (t_730c3f59).
 
-    A live gateway is never stopped by it (t_0f0cc0e1): bootout SIGTERMs the job, which interrupts
-    live turns, managed kanban workers and tool subprocesses. The helper asks the old gateway for
-    its graceful restart (SIGUSR1, restart-when-idle; idempotent when ``hermes gateway restart``
-    already asked) and waits, with no deadline, until that pid (same process: start time pinned)
-    has exited. Only then does it bootout (unregistering the old definition; at most a gateway
-    launchd revived seconds ago, before it took work) and bootstrap the new plist.
-    """
-    _reload_budget = reload_budget
-    q_target, q_label, q_log = shlex.quote(target), shlex.quote(label), shlex.quote(str(reload_log_path))
-    stamp = "$(date '+%Y-%m-%d %H:%M:%S %z')"
-    # Require a POSITIVE PID: `launchctl list` also exits 0 for a registered-but-not-running
-    # definition, and a crashed job reports `"PID" = -1` (mirrors _parse_launchd_pid_from_list_output).
-    listed = f"launchctl list {q_label} 2>/dev/null | grep -qE '\\\"PID\\\" = [0-9]+;'"
-    pid = int(gateway_pid)
-    return (
-        f"_born=$(ps -o lstart= -p {pid} 2>/dev/null); "
-        # Alive = same start time and not a zombie (an exited child nobody reaped yet).
-        f"_alive() {{ case \"$(ps -o stat= -p {pid} 2>/dev/null)\" in ''|Z*) return 1;; esac; "
-        f"[ -n \"$_born\" ] && [ \"$(ps -o lstart= -p {pid} 2>/dev/null)\" = \"$_born\" ]; }}; "
-        f"if _alive; then "
-        f"  echo \"[{stamp}] waiting for gateway pid {pid} to finish its live work and restart "
-        f"gracefully (no deadline) before reloading {q_target}\" >> {q_log}; "
-        f"  kill -USR1 {pid} 2>/dev/null; "
-        f"  while _alive; do sleep 0.2; done; "
-        f"fi; "
-        f"echo \"[{stamp}] gateway pid {pid} has exited; reloading {q_target}\" >> {q_log}; "
-        f"launchctl bootout {q_target} 2>/dev/null; "
-        # Let launchd finish unregistering the label after the process exits.
-        f"sleep 1; _deadline=$(($(date +%s) + {_reload_budget})); while :; do "
-        f"  launchctl bootstrap {shlex.quote(domain)} {shlex.quote(str(plist_path))} 2>/dev/null; "
-        f"  if {listed}; then break; fi; "
-        f"  echo \"[{stamp}] bootstrap not yet registered for {q_target} — retrying\" >> {q_log}; "
-        f"  if [ $(date +%s) -ge $_deadline ]; then break; fi;   sleep 2; done; "
-        f"if ! {listed}; then "
-        f"  echo \"[{stamp}] FAILED launchd reload for {q_target} — service NOT registered after {_reload_budget}s of retries\" >> {q_log}; "
-        f"fi; "
-        # Submitted jobs stay registered after the script exits; removing our own label ends the one-shot job.
-        f"launchctl remove {shlex.quote(submit_label)} 2>/dev/null"
-    )
+    A plain restart never SIGTERMs or SIGKILLs a gateway, never sends ``kickstart -k`` and never
+    boots out a label that may still run a process. When it cannot finish gracefully (the gateway
+    is wedged, its restart cannot be confirmed pending, launchd's state is not provably empty) it
+    raises this instead. It subclasses ``CalledProcessError``, so every existing caller's failure
+    path (exit 1, "recover manually") applies unchanged."""
+
+    def __init__(self, message: str):
+        super().__init__(1, ["hermes", "gateway", "restart"], output="", stderr=message)
+        self.message = message
+
+    def __str__(self) -> str:
+        return self.message
 
 
-def _spawn_deferred_launchd_reload(
-    *, domain: str, label: str, target: str, plist_path: Path, gateway_pid: int
-) -> bool:
-    """Hand the bootout/bootstrap cycle to a transient ``launchctl submit`` job; True if spawned. The
-    helper requests the OLD gateway's graceful restart and waits, without a deadline, for it to exit
-    (``_deferred_launchd_reload_script``), then retries bootstrap until ``launchctl list`` shows a
-    positive PID or the drain budget elapses."""
-    reload_log_path = _launchd_reload_log_path()
+def _refuse_to_force(message: str) -> None:
+    _gw().print_error(message)
+    _gw()._append_launchd_reload_log(f"plain restart stopped short (nothing forced): {message}")
+    raise LaunchdRestartNotForced(message)
+
+
+def _launch_reload_helper(*, label: str, nonce: str) -> bool:
+    """Start the handoff helper as a transient ``launchctl submit`` job, outside the gateway's
+    coalition, so nothing the reload does can reach it. True when launchctl accepted it.
+
+    ``launchctl submit`` rather than setsid: setsid does not leave the launchd coalition (#69098)."""
+    home = _gw().get_hermes_home()
+    log_path = _launchd_reload_log_path()
     with contextlib.suppress(OSError):
-        reload_log_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # Durable pre-bootout marker: distinguishes "helper never started" from "helper ran but failed".
-    _gw()._append_launchd_reload_log(f"Launchd reload helper started for {target}")
-
-    # Unique per reload so concurrent/repeated reloads never collide.
-    submit_label = f"{label}.reload.{os.getpid()}.{int(time.time())}"
-    reload_script = _deferred_launchd_reload_script(
-        domain=domain, label=label, target=target, plist_path=plist_path, gateway_pid=gateway_pid,
-        reload_log_path=reload_log_path, submit_label=submit_label,
-        reload_budget=int(_launchd_reload_budget()),
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+    submit_label = f"{label}.reload.{nonce[:12]}"
+    q = shlex.quote
+    command = (
+        f"cd {q(str(_gw().PROJECT_ROOT))} && HERMES_HOME={q(str(home))} exec {q(str(_gw().get_python_path()))} "
+        f"-m hermes_cli.gateway_launchd_handoff --home {q(str(home))} --nonce {q(nonce)} "
+        f"--log {q(str(log_path))} --submit-label {q(submit_label)}"
     )
+    result = subprocess.run(
+        ["launchctl", "submit", "-l", submit_label, "-o", str(log_path), "-e", str(log_path),
+         "--", "/bin/bash", "-c", command],
+        check=False, timeout=30, **_gw()._CAPTURE_TEXT)
+    return result.returncode == 0
+
+
+def _remove_reload_helper(label: str, nonce: str) -> None:
+    with contextlib.suppress(Exception):
+        subprocess.run(["launchctl", "remove", f"{label}.reload.{nonce[:12]}"], check=False, timeout=10,
+                       **_gw()._CAPTURE_TEXT)
+
+
+def _reload_stale_launchd_definition() -> tuple[str, str | None]:
+    """Rewrite a stale plist and hand its reload to the serialized handoff helper
+    (``hermes_cli.gateway_launchd_handoff``).
+
+    Returns ``(status, nonce)``. ``not_needed``: the plist is current. ``handed_off``: a helper owns
+    the reload, possibly one already in progress that this call joined. ``deferred``: no helper
+    could take it, so the old plist is back in place, a later restart retries, and nothing was
+    stopped."""
+    from hermes_cli import gateway_launchd_handoff as handoff
+    home = _gw().get_hermes_home()
+    in_progress = handoff.live_request(home)  # a dead helper's request is recovered, never joined
+    if in_progress is not None:
+        return "handed_off", in_progress
+    plist_path = _gw().get_launchd_plist_path()
     try:
-        # `launchctl submit` rather than setsid: setsid does NOT leave the launchd coalition that bootout kills.
-        # Spawn the reload helper via `launchctl submit` (a transient launchd one-shot job) instead of
-        # `start_new_session=True`. `start_new_session=True` only calls setsid(2), which creates a new POSIX
-        # session but does NOT move the child outside the launchd job's process coalition. When `launchctl
-        # bootout` fires on the gateway label, launchd terminates ALL processes in that coalition —
-        # including a setsid-detached child (#69098). `launchctl submit` creates a wholly independent
-        # transient launchd job that launchd manages separately from the gateway, so bootout of the gateway
-        # job cannot reach the helper.
-        subprocess.Popen(
-            [
-                "launchctl", "submit", "-l", submit_label, "-o", str(reload_log_path), "-e", str(reload_log_path),
-                "--", "/bin/bash", "-c", reload_script,
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception as e:
-        # Fall through to in-process bootout/bootstrap: risky in the coalition, but better than a never-reloaded plist.
-        _gw().logger.warning("Deferred launchd reload could not be spawned: %s", e)
+        previous = plist_path.read_text(encoding="utf-8-sig")
+    except OSError:
+        previous = None
+    if not _rewrite_stale_launchd_plist():
+        return "not_needed", None
+    label = _gw().get_launchd_label()
+    domain = _gw()._launchd_domain()
+    _gw()._append_launchd_reload_log(f"Launchd reload requested for {domain}/{label}")
+    request = handoff.request_handoff(
+        home, label=label, domain=domain, plist=plist_path, previous=previous,
+        launch=lambda nonce: _gw()._launch_reload_helper(label=label, nonce=nonce),
+        on_abandon=lambda nonce: _remove_reload_helper(label, nonce),
+    )
+    if request is None:
         _gw()._append_launchd_reload_log(
-            f"FAILED to spawn launchd reload helper for {target}: {e} — falling back to in-process bootout/bootstrap"
-        )
-        return False
-    return True
+            f"launchd reload of {domain}/{label} deferred: the reload helper could not start; the "
+            "previous plist is back in place and nothing was stopped (the next restart retries)")
+        return "deferred", None
+    return "handed_off", request.nonce
 
 
 def _bootout_drain_and_rebootstrap(domain, plist_path, label, old_pid, budget: float) -> bool:
@@ -673,70 +666,23 @@ def refresh_unloaded_launchd_plist() -> bool:
 
 
 def refresh_launchd_plist_if_needed() -> bool:
-    """Rewrite the installed plist when the generated one differs, then bootout/bootstrap so launchd
-    re-reads it immediately."""
-    plist_path = _gw().get_launchd_plist_path()
-    try:
-        previous = plist_path.read_text(encoding="utf-8-sig")
-    except OSError:
-        previous = None
-    if not _rewrite_stale_launchd_plist():
-        return False
-    label = _gw().get_launchd_label()
-    domain = _gw()._launchd_domain()
-    target = f"{domain}/{label}"
+    """Rewrite the installed plist when the generated one differs and hand the reload to the
+    serialized, admission-safe handoff (:mod:`hermes_cli.gateway_launchd_handoff`); True when a
+    helper owns the reload (it completes asynchronously).
 
-    # Inside the gateway's launchd process tree (agent self-update) a direct bootout kills THIS CLI
-    # before bootstrap runs, leaving the job unloaded with no KeepAlive.
-    try:
-        from gateway.status import get_running_pid
-        gateway_pid = get_running_pid()
-    except Exception:
-        gateway_pid = None
-
-    # POSIX ancestry is NOT a reliable "bootout will kill us" test (coalition membership survives
-    # reparenting), so always prefer the detached helper; in-process is only the spawn-failure fallback.
-    if (
-        gateway_pid is not None
-        and hasattr(os, "setsid")  # POSIX-only; launchd is macOS so always true here
-    ) and _spawn_deferred_launchd_reload(
-        domain=domain, label=label, target=target, plist_path=plist_path, gateway_pid=gateway_pid
-    ):
-        print(
-            "↻ Updated gateway launchd service definition; reload deferred to "
-            "a transient launchd job (survives the bootout of this process)"
-        )
+    Nothing here stops a process. The helper asks every gateway of this home to restart when idle,
+    and bootout runs only once launchd proves the label has no process and none will be revived.
+    False means the plist was already current, or the reload was deferred with the old plist
+    restored (see ``launchd-reload.log``)."""
+    status, _nonce = _gw()._reload_stale_launchd_definition()
+    if status == "handed_off":
+        print("↻ Updated gateway launchd service definition; the gateway restarts when idle, then a "
+              "transient launchd job loads the new definition (see logs/launchd-reload.log)")
         return True
-
-    # Bootout/bootstrap so launchd reads the new definition.
-    _reload_budget = _launchd_reload_budget()
-    if gateway_pid is not None:
-        # No helper: never boot out a live gateway (bootout SIGTERMs live work, t_0f0cc0e1). Ask for
-        # its graceful restart and reload only once it has exited inside this CLI's budget.
-        if not _gw()._graceful_restart_via_sigusr1(gateway_pid, _reload_budget):
-            # Put the old definition back: the file must still read stale, or the next refresh would
-            # find it current and launchd would keep the old definition it holds in memory.
-            if previous is not None:
-                with contextlib.suppress(OSError):
-                    plist_path.write_text(previous, encoding="utf-8")
-            _gw()._append_launchd_reload_log(
-                f"launchd reload of {target} deferred: gateway pid {gateway_pid} still has live work "
-                f"after {int(_reload_budget)}s and is never stopped for a plist reload; its graceful "
-                "restart is requested and the next `hermes gateway restart` retries the reload")
-            return False
-        gateway_pid = None
-    if not _bootout_drain_and_rebootstrap(domain, plist_path, label, gateway_pid, _reload_budget):
-        _gw()._append_launchd_reload_log(
-            f"FAILED launchd reload of {target} — service NOT registered after "
-            f"retrying for {int(_reload_budget)}s (in-process fallback path)"
-        )
-        _gw().logger.error(
-            "launchd reload of %s failed — service not registered after %ds of retries; see %s",
-            target, int(_reload_budget), _launchd_reload_log_path(),
-        )
-        return False
-    print("↻ Updated gateway launchd service definition to match the current Hermes install")
-    return True
+    if status == "deferred":
+        print("⚠ The gateway launchd definition is out of date, but its reload helper could not "
+              "start; nothing was stopped. Retry with a plain gateway restart.")
+    return False
 
 
 def launchd_install(force: bool = False, *, start_now: bool = True, force_unit_path: bool = False):
@@ -859,7 +805,11 @@ def launchd_start():
             _launchd_ok("✓ Service started")
         return
 
-    _gw().refresh_launchd_plist_if_needed()
+    if _gw().refresh_launchd_plist_if_needed():
+        # The reload handoff owns the label now (it bootstraps the new definition, and RunAtLoad
+        # starts it); a kickstart or bootstrap here would race its bootout/bootstrap.
+        print("✓ Service start handed to the launchd definition reload (logs/launchd-reload.log)")
+        return
     try:
         _launchctl_kickstart_current(label)
     except subprocess.CalledProcessError as e:
@@ -929,94 +879,157 @@ def _wait_for_launchd_service_pid(
     return poll_until(_fresh_pid, max(timeout, 0.5), 0.5)
 
 
+# KeepAlive's ThrottleInterval (30 s in the generated plist) bounds a revival; wait past it.
+LAUNCHD_SUCCESSOR_WAIT_S = 45.0
+
+
+def _gateway_identity() -> tuple[int, float] | None:
+    from gateway.status import get_process_start_time, get_running_pid
+    pid = get_running_pid()
+    if pid is None:
+        return None
+    born = get_process_start_time(pid)
+    return (pid, float(born)) if born is not None else None
+
+
+def _wait_for_successor(label: str, old: tuple[int, float] | None, timeout: float) -> tuple[int, float] | None:
+    """A gateway identity other than ``old`` (a different PID, or the same PID with a different start
+    time) that launchd supervises under ``label``. Comparing launchd's PID with the old gateway's is
+    not proof: launchd's PID is the osascript wrapper's, never the gateway's."""
+    found: list = []
+
+    def _fresh() -> bool:
+        ident = _gw()._gateway_identity()
+        if ident is None or ident == old or _gw()._launchctl_supervised_pid(label) is None:
+            return False
+        found.append(ident)
+        return True
+
+    return found[-1] if poll_until(_fresh, max(timeout, 0.5), 0.5) else None
+
+
+def _start_if_proven_absent(label: str, domain: str, *, old: tuple[int, float] | None, why: str) -> None:
+    """Non-destructive cold start, only when launchd proves nothing runs for ``label`` and nothing will
+    be revived. Not loaded: bootstrap (RunAtLoad starts it). Loaded, no process, last exit 0 (parked):
+    plain ``kickstart``, which starts a stopped job and does nothing to a running one. Anything else
+    (an unknown answer, a process, a revival still to come) stops short. Unknown never means safe."""
+    from hermes_cli import gateway_launchd_handoff as handoff
+    target = f"{domain}/{label}"
+    state = handoff.SystemLaunchctl().state(label)
+    if state.known and state.pid is not None:
+        _refuse_to_force(
+            f"{why}: launchd runs PID {state.pid} for {label}, but no gateway identity record names it. "
+            "An unidentified process is never stopped by a plain restart; check `hermes gateway status`.")
+    if not state.absent_and_staying_absent:
+        _refuse_to_force(
+            f"{why}: launchd's state for {label} does not prove the service is down ({state}). "
+            "Nothing was forced; check `hermes gateway status` and logs/launchd-reload.log.")
+    with handoff.reload_lock(_gw().get_hermes_home(), blocking=False, timeout=5.0) as held:
+        if not held:
+            _refuse_to_force(f"{why}: a launchd definition reload is in progress for {label}; it starts the "
+                             "gateway itself (logs/launchd-reload.log). Nothing was forced.")
+        try:
+            if state.loaded:
+                print(f"↻ launchd holds {label} with no process and no pending revival; starting it")
+                subprocess.run(["launchctl", "kickstart", target], check=True, timeout=30, **_gw()._CAPTURE_TEXT)
+            else:
+                print(f"↻ launchd job {label} is not loaded; loading it")
+                plist_path = str(_gw().get_launchd_plist_path())
+                subprocess.run(["launchctl", "bootstrap", domain, plist_path], check=True, timeout=30,
+                               **_gw()._CAPTURE_TEXT)
+        except subprocess.CalledProcessError as e:
+            _gw()._launchd_degrade_or_raise(e, "launchctl")
+            return
+    ident = _wait_for_successor(label, old, LAUNCHD_SUCCESSOR_WAIT_S)
+    if ident is None:
+        _refuse_to_force(f"{why}: launchd was asked to start {label} but no gateway appeared within "
+                         f"{int(LAUNCHD_SUCCESSOR_WAIT_S)}s. Nothing was forced; check logs/gateway.error.log.")
+    _launchd_ok(f"✓ Service started (PID {ident[0]})")
+
+
+def _await_reload_handoff(nonce: str | None, label: str, old: tuple[int, float] | None) -> int | None:
+    """The handoff helper owns this restart: it asked the gateway to restart when idle, waits for it
+    with no deadline, and loads the new definition only once launchd proves nothing runs. Report its
+    verified result, or leave the restart pending: the helper keeps waiting after this CLI returns."""
+    from hermes_cli import gateway_launchd_handoff as handoff
+    from hermes_cli.update_cmd_drain_report import drain_progress_reporter, report_restart_left_pending
+    budget = _gw()._get_restart_exit_wait_budget()
+    print(f"→ Updated service definition: the gateway restarts when idle, then launchd loads the new "
+          f"definition (watching up to {budget:.0f}s; the reload itself has no deadline)...")
+    result = handoff.wait_for_result(_gw().get_hermes_home(), nonce or "", budget,
+                                     on_progress=drain_progress_reporter(budget_s=budget))
+    if result and result.get("status") == "reloaded":
+        _launchd_ok(f"✓ Service restarted on the updated definition (PID {result.get('successor_pid')})")
+        return None
+    if result:
+        _refuse_to_force(f"launchd definition reload {result.get('status')}: {result.get('detail')}. "
+                         "Nothing was stopped; see logs/launchd-reload.log.")
+    if old is not None and _gw()._gateway_identity() == old:
+        report_restart_left_pending(f"Gateway PID {old[0]}")
+        return old[0]
+    print("  ↻ launchd definition reload still in progress (logs/launchd-reload.log); nothing was forced.")
+    return None
+
+
 def launchd_restart() -> int | None:
-    """Restart the invoking profile's launchd gateway. Returns the PID left running with its restart
-    pending (live work outlived the drain wait; KeepAlive relaunches it once idle), else None."""
+    """Gracefully restart the invoking profile's launchd gateway; never force it (t_730c3f59).
+
+    Returns the PID left running with its restart pending (live work outlived this CLI's wait; the
+    gateway restarts itself once idle), else None. A plain restart never sends SIGTERM/SIGKILL, never
+    runs ``kickstart -k``, and never boots out a label that may still run a process. Where it cannot
+    finish gracefully it raises :class:`LaunchdRestartNotForced` (a ``CalledProcessError``).
+
+    * Stale plist: the reload goes to the serialized handoff (``refresh``), which owns the restart.
+    * Live gateway: SIGUSR1 (restart when idle) and wait. If it exits, a *fresh* gateway identity must
+      appear under launchd; if none does, only a provably empty, non-reviving label is cold-started.
+      If it outlives the wait, the restart stays pending. If it does not exit and pending cannot be
+      confirmed (wedged loop, undeliverable signal), stop short.
+    * No gateway identity: cold start only on proven absence (``_start_if_proven_absent``).
+    """
     gateway_service_owner.refuse_foreign_launchd_plist("restart")
     label = _gw().get_launchd_label()
     domain = _gw()._launchd_domain()
-    target = f"{domain}/{label}"
-    # A kickstart re-runs whatever definition launchd already holds. After an
-    # update that definition was generated by the OLD checkout, so restarting
-    # without refreshing first faithfully revives a stale service (and a wedged
-    # stale job is what hangs kickstart into its 90s timeout). Refresh rewrites
-    # the plist and bootout/bootstraps when it changed; no-op when current.
-    # When the refresh could not re-register the job (launchd wedged), the
-    # kickstart below would hang on the same wall — go straight to the
-    # bootout/bootstrap-retry path, which is bounded and reports its own
-    # failure instead of stalling the update for 90s.
-    refresh_ok = _gw().refresh_launchd_plist_if_needed()
-    from gateway.status import get_process_start_time, get_running_pid
-    try:
-        pid = get_running_pid()
-        born = get_process_start_time(pid) if pid is not None else None  # the identity signalled
-        if pid is not None and _gw()._request_gateway_self_restart(pid):
-            _launchd_ok("✓ Service restart requested")
-            return
-        if pid is not None and _gw().probe_gateway_loop_liveness(pid) == _gw().GATEWAY_LOOP_WEDGED:
-            # Event loop provably dead: it can't process a graceful shutdown, so a full drain wait
-            # only stalls the restart (and `hermes update`). Bounded SIGTERM → SIGKILL, ~10s.
-            print(f"⚠ Gateway PID {pid} event loop is unresponsive — " "skipping drain and forcing a bounded stop...")
-            _gw()._escalate_wedged_gateway(pid)
-            pid = None
-        from hermes_cli.update_cmd_drain_report import leave_restart_pending
-        from hermes_cli.update_cmd_posix_pause import is_left_pending
-        if pid is not None and is_left_pending(pid) and leave_restart_pending(pid, f"Gateway PID {pid}", start_time=born):
-            return pid  # the update's pause already waited it out
-        if pid is not None:
-            # Graceful in-band restart via SIGUSR1 (mirrors systemd); the budget covers both the idle wait
-            # and the drain. A bare SIGTERM would lose the resume_pending handoff. Announce BEFORE waiting:
-            # surfaces with no other feedback (desktop updater) read silence as "update stuck".
-            wait_budget = _gw()._get_restart_exit_wait_budget()
-            print(f"→ Stopping gateway (PID {pid}) — draining in-flight runs (up to {wait_budget:.0f}s)...")
-            from hermes_cli.update_cmd_drain_report import drain_progress_reporter
-            if _gw()._graceful_restart_via_sigusr1(pid, wait_budget, on_progress=drain_progress_reporter(budget_s=wait_budget)):
-                # KeepAlive revives a planned exit, so do NOT kickstart (-k would kill the replacement) —
-                # but a clean exit doesn't prove supervision, so verify a replacement PID appears first.
-                if _gw()._wait_for_launchd_service_pid(label, pid, timeout=15.0, domain=domain):
-                    _launchd_ok("✓ Service restart requested")
-                    return
-                print("⚠ launchd did not revive the gateway after its graceful exit — forcing restart")
-            else:
-                if leave_restart_pending(pid, f"Gateway PID {pid}", start_time=born):
-                    return pid  # the budget bounds the wait, never the work: KeepAlive relaunches it once idle
-                print(f"⚠ Gateway drain timed out after {wait_budget:.0f}s — forcing launchd restart")
-        if not refresh_ok and _gw().get_launchd_plist_path().exists() and not _gw().launchd_plist_is_current():
-            # The refresh attempted a reload and launchd never re-registered
-            # the (rewritten) job: kickstart would hang on the same wall. The
-            # bootout already happened inside the refresh — bootstrap is the
-            # bounded revival path. (False alone is ambiguous: a missing or
-            # already-current plist also returns False, and both must keep
-            # the ordinary kickstart flow.)
-            print("↻ launchd job was not re-registered by the plist refresh; reloading")
-            plist_path = str(_gw().get_launchd_plist_path())
-            subprocess.run(["launchctl", "bootstrap", _gw()._launchd_domain(), plist_path], check=True, timeout=30)
-            subprocess.run(["launchctl", "kickstart", target], check=True, timeout=30)
-            _launchd_ok("✓ Service restarted")
-            return
-        # Captured: an unloaded job (3/113/125) is the expected case below, which
-        # prints its own ↻ line — and e.stderr feeds the update_cmd failure diagnostic.
-        _gw()._wait_for_api_server_port_free()
-        subprocess.run(["launchctl", "kickstart", "-k", target], check=True, timeout=90, **_gw()._CAPTURE_TEXT)
-        _launchd_ok("✓ Service restarted")
-    except subprocess.CalledProcessError as e:
-        if not _launchd_error_indicates_unloaded(e):
-            _gw()._launchd_degrade_or_raise(e, "launchctl kickstart")
-            return
-        # Job not loaded — bootstrap and start fresh
-        print("↻ launchd job was unloaded; reloading")
-        try:
-            # After a drain the job is usually still registered (bootstrap would hit EIO): boot it out first.
-            # Captured: best-effort (the job may already be unloaded after the drain),
-            # so an expected Boot-out failed: 3 must not leak past the ↻ line below.
-            subprocess.run(["launchctl", "bootout", target], check=False, timeout=90, **_gw()._CAPTURE_TEXT)
-            plist_path = str(_gw().get_launchd_plist_path())
-            subprocess.run(["launchctl", "bootstrap", _gw()._launchd_domain(), plist_path], check=True, timeout=30)
-            subprocess.run(["launchctl", "kickstart", target], check=True, timeout=30)
-        except subprocess.CalledProcessError as e2:
-            _gw()._launchd_degrade_or_raise(e2, "launchctl")
-            return
-        _launchd_ok("✓ Service restarted")
+    # Refresh first: a restart of a stale definition would revive the old checkout's plist.
+    status, nonce = _gw()._reload_stale_launchd_definition()
+    old = _gw()._gateway_identity()
+    pid = old[0] if old else None
+    if pid is not None and _gw()._request_gateway_self_restart(pid):
+        _launchd_ok("✓ Service restart requested")  # this CLI runs inside it; it restarts when idle
+        return None
+    if status == "handed_off":
+        print("↻ Updated gateway launchd service definition (logs/launchd-reload.log)")
+        return _await_reload_handoff(nonce, label, old)
+    if status == "deferred":
+        print("⚠ The launchd definition is out of date and its reload helper could not start; restarting "
+              "on the current definition. Nothing was stopped (logs/launchd-reload.log).")
+    if old is None:
+        _start_if_proven_absent(label, domain, old=None, why="No running gateway was found")
+        return None
+    born = old[1]
+    from hermes_cli.update_cmd_drain_report import drain_progress_reporter, leave_restart_pending
+    from hermes_cli.update_cmd_posix_pause import is_left_pending
+    if is_left_pending(pid) and leave_restart_pending(pid, f"Gateway PID {pid}", start_time=born):
+        return pid  # the update's pause already waited it out
+    # SIGUSR1 = restart when idle (mirrors systemd). The budget bounds this CLI's wait, never the work.
+    wait_budget = _gw()._get_restart_exit_wait_budget()
+    print(f"→ Restarting gateway (PID {pid}) when idle — waiting for in-flight work (up to {wait_budget:.0f}s)...")
+    exited = _gw()._graceful_restart_via_sigusr1(pid, wait_budget, on_progress=drain_progress_reporter(budget_s=wait_budget))
+    if not exited and _gw()._gateway_identity() == old:
+        if leave_restart_pending(pid, f"Gateway PID {pid}", start_time=born):
+            return pid  # KeepAlive relaunches it once idle
+        _refuse_to_force(
+            f"Gateway PID {pid} did not restart within {wait_budget:.0f}s and its pending restart could not be "
+            "confirmed (event loop unresponsive or the signal was not deliverable). A plain restart never "
+            "stops live work, so it was left running; check `hermes gateway status`.")
+    # The old gateway is gone. KeepAlive revives its restart exit (75); verify the successor itself.
+    ident = _wait_for_successor(label, old, LAUNCHD_SUCCESSOR_WAIT_S)
+    if ident is not None:
+        _launchd_ok(f"✓ Service restarted (PID {ident[0]})")
+        return None
+    _start_if_proven_absent(label, domain, old=old,
+                            why=f"Gateway PID {pid} exited but no successor appeared within "
+                                f"{int(LAUNCHD_SUCCESSOR_WAIT_S)}s")
+    return None
 
 
 # KeepAlive relaunches at most ~once per 10s, so a self-restart leaves the label pid-less that long.
