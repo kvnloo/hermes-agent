@@ -1014,7 +1014,9 @@ class HermesCLI(CLIBacktrackMixin, CLIInitMixin, CLITuiRuntimeMixin, CLIProcessN
         if missing_skills:
             from agent.skill_commands import format_missing_skills
             # A typo'd name must not crash a kanban worker; only a fully-missing set fails loudly.
-            if not loaded_skills:
+            # A kanban worker never dies over it: rc=1 with no card-visible reason lost whole lanes
+            # (t_0d1741d2). It runs without them; the create-time check is where this gets refused.
+            if not loaded_skills and not os.environ.get("HERMES_KANBAN_TASK"):
                 raise ValueError(format_missing_skills(missing_skills))
             logger.warning("Skipping %s. Continuing with: %s. List available skills with `hermes skills list`.",
                            format_missing_skills(missing_skills), ", ".join(loaded_skills))
