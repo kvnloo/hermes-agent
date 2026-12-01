@@ -328,6 +328,17 @@ class TestSkillsList:
 
 
 class TestSkillView:
+    def test_view_sees_frontmatter_rename_in_same_process(self, tmp_path):
+        """skill_view's frontmatter-name lookup must follow an in-place SKILL.md edit at once."""
+        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+            skill_md = tmp_path / "alias-dir" / "SKILL.md"
+            skill_md.parent.mkdir()
+            skill_md.write_text("---\nname: first-name\ndescription: d.\n---\n\nbody\n")
+            assert json.loads(skill_view("first-name"))["success"] is True
+            skill_md.write_text("---\nname: second-name-longer\ndescription: d.\n---\n\nbody\n")
+            assert json.loads(skill_view("first-name"))["success"] is False
+            assert json.loads(skill_view("second-name-longer"))["success"] is True
+
     def test_view_resolves_by_dir_name_and_frontmatter_name(self, tmp_path):
         with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
             _make_skill(
