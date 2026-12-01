@@ -526,35 +526,39 @@ def launchd_plist_is_current() -> bool:
     return norm(installed) == norm(_gw().generate_launchd_plist())
 
 
-def _spawn_deferred_launchd_reload(
-    *, domain: str, label: str, target: str, plist_path: Path, gateway_pid: int
-) -> bool:
-    """Hand the bootout/bootstrap cycle to a transient ``launchctl submit`` job; True if spawned. The
-    helper waits for the OLD gateway to exit (bootstrap during drain fails EIO), then retries bootstrap
-    until ``launchctl list`` shows a positive PID or the drain budget elapses."""
-    reload_log_path = _launchd_reload_log_path()
-    with contextlib.suppress(OSError):
-        reload_log_path.parent.mkdir(parents=True, exist_ok=True)
+def _deferred_launchd_reload_script(
+    *, domain: str, label: str, target: str, plist_path: Path, gateway_pid: int,
+    reload_log_path: Path, submit_label: str, reload_budget: int,
+) -> str:
+    """The bash script the ``launchctl submit`` reload helper runs.
 
-    # Durable pre-bootout marker: distinguishes "helper never started" from "helper ran but failed".
-    _gw()._append_launchd_reload_log(f"Launchd reload helper started for {target}")
-
-    _reload_budget = int(_launchd_reload_budget())
+    A live gateway is never stopped by it (t_0f0cc0e1): bootout SIGTERMs the job, which interrupts
+    live turns, managed kanban workers and tool subprocesses. The helper asks the old gateway for
+    its graceful restart (SIGUSR1, restart-when-idle; idempotent when ``hermes gateway restart``
+    already asked) and waits, with no deadline, until that pid (same process: start time pinned)
+    has exited. Only then does it bootout (unregistering the old definition; at most a gateway
+    launchd revived seconds ago, before it took work) and bootstrap the new plist.
+    """
+    _reload_budget = reload_budget
     q_target, q_label, q_log = shlex.quote(target), shlex.quote(label), shlex.quote(str(reload_log_path))
     stamp = "$(date '+%Y-%m-%d %H:%M:%S %z')"
     # Require a POSITIVE PID: `launchctl list` also exits 0 for a registered-but-not-running
     # definition, and a crashed job reports `"PID" = -1` (mirrors _parse_launchd_pid_from_list_output).
     listed = f"launchctl list {q_label} 2>/dev/null | grep -qE '\\\"PID\\\" = [0-9]+;'"
-    # Unique per reload so concurrent/repeated reloads never collide.
-    submit_label = f"{label}.reload.{os.getpid()}.{int(time.time())}"
-    reload_script = (
-        f"sleep 2; "
+    pid = int(gateway_pid)
+    return (
+        f"_born=$(ps -o lstart= -p {pid} 2>/dev/null); "
+        # Alive = same start time and not a zombie (an exited child nobody reaped yet).
+        f"_alive() {{ case \"$(ps -o stat= -p {pid} 2>/dev/null)\" in ''|Z*) return 1;; esac; "
+        f"[ -n \"$_born\" ] && [ \"$(ps -o lstart= -p {pid} 2>/dev/null)\" = \"$_born\" ]; }}; "
+        f"if _alive; then "
+        f"  echo \"[{stamp}] waiting for gateway pid {pid} to finish its live work and restart "
+        f"gracefully (no deadline) before reloading {q_target}\" >> {q_log}; "
+        f"  kill -USR1 {pid} 2>/dev/null; "
+        f"  while _alive; do sleep 0.2; done; "
+        f"fi; "
+        f"echo \"[{stamp}] gateway pid {pid} has exited; reloading {q_target}\" >> {q_log}; "
         f"launchctl bootout {q_target} 2>/dev/null; "
-        # Wait for the OLD gateway to exit: bootout only SIGTERMs and every bootstrap during the drain fails EIO.
-        f"_wait_deadline=$(($(date +%s) + {_reload_budget})); "
-        f"while kill -0 {gateway_pid} 2>/dev/null; do   if [ $(date +%s) -ge $_wait_deadline ]; then "
-        f"    echo \"[{stamp}] old gateway pid {gateway_pid} still alive after {_reload_budget}s drain wait — bootstrapping anyway\" >> {q_log}; "
-        f"    break;   fi;   sleep 1; done; "
         # Let launchd finish unregistering the label after the process exits.
         f"sleep 1; _deadline=$(($(date +%s) + {_reload_budget})); while :; do "
         f"  launchctl bootstrap {shlex.quote(domain)} {shlex.quote(str(plist_path))} 2>/dev/null; "
@@ -566,6 +570,29 @@ def _spawn_deferred_launchd_reload(
         f"fi; "
         # Submitted jobs stay registered after the script exits; removing our own label ends the one-shot job.
         f"launchctl remove {shlex.quote(submit_label)} 2>/dev/null"
+    )
+
+
+def _spawn_deferred_launchd_reload(
+    *, domain: str, label: str, target: str, plist_path: Path, gateway_pid: int
+) -> bool:
+    """Hand the bootout/bootstrap cycle to a transient ``launchctl submit`` job; True if spawned. The
+    helper requests the OLD gateway's graceful restart and waits, without a deadline, for it to exit
+    (``_deferred_launchd_reload_script``), then retries bootstrap until ``launchctl list`` shows a
+    positive PID or the drain budget elapses."""
+    reload_log_path = _launchd_reload_log_path()
+    with contextlib.suppress(OSError):
+        reload_log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Durable pre-bootout marker: distinguishes "helper never started" from "helper ran but failed".
+    _gw()._append_launchd_reload_log(f"Launchd reload helper started for {target}")
+
+    # Unique per reload so concurrent/repeated reloads never collide.
+    submit_label = f"{label}.reload.{os.getpid()}.{int(time.time())}"
+    reload_script = _deferred_launchd_reload_script(
+        domain=domain, label=label, target=target, plist_path=plist_path, gateway_pid=gateway_pid,
+        reload_log_path=reload_log_path, submit_label=submit_label,
+        reload_budget=int(_launchd_reload_budget()),
     )
     try:
         # `launchctl submit` rather than setsid: setsid does NOT leave the launchd coalition that bootout kills.
@@ -648,9 +675,13 @@ def refresh_unloaded_launchd_plist() -> bool:
 def refresh_launchd_plist_if_needed() -> bool:
     """Rewrite the installed plist when the generated one differs, then bootout/bootstrap so launchd
     re-reads it immediately."""
+    plist_path = _gw().get_launchd_plist_path()
+    try:
+        previous = plist_path.read_text(encoding="utf-8-sig")
+    except OSError:
+        previous = None
     if not _rewrite_stale_launchd_plist():
         return False
-    plist_path = _gw().get_launchd_plist_path()
     label = _gw().get_launchd_label()
     domain = _gw()._launchd_domain()
     target = f"{domain}/{label}"
@@ -679,6 +710,21 @@ def refresh_launchd_plist_if_needed() -> bool:
 
     # Bootout/bootstrap so launchd reads the new definition.
     _reload_budget = _launchd_reload_budget()
+    if gateway_pid is not None:
+        # No helper: never boot out a live gateway (bootout SIGTERMs live work, t_0f0cc0e1). Ask for
+        # its graceful restart and reload only once it has exited inside this CLI's budget.
+        if not _gw()._graceful_restart_via_sigusr1(gateway_pid, _reload_budget):
+            # Put the old definition back: the file must still read stale, or the next refresh would
+            # find it current and launchd would keep the old definition it holds in memory.
+            if previous is not None:
+                with contextlib.suppress(OSError):
+                    plist_path.write_text(previous, encoding="utf-8")
+            _gw()._append_launchd_reload_log(
+                f"launchd reload of {target} deferred: gateway pid {gateway_pid} still has live work "
+                f"after {int(_reload_budget)}s and is never stopped for a plist reload; its graceful "
+                "restart is requested and the next `hermes gateway restart` retries the reload")
+            return False
+        gateway_pid = None
     if not _bootout_drain_and_rebootstrap(domain, plist_path, label, gateway_pid, _reload_budget):
         _gw()._append_launchd_reload_log(
             f"FAILED launchd reload of {target} — service NOT registered after "
