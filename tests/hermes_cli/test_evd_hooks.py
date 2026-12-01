@@ -143,6 +143,12 @@ def test_breaker_is_a_noop_without_evd(kanban_home, monkeypatch):
 
 # ----------------------------------------------------------------------------- 4. wait keys
 
+@pytest.fixture(autouse=True)
+def _pr_state_unknown(monkeypatch):
+    """Where the dispatcher resolves PR state (gh), keep it offline: unknown -> active_pr."""
+    monkeypatch.setattr(kbd, "resolve_pr", lambda url: (None, None), raising=False)
+
+
 def test_active_pr_card_is_parked_not_re_evaluated(evd_on, kanban_home, all_assignees_spawnable, monkeypatch):
     calls = []
     real = kbd.check_respawn_guard
