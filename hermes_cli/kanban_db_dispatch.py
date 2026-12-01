@@ -2192,7 +2192,10 @@ def _dispatch_lane_task(
                 _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
         return False
     # Plugin veto, BEFORE the claim (kanban_task_claimed fires after it and cannot refuse).
-    deferred = _pre_claim_defer(task_id, assignee, lane, board)
+    # evd's disk Admission goes first: a claim below the Data floor is HELD (logged once) and
+    # released by the next space event, instead of a "dispatcher will recheck" every tick.
+    from hermes_cli.evd_bridge import admission_hold
+    deferred = admission_hold(task_id) or _pre_claim_defer(task_id, assignee, lane, board)
     if deferred is not None:
         result.claim_deferred.append((task_id, deferred))
         if not dry_run:
