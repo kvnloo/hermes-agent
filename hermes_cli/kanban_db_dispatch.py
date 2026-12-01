@@ -1066,6 +1066,10 @@ class _DeadWorker:
             return "reclaimed"
         return "rate_limited" if self.rate_limited else "crashed"
 
+    infrastructure: bool = False
+    """The HOST failed the attempt, not the card (``_infrastructure_cause``): booked ``crashed``
+    with ``infrastructure: true``, requeued uncounted and spaced by ``check_respawn_guard``."""
+
     def mark_owner_restart(self) -> None:
         self.owner_restart = True
         self.event_kind = "reclaimed"
@@ -1073,6 +1077,14 @@ class _DeadWorker:
         head, sep, output = self.error_text.partition(WORKER_OUTPUT_SEP)
         self.error_text = (f"{head}: its gateway restart interrupted the attempt; requeued without "
                            f"counting a failure{sep}{output}")
+
+    def mark_infrastructure(self, cause: str) -> None:
+        self.infrastructure = True
+        self.event_payload["infrastructure"] = True
+        self.event_payload["infrastructure_cause"] = cause
+        head, sep, output = self.error_text.partition(WORKER_OUTPUT_SEP)
+        self.error_text = (f"{head}: infrastructure failure ({cause}); requeued without counting a "
+                           f"failure{sep}{output}")
 
 
 # A card whose own work keeps restarting its gateway (or a gateway in a restart loop) must not be
@@ -1089,6 +1101,43 @@ def _owner_restart_requeues(conn: sqlite3.Connection, task_id: str) -> int:
         (task_id, int(time.time()) - OWNER_RESTART_WINDOW_SECONDS),
     ).fetchall()
     return sum(1 for row in rows if _kb._json_dict(row["metadata"]).get("owner_restart"))
+
+
+# Infrastructure crashes (t_0f0cc0e1): the owner/host lost the attempt, so the card never got to
+# fail. Bounded like owner-restart requeues: past this many in the window the ordinary breaker
+# applies again (a card whose own work kills its managed worker every time).
+INFRA_REQUEUE_LIMIT = 3
+INFRA_WINDOW_SECONDS = 6 * 3600
+INFRA_BACKOFF_CAP_SECONDS = 6 * 3600
+# What ``kanban_worker_client`` prints when it gives up on its owner (silent owner, a gateway
+# starting/stopping, an admission the owner retained as unknown). Our own message, never model text.
+_OWNER_REFUSED_MARKER = "Kanban owner refused: "
+
+
+def _infrastructure_cause(dead: "_DeadWorker") -> str:
+    """Why the host, not the card, ended this attempt; ``""`` when nothing says so.
+
+    Evidence, in order: the owner recorded ``worker_lost`` (its managed interpreter died or its
+    link broke: managed_worker_failed, EOFError), or the submitter's last line is its own
+    ``Kanban owner refused:`` (owner silent / gateway starting / execution retained unknown).
+    """
+    lost = dead.event_payload.get("worker_lost")
+    if isinstance(lost, dict) and lost.get("reason"):
+        return f"managed worker lost: {str(lost['reason'])[:80]}"
+    output = str(dead.event_payload.get("worker_output") or "")
+    at = output.rfind(_OWNER_REFUSED_MARKER)
+    if at != -1:
+        return "owner refused: " + output[at + len(_OWNER_REFUSED_MARKER):].strip()[:120]
+    return ""
+
+
+def _infra_crashes(conn: sqlite3.Connection, task_id: str) -> int:
+    """Infrastructure crashes this card already had inside ``INFRA_WINDOW_SECONDS``."""
+    rows = conn.execute(
+        "SELECT metadata FROM task_runs WHERE task_id = ? AND outcome = 'crashed' AND ended_at >= ?",
+        (task_id, int(time.time()) - INFRA_WINDOW_SECONDS),
+    ).fetchall()
+    return sum(1 for row in rows if _kb._json_dict(row["metadata"]).get("infrastructure"))
 
 
 def _classify_dead_worker(
@@ -1238,6 +1287,11 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
                     and owner_restart_interrupted(conn, row["id"])
                     and _owner_restart_requeues(conn, row["id"]) < OWNER_RESTART_REQUEUE_LIMIT):
                 dead.mark_owner_restart()
+            elif (not dead.rate_limited and not dead.terminal_provider and not dead.protocol_violation
+                    and _infra_crashes(conn, row["id"]) < INFRA_REQUEUE_LIMIT):
+                cause = _infrastructure_cause(dead)
+                if cause:
+                    dead.mark_infrastructure(cause)
             retry_status = _kb._retry_status_for_run(conn, row["id"])
             dead.event_payload["retry_status"] = retry_status
             cur = conn.execute(
@@ -1298,10 +1352,19 @@ def _account_crashes(conn: sqlite3.Connection, crash_details: list) -> list[str]
     auto_blocked: list[str] = []
     fp_counts: dict[str, int] = {}
     for _, _, _, dead in crash_details:
+        if dead.infrastructure:
+            continue  # one host failure killing many workers is not N cards failing the same way
         fp = _error_fingerprint(dead.error_text)
         fp_counts[fp] = fp_counts.get(fp, 0) + 1
     for tid, pid, claimer, dead in crash_details:
         error_text = dead.error_text
+        if dead.infrastructure:
+            # Stamps the error, never moves ``consecutive_failures``, never trips (t_0f0cc0e1).
+            _record_task_failure(
+                conn, tid, error=error_text, outcome="crashed", release_claim=False, end_run=False,
+                infrastructure=True,
+            )
+            continue
         if dead.protocol_violation:
             streak = _protocol_violation_streak(conn, tid)
             trow = conn.execute("SELECT max_retries FROM tasks WHERE id = ?", (tid,)).fetchone()
@@ -1647,6 +1710,15 @@ def check_respawn_guard(
             ended_at = _kb._to_epoch(latest_run["ended_at"])
             if ended_at is not None and (now - ended_at) < rl_cooldown:
                 return "infrastructure_cooldown"
+    # An infrastructure crash (t_0f0cc0e1) backs off exponentially: the cooldown doubles with each
+    # one in the window, so a sick owner is not hammered, and the card still comes back by itself.
+    if (latest_run is not None and latest_run["outcome"] == "crashed" and rl_cooldown > 0
+            and _kb._json_dict(latest_run["metadata"]).get("infrastructure")):
+        ended_at = _kb._to_epoch(latest_run["ended_at"])
+        streak = max(1, _infra_crashes(conn, task_id))
+        backoff = min(rl_cooldown * 2 ** (streak - 1), INFRA_BACKOFF_CAP_SECONDS)
+        if ended_at is not None and (now - ended_at) < backoff:
+            return "infrastructure_cooldown"
     if latest_run is not None and latest_run["outcome"] == "rate_limited":
         if rl_cooldown <= 0:
             # Cooldown disabled — respawn immediately, skipping blocker_auth so
