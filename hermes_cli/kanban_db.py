@@ -3260,6 +3260,7 @@ def request_review(
     conn: sqlite3.Connection, task_id: str, *, summary: Optional[str] = None,
     metadata: Optional[dict] = None, reviewer: Optional[str] = None,
     expected_run_id: Optional[int] = None, force: bool = False, with_reason: bool = False,
+    ready_snapshot: Optional[tuple[Optional[str], Optional[int]]] = None,
 ):
     """``running``/``ready`` -> ``review``; never touches block recurrence accounting.
 
@@ -3302,6 +3303,11 @@ def request_review(
             ).fetchone()
             if trow is None:
                 return _ret(False, "task not found")
+            if ready_snapshot is not None and (
+                trow["status"] != "ready" or trow["claim_lock"] is not None
+                or (trow["assignee"], trow["current_run_id"]) != ready_snapshot
+            ):
+                return _ret(False, "ready task changed since the review handoff was selected")
             # Refuse to clear a live worker's claim without proof of ownership
             # (expected_run_id) or an explicit human override (force=True);
             # the same fence as complete_task (_claim_is_live).
