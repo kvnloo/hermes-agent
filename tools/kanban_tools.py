@@ -1145,6 +1145,10 @@ def _handle_create(args: dict, **kw) -> str:
     model_override, provider_override = args.get("model"), args.get("provider")
     _check(model_override or not provider_override, "'provider' requires 'model' to be set as well")
     parents = _coerce_str_list(args.get("parents") or [], "parents", "task ids")
+    from hermes_cli.kanban_skill_check import unavailable_skills_message, unavailable_task_skills
+    unavailable = unavailable_task_skills(str(assignee), skills)
+    if unavailable:
+        raise _Reject(unavailable_skills_message(str(assignee), unavailable))
     with _board(args.get("board")) as (kb, conn):
         from gateway.session_context import get_session_env
         from agent.subagents.background import _current_origin_session_id

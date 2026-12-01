@@ -5,6 +5,7 @@ from contextlib import closing
 from dataclasses import asdict, replace
 import threading
 import json
+import logging
 from pathlib import Path
 import sqlite3
 
@@ -434,9 +435,15 @@ def _run_card_turn(agent, context, prompt, history, **author):
 def _run_task_turns(agent, frame, history, context):
     from agent.skill_commands import build_preloaded_skills_prompt
     skills, loaded, missing = build_preloaded_skills_prompt(context['skills'], task_id=agent.session_id)
-    if missing and not loaded:
-        raise ValueError('kanban_skills_unavailable')
-    prompt = '\n\n'.join(p for p in (skills, context['context'], frame['text']) if p)
+    # An unloadable forced skill must never kill the attempt (rc=1, no card-visible reason, and the
+    # dispatcher gives up: t_0d1741d2). Run without it and say so where the worker will read it.
+    note = ''
+    if missing:
+        logging.getLogger(__name__).warning('kanban %s: forced skill(s) unavailable in this profile, running without: %s',
+                       context['task_id'], ', '.join(missing))
+        note = (f"[Forced skill(s) unavailable in this profile (missing or disabled): {', '.join(missing)}. "
+                "Proceed without them; if the task truly needs one, block with that reason.]")
+    prompt = '\n\n'.join(p for p in (note, skills, context['context'], frame['text']) if p)
     result = _run_card_turn(agent, context, prompt, history, turn_author=KANBAN_TURN_AUTHOR)
 
     def recover(nudge):
