@@ -360,6 +360,10 @@ def _cmd_create(args: argparse.Namespace) -> int:
     if max_retries is not None and max_retries < 1:
         return _err(f"kanban: --max-retries must be >= 1 (got {max_retries}); "
                     "use 1 to trip on the first failure.", 2)
+    from hermes_cli.kanban_skill_check import unavailable_skills_message, unavailable_task_skills
+    unavailable = unavailable_task_skills(args.assignee, getattr(args, "skills", None))
+    if unavailable:
+        return _err(f"kanban: {unavailable_skills_message(args.assignee, unavailable)}", 2)
     with kbc.connect_closing() as conn:
         task_id = kb.create_task(
             conn, title=args.title, body=body, assignee=args.assignee,
