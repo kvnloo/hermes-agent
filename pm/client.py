@@ -497,13 +497,24 @@ def ensure_python_tool(
 
 def venv_is_current(*, extras: list[str] | None = None, plugins: Members | Candidates | None = None,
                     project_root: Path | None = None) -> bool:
-    """Check through a ready PM, never bootstrap dependencies for a probe."""
+    """Check through a ready PM, never bootstrap dependencies for a probe.
+
+    The default question (every launch asks it) is answered from the last worker's receipt while
+    nothing that answer was computed from has changed (:mod:`pm.currency_receipt`); otherwise a
+    worker answers and records a new receipt.
+    """
     if is_runtime() and (project_root is None or Path(project_root).resolve() == paths.repo_root().resolve()):
         from pm.install import venv_is_current as direct
         return direct(extras=extras, plugins=plugins, project_root=project_root)
+    operation, arguments = "venv_is_current", {"extras": extras, "plugins": plugin_inputs.encode(plugins)}
+    if extras is None and plugins is None:
+        from pm import currency_receipt
+
+        if currency_receipt.holds(Path(project_root).absolute() if project_root is not None else paths.repo_root()):
+            return True
+        operation, arguments = "venv_is_current_recorded", {}
     try:
-        return bool(_request("venv_is_current", {"extras": extras, "plugins": plugin_inputs.encode(plugins)},
-                             project_root=project_root))
+        return bool(_request(operation, arguments, project_root=project_root))
     except InstallError as exc:
         if exc.package == "pm-runtime":
             return False  # Without its checker, currency cannot be established.
