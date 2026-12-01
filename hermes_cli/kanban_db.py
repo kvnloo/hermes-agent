@@ -2608,6 +2608,16 @@ class ArtifactPreservationError(RuntimeError):
     """Raised when a declared scratch deliverable cannot be preserved."""
 
 
+class DoneGateRefused(ValueError):
+    """``complete_task`` refused by the evd done gate: the card's own check disagrees with the
+    completion (open block, non-zero exit, unsupported numbers, ``--force`` without a receipt).
+    Nothing changed on the card. A ``ValueError`` so tool error handlers treat it as recoverable."""
+
+    def __init__(self, task_id: str, reason: str):
+        self.task_id = task_id
+        super().__init__(reason)
+
+
 class LiveClaimError(ValueError):
     """``complete_task`` refused: the task is ``running`` under a live claim and
     the caller neither owns its run (``expected_run_id``) nor passed ``force``.
@@ -2667,6 +2677,7 @@ def complete_task(
     from hermes_cli.kanban_pr_acceptance_store import prepare_acceptance, record_acceptance
     verified_cards = _gate_created_cards(conn, task_id, created_cards, summary or result)
     _gate_empty_completion(conn, task_id, result=result, summary=summary)
+    _gate_evd_done(conn, task_id, summary if summary is not None else result, metadata, force=force)
     metadata = _merge_completion_prose_artifacts(
         conn, task_id, metadata, summary=summary, result=result,
     )
@@ -2746,6 +2757,37 @@ def complete_task(
 
 
 _REVIEW_APPROVED_NOTE = "Review approved without additional evidence."
+
+
+def _gate_evd_done(conn: sqlite3.Connection, task_id: str, summary: Optional[str], metadata: Optional[dict], *,
+                   force: bool) -> None:
+    """evd done gate, only when the completion names its own check (``metadata["check"]``: argv
+    list or command string; optional ``check_cwd``, ``check_inputs``). The gate runs the check now
+    and refuses an open block, a non-zero exit, summary numbers the output lacks, and ``force``
+    without Kevin's receipt (:class:`DoneGateRefused`, after an audit event). Without a check the
+    completion proceeds exactly as before and is logged ``unverified``."""
+    check = metadata.get("check") if isinstance(metadata, dict) else None
+    if not check:
+        _log.info("kanban complete %s: unverified (no check command supplied)", task_id)
+        return
+    from hermes_cli.evd_bridge import DoneRefused, done_gate
+    row = conn.execute("SELECT status, workspace_path FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    open_block = None
+    if row is not None and row["status"] == "blocked":
+        last = conn.execute(
+            "SELECT payload FROM task_events WHERE task_id = ? AND kind = 'blocked' "
+            "ORDER BY created_at DESC, id DESC LIMIT 1", (task_id,)).fetchone()
+        open_block = (_json_dict(last["payload"]).get("reason") if last else None) or "blocked"
+    cwd = metadata.get("check_cwd") or (row["workspace_path"] if row is not None else None) or os.getcwd()
+    try:
+        rec = done_gate(task_id, summary or "", check, cwd=str(cwd), inputs=metadata.get("check_inputs") or (),
+                        open_block=open_block, force=force)
+    except DoneRefused as exc:
+        with write_txn(conn):
+            _append_event(conn, task_id, "completion_blocked_done_gate", {"reason": str(exc)[:500]})
+        raise DoneGateRefused(task_id, str(exc)) from None
+    if rec is None:
+        _log.info("kanban complete %s: unverified (evd done gate unavailable)", task_id)
 
 
 def _evd_seat_success(conn: sqlite3.Connection, task_id: str) -> None:
