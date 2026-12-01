@@ -13,6 +13,7 @@ import argparse
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_dispatch as kbd
 from hermes_cli import kanban_db_notify as kbn
+from hermes_cli import kanban_workflow as kw
 
 
 def _arg(*flags: str, **kw):
@@ -354,6 +355,12 @@ _SPECS = [
         _arg("--dry-run", action="store_true", help="Validate the promotion without mutating state"),
         _arg("--json", dest="json", action="store_true", help="Emit machine-readable JSON result"),
     ], help="Manually move one or more todo/blocked tasks to ready (recovery path)"),
+    _cmd("move", [
+        _TASK_ID,
+        _arg("--to", required=True, choices=(*kw.DEFAULT_WORKFLOW.keys(), kw.ARCHIVED),
+             help="Destination status (subject to the manual workflow and task gates)"),
+        _arg("--summary", help="Handoff for done or review; required for done if no completion evidence exists"),
+    ], help="Move a task without editing its title or body"),
     _cmd("archive", [
         _arg("task_ids", nargs="*", help="Task ids to archive (default mode)"),
         _arg("--rm", dest="purge_ids", nargs="+",
