@@ -213,16 +213,21 @@ class TestKernelLifecycle(unittest.TestCase):
                     host.kill()
 
     def test_timeout_kills_the_kernel_and_reports_state_loss(self):
+        with _kernel_config():
+            self.assertEqual(_run("x = 41")["status"], "success")
         with _kernel_config(timeout=1):
             slow = _run("import time\ntime.sleep(30)")
             self.assertEqual(slow["status"], "timeout", slow)
+            self.assertTrue(slow["kernel"]["reused"], slow)
             self.assertIn("state was lost", slow["error"])
         self.assertEqual(len(_KERNELS), 0)
         with _kernel_config():
-            fresh = _run("print('alive')")
+            fresh = _run("print('x' in globals())")
         self.assertEqual(fresh["status"], "success", fresh)
         self.assertEqual(fresh["kernel"]["reused"], False)
-        self.assertIn("alive", fresh["output"])
+        self.assertEqual(fresh["output"].strip(), "False")
+        self.assertTrue(slow["kernel"].get("state_lost"), slow)
+        self.assertFalse(fresh["kernel"].get("state_lost", False))
 
     def test_sys_exit_ends_the_kernel(self):
         with _kernel_config():
@@ -492,6 +497,47 @@ class TestKernelOwnershipAndLifecycle(unittest.TestCase):
 
 
 class TestInScriptToolErrors(unittest.TestCase):
+    def test_nested_terminal_deadline_does_not_require_an_error_key(self):
+        response = json.dumps({"exit_code": 124, "timed_out": True})
+        with _kernel_config(), patch("model_tools.handle_function_call", return_value=response):
+            result = _run("from hermes_tools import terminal\nterminal('sleep 10', timeout=1)")
+
+        self.assertTrue(result.get("tool_errors"), result)
+        self.assertIs(result["tool_errors"][0].get("timed_out"), True)
+
+    def test_nested_terminal_deadline_survives_the_error_report_cap(self):
+        from model_tools import handle_function_call
+
+        def dispatch(tool_name, tool_args, **kwargs):
+            if tool_name == "write_file":
+                return json.dumps({"error": "Write failed"})
+            return handle_function_call(tool_name, tool_args, **kwargs)
+
+        with _kernel_config(), patch("model_tools.handle_function_call", new=dispatch):
+            result = _run(
+                "from hermes_tools import terminal, write_file\n"
+                "for _ in range(5): write_file('a.py', 'x')\n"
+                "terminal('sleep 10', timeout=1)"
+            )
+
+        self.assertEqual(len(result["tool_errors"]), 5, result)
+        self.assertTrue(any(error.get("timed_out") for error in result["tool_errors"]), result)
+
+    def test_nested_terminal_deadline_is_reported_even_if_cell_finishes(self):
+        with _kernel_config():
+            timed_out = _run(
+                "from hermes_tools import terminal\n"
+                "print(terminal('sleep 10', timeout=1)['exit_code'])"
+            )
+            ordinary = _run("print(terminal('exit 124', timeout=5)['exit_code'])")
+
+        self.assertEqual(timed_out["output"].strip(), "124", timed_out)
+        self.assertEqual(ordinary["output"].strip(), "124", ordinary)
+        self.assertNotIn("tool_errors", ordinary)
+        self.assertTrue(timed_out.get("tool_errors"), timed_out)
+        self.assertEqual(timed_out["tool_errors"][0]["tool"], "terminal")
+        self.assertIs(timed_out["tool_errors"][0].get("timed_out"), True)
+
     def test_ignored_helper_error_is_reported_for_that_cell_only(self):
         """A script that drops a helper's {"error": ...} return must not read as a clean success."""
         def _handle(tool_name, tool_args, task_id=None):

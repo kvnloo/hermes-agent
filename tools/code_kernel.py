@@ -934,8 +934,9 @@ def _cell_result(kernel: SessionKernel, key: tuple, status: str, payload: dict[s
     )
     def clean(text: str) -> str:
         return _sanitize_output_text(text)
-    if status in ("timeout", "interrupted"):
-        # No safe way to interrupt one cell in place: kill the kernel, report the loss, respawn next call.
+    state_lost = status in ("timeout", "interrupted")
+    if state_lost:
+        # A running cell cannot be safely interrupted in place.
         _REGISTRY.discard(key, kernel)
     duration = round(time.monotonic() - exec_start, 2)
     kernel.execution_count = int(payload.get("execution_count", kernel.execution_count + 1))
@@ -950,6 +951,8 @@ def _cell_result(kernel: SessionKernel, key: tuple, status: str, payload: dict[s
                    "execution_count": kernel.execution_count, "state_reset": state_reset},
     }
     result.update(stdout_metadata)
+    if state_lost:
+        result["kernel"]["state_lost"] = True
     from tools.code_execution_rpc import tool_errors_since
     tool_errors = tool_errors_since(kernel.tool_call_log, kernel.cell_log_start)
     if tool_errors:

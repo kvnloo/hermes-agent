@@ -191,7 +191,7 @@ On the local terminal backend, `execute_code` does not start a fresh interpreter
 
 What ends a kernel:
 
-- **Timeout or interrupt.** A cell that hits the timeout (or is interrupted) kills the kernel process and its state is lost on purpose; the result says so and the next call starts a fresh kernel.
+- **Timeout or interrupt.** Hermes kills the kernel and starts a fresh one on the next call. On the local backend, the failed cell's result includes `kernel.state_lost: true`.
 - **`reset=true`.** The agent can pass `reset: true` to discard the kernel's state and start clean. This is also the way to pick up environment changes: a kernel's environment is frozen when it spawns, so a newly allowlisted passthrough variable is invisible until the kernel is reset.
 - **Idle timeout and eviction.** Kernels die with the session, after `code_execution.kernel_idle_timeout` idle seconds (default 1800), or when more than `code_execution.max_session_kernels` (default 4) top-level sessions' kernels are alive and the oldest is evicted (running subagents' kernels do not count against the cap).
 
@@ -231,6 +231,8 @@ When a script fails, the agent receives structured error information:
 - **Tool call limit**: When the 50-call limit is hit, subsequent tool calls return an error message
 
 The response always includes `status` (success/error/timeout/interrupted), `output`, `tool_calls_made`, and `duration_seconds`.
+
+`status` describes the Python cell. A nested `terminal()` call that reaches the terminal deadline returns `timed_out: true`. Hermes includes up to five entries in `tool_errors` and puts terminal deadlines first, even if the cell finishes successfully. A command that returns exit code 124 on its own is not a deadline timeout.
 
 ## Security
 
