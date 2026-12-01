@@ -34,6 +34,7 @@ _cfg_cache: dict[str, Any] = {}
 _held_disk: set[str] = set()  # tasks the disk Admission gate holds (this process)
 _admission = None
 _gate_down_logged = False
+_statvfs = os.statvfs  # tests swap this
 
 
 # ----------------------------------------------------------------------------- plumbing
@@ -166,7 +167,8 @@ def admission_hold(task_id: str) -> Optional[str]:
     floor = float(cfg.get("admission_floor_pct", 3.0))
     with _lock:
         if _admission is None or _admission.floor_pct != floor:
-            _admission = disk.Admission(cfg.get("vol", "/System/Volumes/Data"), floor)
+            _admission = disk.Admission(cfg.get("vol", "/System/Volumes/Data"), floor,
+                                        statvfs=lambda p: _statvfs(p))
             _admission.since = time.time()
         adm = _admission
         if adm.held:
@@ -197,7 +199,7 @@ def _hold_reason(floor: float) -> str:
 # ----------------------------------------------------------------------------- 3. seat breakers
 
 def _load_breakers(breaker_mod, data: dict, cfg: dict):
-    b = breaker_mod.Breakers(max_attempts=int(cfg.get("rate_limit_max_attempts", 3)))
+    b = breaker_mod.Breakers(max_attempts=int(cfg.get("rate_limit_max_attempts", 3)), clock=lambda: time.time())
     for k in ("open", "wait", "attempts", "blocked"):
         getattr(b, k).update(data.get(k) or {})
     routing = cfg.get("routing_json")
@@ -422,6 +424,7 @@ def drain_before_restart(inflight_fn: Callable[[], int], *, timeout_s: Optional[
     Uses evd's ``Drain``: the restart runs on the event of in-flight reaching 0, never into a busy
     gateway. While it waits, a ``restart-pending`` marker holds every dispatcher's new spawns.
     Fail-soft: evd off/broken -> True (restart exactly as before). Timeout -> False."""
+    marker = None
     try:
         mod, cfg = evd("gateway"), config()
         if mod is None:
@@ -429,13 +432,16 @@ def drain_before_restart(inflight_fn: Callable[[], int], *, timeout_s: Optional[
         timeout_s = float(os.environ.get("HERMES_EVD_DRAIN_TIMEOUT", "600")) if timeout_s is None else timeout_s
         go = {"restart": False}
         drain = mod.Drain(restart=lambda: go.__setitem__("restart", True))
-        drain.inflight = int(inflight_fn())
         marker = _restart_marker(cfg)
         deadline = time.monotonic() + timeout_s
+        # Marker first, then count: no dispatcher can spawn between the count and the hold.
         with open(marker, "w", encoding="utf-8") as f:
             json.dump({"pid": os.getpid(), "until": time.time() + timeout_s + 60}, f)
+        drain.inflight = int(inflight_fn())
     except Exception as exc:
         logger.debug("evd drain unavailable (restarting as before): %s", exc)
+        with contextlib.suppress(Exception):
+            os.unlink(marker)
         return True
     try:
         drain.request_restart()
