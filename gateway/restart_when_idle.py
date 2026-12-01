@@ -79,9 +79,25 @@ def queued_notice_units(runner) -> list[dict]:
             and not evt.get("_no_transport")]
 
 
+def kanban_claim_units(runner) -> list[dict]:
+    """A dispatch that may still claim, and cards it spawned that are not yet admitted here: the
+    worker is on its way to this gateway's owner and would be refused if the gateway drained first
+    (``gateway.kanban_spawn_gate``, t_730c3f59)."""
+    gate = getattr(runner, "_kanban_gate", None)
+    if gate is None:
+        return []
+    from gateway.kanban_spawn_gate import admitted_here
+    inflight, cards = gate.snapshot(lambda task_id: admitted_here(runner, task_id))
+    units = [{"kind": "kanban_spawn", "card": card} for card in cards]
+    if inflight:
+        units.append({"kind": "kanban_dispatch", "id": f"{inflight} board tick(s) in flight"})
+    return units
+
+
 def background_units(runner) -> list[dict]:
     now = time.time()
-    return delegation_units(now) + process_units(runner, now) + queued_notice_units(runner)
+    return (delegation_units(now) + process_units(runner, now) + queued_notice_units(runner)
+            + kanban_claim_units(runner))
 
 
 def _log_view(units: list[dict]) -> str:
@@ -154,6 +170,11 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
     if runner._restart_task_started:
         return False
     runner._restart_requested = True
+    # Before the idle wait can start: no kanban board that begins after this can claim, and one
+    # already claiming is counted by the wait until its spawns are admitted (t_730c3f59).
+    gate_of = getattr(runner, "_kanban_spawn_gate", None)
+    if callable(gate_of):
+        gate_of().close()
     runner._restart_detached = detached
     runner._restart_via_service = via_service
     runner._restart_task_started = True
