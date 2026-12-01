@@ -27,6 +27,7 @@ OPERATIONS = {
     "prepare_tools": Operation("pm.build_operations", None, "always"),
     "sync_venv": Operation("pm.install", ("venv",), "policy"),
     "venv_is_current": Operation("pm.install", ("venv",), "never"),
+    "venv_is_current_recorded": Operation("pm.currency_receipt", ("venv",), "never"),
     "build_environment": Operation("pm.operations", ("uv",), "policy"),
     "lock_project": Operation("pm.operations", ("uv",), "policy"),
     "ensure_environment": Operation("pm.operations", ("uv",), "policy"),
