@@ -772,6 +772,7 @@ const sidebars: SidebarsConfig = {
             'developer-guide/micro-compaction',
             'developer-guide/gateway-internals',
             'developer-guide/gateway-session-lifecycle',
+            'developer-guide/macos-graceful-restart',
             'developer-guide/gateway-local-sessions',
             'developer-guide/gateway-classic-cli',
             'developer-guide/gateway-command-parity',
