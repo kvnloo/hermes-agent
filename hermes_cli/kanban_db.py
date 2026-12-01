@@ -2750,6 +2750,7 @@ def complete_task(
     _evd_seat_success(conn, task_id)
     recompute_ready(conn)  # separate txn so children see ``done``
     _cleanup_workspace(conn, task_id)
+    _evd_card_terminal(conn, task_id)
     _done_task = get_task(conn, task_id)
     if fire_lifecycle_hook:
         _fire_task_hook("kanban_task_completed", _done_task, task_id, run_id, summary=handoff_summary)
@@ -2788,6 +2789,18 @@ def _gate_evd_done(conn: sqlite3.Connection, task_id: str, summary: Optional[str
         raise DoneGateRefused(task_id, str(exc)) from None
     if rec is None:
         _log.info("kanban complete %s: unverified (evd done gate unavailable)", task_id)
+
+
+def _evd_card_terminal(conn: sqlite3.Connection, task_id: str) -> None:
+    """Hand a finished card's worktree to ``evd card-terminal`` (Kevin 11-24: tasks must not leave
+    worktrees behind). Fire-and-forget; in the watcher's report-only mode it deletes nothing."""
+    try:
+        from hermes_cli.evd_bridge import card_terminal
+        row = conn.execute("SELECT workspace_kind, workspace_path FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if row is not None and row["workspace_kind"] == "worktree" and row["workspace_path"]:
+            card_terminal(task_id, row["workspace_path"])
+    except Exception:
+        pass
 
 
 def _evd_seat_success(conn: sqlite3.Connection, task_id: str) -> None:
@@ -3884,6 +3897,7 @@ def archive_task(conn: sqlite3.Connection, task_id: str, *, signal_fn=None) -> b
     recompute_ready(conn)
     # Reap the workspace on archive too (never-completed tasks kept it forever).
     _cleanup_workspace(conn, task_id)
+    _evd_card_terminal(conn, task_id)
     return True
 
 
