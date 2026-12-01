@@ -2736,6 +2736,7 @@ def complete_task(
     _flag_phantom_prose_refs(conn, task_id, run_id, summary, result, verified_cards)
     # Success wipes the breaker counter (history stays on the event log).
     _clear_failure_counter(conn, task_id)
+    _evd_seat_success(conn, task_id)
     recompute_ready(conn)  # separate txn so children see ``done``
     _cleanup_workspace(conn, task_id)
     _done_task = get_task(conn, task_id)
@@ -2745,6 +2746,17 @@ def complete_task(
 
 
 _REVIEW_APPROVED_NOTE = "Review approved without additional evidence."
+
+
+def _evd_seat_success(conn: sqlite3.Connection, task_id: str) -> None:
+    """A completed run closes its seat's evd rate-limit breaker (fail-soft, no-op when evd is off)."""
+    try:
+        from hermes_cli.evd_bridge import breaker_success
+        from hermes_cli.kanban_db_dispatch import evd_seat
+        row = conn.execute("SELECT assignee FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        breaker_success(task_id, evd_seat(row["assignee"] if row else None))
+    except Exception:
+        pass
 
 
 def _gate_created_cards(
