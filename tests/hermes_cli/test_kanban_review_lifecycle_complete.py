@@ -31,6 +31,11 @@ def conn(tmp_path: Path):
         db.close()
 
 
+@pytest.fixture(autouse=True)
+def _unavailable_pr_lookup(monkeypatch):
+    monkeypatch.setattr(kbd, "resolve_pr", lambda url: (None, None))
+
+
 def _event(events, kind: str):
     return [event for event in events if event.kind == kind][-1]
 
