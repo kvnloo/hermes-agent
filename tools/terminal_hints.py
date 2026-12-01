@@ -39,6 +39,9 @@ _MISSING_COMMAND_HINTS = {
 
 
 def _missing_command_hint(missing: str) -> str:
+    if missing.startswith("-"):
+        return ("An option appeared where the shell expected an executable. Check for a missing "
+                "executable or a variable that expanded to an empty string before the option.")
     return _MISSING_COMMAND_HINTS.get(missing) or (
         f"`{missing}` is not installed or not on PATH. Verify with `which {missing}`; install it "
         "or use an absolute path instead of retrying the same command.")
@@ -58,6 +61,8 @@ _OUTPUT_HINTS: list[Callable[[str, str], Optional[str]]] = [
                 _missing_command_hint),
     _regex_hint(r"(?:bash: line \d+: |bash: |sh: \d*:? ?)?([\w.+-]+): command not found",
                 _missing_command_hint),
+    _regex_hint(r"^(?:\S*/)?(?:da)?sh: \d+: (-[\w.+-]+): not found[ \t\r]*$",
+                _missing_command_hint, re.MULTILINE),
     # Almost always a venv-activation slip, not a missing dependency.
     _regex_hint(r"(?:ModuleNotFoundError|ImportError): No module named '?([\w.]+)",
                 "Python cannot import '{0}'. Most often the wrong interpreter is running: "
@@ -69,6 +74,14 @@ _OUTPUT_HINTS: list[Callable[[str, str], Optional[str]]] = [
     _regex_hint(r"API rate limit|was submitted too quickly",
                 "GitHub API rate limit hit — immediate retries will keep failing. Continue with "
                 "other work and retry this operation later."),
+    _regex_hint(r'^Load key "[^\r\n]+": bad permissions[ \t\r]*$',
+                "SSH could not load the key file. Check the permissions of the identity file "
+                "named in the output before retrying.", re.MULTILINE),
+    _regex_hint(r"^(?:\S+@\S+: Permission denied \([\w-]+(?:,[\w-]+)*\)\."
+                r"|Received disconnect from [^\r\n]+: Too many authentication failures"
+                r"|Permission denied, please try again\.)[ \t\r]*$",
+                "Authentication failed. For SSH, check the remote username and the authentication "
+                "method or identity configured for that host before retrying.", re.MULTILINE),
     _regex_hint(r"Permission denied|EACCES",
                 "Permission denied. Check ownership/mode of the target path (`ls -la`); prefer a "
                 "user-writable location. Only escalate to sudo if the task genuinely requires it."),
