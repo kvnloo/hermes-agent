@@ -9,6 +9,11 @@ from typing import Optional
 
 from hermes_cli import kanban_db, kanban_workflow
 
+# Statuses the CLI ``move`` refuses as a source: their cards can be held by a worker.
+CLI_REFUSED_SOURCES = frozenset({"running", "review"})
+# Columns ``hermes kanban move`` may target; the rest have dedicated verbs.
+CLI_MOVE_TARGETS = frozenset({"triage", "todo", "ready"})
+
 
 def drag_to(
     conn: sqlite3.Connection, task_id: str, target: str, *,
@@ -19,9 +24,10 @@ def drag_to(
     if status is None and target != "triage":
         status = kanban_db._task_status(conn, task_id)
     if target == "ready" and status in ("blocked", "scheduled"):
-        return kanban_db.unblock_task(conn, task_id, expected_status=expected_status)
+        # unblock_task re-checks ``status IN ('blocked','scheduled')`` inside its own txn.
+        return kanban_db.unblock_task(conn, task_id)
     if target != "triage" and status == "review":
-        return kanban_db.reopen_review_task(conn, task_id, to_todo=expected_status is not None and target == "todo")
+        return kanban_db.reopen_review_task(conn, task_id)
     return set_status_direct(conn, task_id, target, expected_status=expected_status, source=source)
 
 
@@ -81,38 +87,36 @@ def set_status_direct(
     return True
 
 
-def move_task(conn: sqlite3.Connection, task_id: str, target: str, *, summary: str | None = None) -> tuple[str, str]:
-    """Apply the manual workflow and return the original and resulting statuses.
+def move_task(conn: sqlite3.Connection, task_id: str, target: str) -> tuple[str, str]:
+    """Move a card into ``triage``/``todo``/``ready``; return (original, resulting) status.
 
-    Each underlying write checks the observed status again inside its transaction,
-    so a dispatch or operator action racing this move cannot change its meaning.
+    The CLI never moves work a worker holds. Only ``ready`` (-> running) and ``review``
+    cards can gain a claim, so ``running``/``review`` sources are refused here, and every
+    write re-checks the observed status inside its own transaction (``set_status_direct``
+    via ``expected_status``; ``unblock_task`` via ``status IN ('blocked','scheduled')``).
+    A card claimed after this read no longer matches, and the write is a no-op.
+    Other columns keep their dedicated verbs (complete, block, schedule, archive,
+    request-review), which carry their own gates.
     """
-    status = kanban_db._task_status(conn, task_id)
-    if status is None:
+    if target not in CLI_MOVE_TARGETS:
+        raise ValueError(f"move to {target!r} is not allowed: move only targets triage, todo or ready "
+                         f"(use complete, block, schedule, archive or request-review)")
+    row = conn.execute("SELECT status, claim_lock FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None:
         raise ValueError(f"task {task_id} not found")
+    status = row["status"]
+    if status in CLI_REFUSED_SOURCES or row["claim_lock"]:
+        verb = {"running": "a worker holds its claim and is running it",
+                "review": "it may hold a reviewer claim; use reopen-review or request-changes"}
+        why = verb.get(status, "a worker holds its claim")
+        raise ValueError(f"cannot move {task_id} from {status!r}: {why}")
     if not kanban_workflow.DEFAULT_WORKFLOW.can_move(status, target):
         raise ValueError(f"move {status!r} -> {target!r} is not allowed for {task_id}")
-    if summary is not None and target not in {"done", "review"}:
-        raise ValueError("--summary is only supported when moving to done or review")
-
-    if target in {"ready", "done", "review"}:
+    if target == "ready":
         parents = kanban_db.unsatisfied_parents(conn, task_id)
         if parents:
             detail = ", ".join(f"{tid} ({state})" for tid, state in parents)
             raise ValueError(f"cannot move {task_id} to {target!r}: unsatisfied parents: {detail}")
-
-    handlers = {
-        "archived": kanban_db.archive_task,
-        "blocked": kanban_db.block_task,
-        "scheduled": kanban_db.schedule_task,
-        "done": lambda c, t, **kw: kanban_db.complete_task(c, t, summary=summary, force=True, **kw),
-        "review": lambda c, t, **kw: kanban_db.request_review(c, t, summary=summary, force=True, **kw),
-    }
-    handler = handlers.get(target)
-    if handler:
-        ok = handler(conn, task_id, expected_status=status)
-    else:
-        ok = drag_to(conn, task_id, target, expected_status=status, source="cli")
-    if not ok:
+    if not drag_to(conn, task_id, target, expected_status=status, source="cli"):
         raise ValueError(f"cannot move {task_id} from {status!r} to {target!r}: status changed or move refused")
     return status, kanban_db._task_status(conn, task_id) or target

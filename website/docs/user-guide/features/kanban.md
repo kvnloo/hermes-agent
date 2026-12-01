@@ -960,7 +960,7 @@ hermes kanban reassign <id>... <profile>               # bulk re-assign tasks to
 hermes kanban edit <id> [--title ...] [--body ...]     # edit task title / body / priority in place
         [--priority N]
 hermes kanban promote <id>...                          # move todo/blocked tasks to ready (recovery)
-hermes kanban move <id> --to <status> [--summary "..."] # manual workflow move; keep title and body unchanged
+hermes kanban move <id> --to {triage,todo,ready}      # status-only move; keeps title and body unchanged
 hermes kanban schedule <id> --at <ISO8601>             # set/clear a task's scheduled_at start time
 hermes kanban diagnostics [--json]                     # board health snapshot (alias: diag)
 hermes kanban link <parent_id> <child_id>
@@ -1003,7 +1003,7 @@ hermes kanban gc [--event-retention-days N]            # workspaces + old events
         [--log-retention-days N]                       #   (negative N is rejected; 0 disables that sweep)
 ```
 
-Use `hermes kanban move <id> --to ready` to release a triage card as written, without signing into the dashboard or asking an LLM to rewrite it. The command checks the board's manual workflow and still applies dependency and completion gates. For example, a move to `done` may need `--summary "Verified …"`. A move out of an active run can end that run; resuming a card can return it to review if that's where it left off.
+Use `hermes kanban move <id> --to ready` to release a triage card as written, without signing into the dashboard or asking an LLM to rewrite it. It moves cards only into `triage`, `todo` or `ready`, checks the board's manual workflow, and refuses `ready` while a parent is unfinished. Other columns keep their own commands (`complete`, `block`, `schedule`, `archive`, `request-review`) and their gates. It never touches work a worker holds: cards in `running` or `review` are refused (use `reclaim`, `reopen-review` or `request-changes` for those), and a card claimed while the move is in flight is left as the claim set it.
 
 All commands are also available as a slash command in the interactive CLI and in the messaging gateway (see [`/kanban` slash command](#kanban-slash-command) below).
 

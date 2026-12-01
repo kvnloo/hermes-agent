@@ -1122,7 +1122,7 @@ def _cmd_promote(args: argparse.Namespace) -> int:
 
 def _cmd_move(args: argparse.Namespace) -> int:
     with kbc.connect_closing() as conn:
-        before, after = kanban_moves.move_task(conn, args.task_id, args.to, summary=args.summary)
+        before, after = kanban_moves.move_task(conn, args.task_id, args.to)
     requested = f" (requested {args.to})" if after != args.to else ""
     print(f"Moved {args.task_id}: {before} -> {after}{requested}")
     return 0
