@@ -2109,6 +2109,39 @@ def dispatch_once(
     return result
 
 
+def _evd_card_activity(conn: sqlite3.Connection, task_id: str) -> tuple:
+    """(last event id, last comment id): anything newer wakes a card parked on an evd wait key."""
+    ev = conn.execute("SELECT MAX(id) FROM task_events WHERE task_id = ?", (task_id,)).fetchone()[0]
+    cm = conn.execute("SELECT MAX(id) FROM task_comments WHERE task_id = ?", (task_id,)).fetchone()[0]
+    return (ev or 0, cm or 0)
+
+
+def _evd_park_guarded(conn: sqlite3.Connection, task_id: str, reason: str, assignee: str) -> None:
+    """Park an ``active_pr`` card on ``pr:<owner/repo>#N`` and a ``blocker_auth`` card on
+    ``file:<profile auth.json>`` (evd waits). Other guards are timed and stay as they are."""
+    try:
+        from hermes_cli.evd_bridge import wait_park
+        key, until = None, None
+        if reason == "active_pr":
+            since = int(time.time()) - _RESPAWN_GUARD_PR_WINDOW
+            for row in conn.execute(
+                    "SELECT body, created_at FROM task_comments WHERE task_id = ? AND created_at >= ? "
+                    "ORDER BY id DESC", (task_id, since)):
+                urls = _RESPAWN_GUARD_PR_URL_RE.findall(_kb._lossy_text(row["body"]) or "")
+                if urls:
+                    m = re.search(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)", urls[-1], re.IGNORECASE)
+                    key = f"pr:{m.group(1)}#{m.group(2)}" if m else None
+                    until = (_kb._to_epoch(row["created_at"]) or 0) + _RESPAWN_GUARD_PR_WINDOW
+                    break
+        elif reason == "blocker_auth" and assignee:
+            from hermes_cli.profiles import get_profile_dir
+            key = f"file:{get_profile_dir(assignee) / 'auth.json'}"
+        if key:
+            wait_park(task_id, key, reason, activity=_evd_card_activity(conn, task_id), until=until)
+    except Exception as exc:  # fail-soft: an unparked card is simply re-evaluated next tick
+        _kb._log.debug("evd wait park failed for %s: %s", task_id, exc)
+
+
 def _call_spawn_fn(spawn_fn, task: Task, workspace: str, board: Optional[str]) -> Optional[int]:
     """Back-compat: older spawn_fn signatures (and test stubs) accept only
     ``(task, workspace)``; pass ``board`` only when the callable supports it."""
@@ -2210,6 +2243,13 @@ def _dispatch_lane_task(
     if not breaker_admit(task_id, evd_seat(assignee)):
         result.respawn_guarded.append((task_id, "seat_breaker_open"))
         return False
+    # evd wait key: a card parked on its guard condition (pr:<repo>#N, file:<cred>) is not
+    # re-evaluated, and writes no respawn_guarded row, until that key fires.
+    from hermes_cli.evd_bridge import wait_parked
+    parked = wait_parked(task_id, lambda: _evd_card_activity(conn, task_id))
+    if parked is not None:
+        result.respawn_guarded.append((task_id, parked))
+        return False
     guard_reason = check_respawn_guard(conn, task_id, lane=lane)
     if guard_reason is not None:
         result.respawn_guarded.append((task_id, guard_reason))
@@ -2223,6 +2263,7 @@ def _dispatch_lane_task(
         if not dry_run:
             with _kb.write_txn(conn):
                 _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+            _evd_park_guarded(conn, task_id, guard_reason, assignee)
         return False
     # Plugin veto, BEFORE the claim (kanban_task_claimed fires after it and cannot refuse).
     # evd's disk Admission goes first: a claim below the Data floor is HELD (logged once) and
