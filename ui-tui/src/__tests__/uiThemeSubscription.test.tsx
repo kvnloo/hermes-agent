@@ -14,6 +14,7 @@ const goalRenderProbe = vi.hoisted(() => vi.fn())
 vi.mock('../app/goalStatus.js', () => ({
   useGoalLine: () => {
     goalRenderProbe()
+
     return null
   }
 }))
@@ -27,9 +28,11 @@ describe('ui theme subscription', () => {
   it('does not notify the theme projection for unrelated ui-state churn', () => {
     let fullStoreWakeups = 0
     let themeWakeups = 0
+
     const stopFull = $uiState.listen(() => {
       fullStoreWakeups += 1
     })
+
     const stopTheme = $uiTheme.listen(() => {
       themeWakeups += 1
     })
@@ -55,6 +58,7 @@ describe('ui theme subscription', () => {
 
   it('does not rerender the production GoalBar on status updates, but reacts to theme changes', async () => {
     const stdout = Object.assign(new PassThrough(), { columns: 80, isTTY: false, rows: 20 })
+
     const view = renderSync(<GoalBar cols={80} />, {
       patchConsole: false,
       stdin: new PassThrough() as unknown as NodeJS.ReadStream,
