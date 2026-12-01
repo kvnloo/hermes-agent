@@ -129,19 +129,17 @@ def _state(cfg: dict, name: str) -> Iterator[dict]:
 
 # ----------------------------------------------------------------------------- 1. disk full
 
-@_soft()
-def emit_disk_full(path, need: int, err: OSError) -> None:
-    """Drop ``enospc-*.json`` in the watcher's events dir so its pressure chain runs now."""
+@_soft(default=False)
+def emit_disk_full(path, need: int, err: OSError) -> bool:
+    """On a disk-full write error, drop ``enospc-*.json`` in the watcher's events dir so its
+    pressure chain runs now. True when evd took the event (the caller may then treat the write as
+    retryable); False when evd is off or the error is not disk-full (caller keeps old behaviour)."""
     disk, cfg = evd("disk"), config()
-    if disk is None or err.errno not in disk.FULL_ERRNOS:
-        return
+    if disk is None or getattr(err, "errno", None) not in disk.FULL_ERRNOS:
+        return False
     disk.emit_event(cfg["events_dir"], "enospc", path=str(path), need=int(need), errno=err.errno,
                     source="hermes")
-
-
-def is_disk_full(err: BaseException) -> bool:
-    import errno
-    return isinstance(err, OSError) and err.errno in (errno.ENOSPC, errno.EDQUOT, errno.EFBIG)
+    return True
 
 
 # ----------------------------------------------------------------------------- 2. disk admission

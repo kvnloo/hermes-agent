@@ -47,6 +47,10 @@ class WorkerPersistenceError(RuntimeError):
     pass
 
 
+# A journal write hit ENOSPC/EDQUOT/EFBIG (reported only while evd is on): retryable, not latched.
+_DISK_FULL = 'disk_full'
+
+
 def _caller_summary(limit=8):
     """module:function:line of the frames above this store (its own frames skipped), never
     locals or argument values: best-effort callers swallow the guard's raise (#139029)."""
@@ -306,7 +310,15 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
             raise WorkerPersistenceError(self.failure)
         from utils import atomic_write_bytes
         # Owner-only journal (the dir is 0700 too); the rename and its directory entry are durable.
-        atomic_write_bytes(self.path, encoded, tmp_prefix='.pending-', mode=0o600, fsync_dir=True)
+        try:
+            atomic_write_bytes(self.path, encoded, tmp_prefix='.pending-', mode=0o600, fsync_dir=True)
+        except OSError as exc:
+            # Disk full: tell the evd watcher (it reclaims space on the event) and report a
+            # retryable 'disk_full' -- the turn stays in memory and the next write can land.
+            from hermes_cli.evd_bridge import emit_disk_full
+            if emit_disk_full(self.path, len(encoded), exc):
+                raise WorkerPersistenceError(_DISK_FULL) from exc
+            raise
 
     def _session(self, session_id):
         if session_id != self.scope['session_id']:
@@ -316,6 +328,9 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
         with self.lock:
             if self.failure:
                 raise WorkerPersistenceError(self.failure)
+            if self.journal['pending'] and getattr(self, '_disk_full_pending', False):
+                self._disk_full_pending = False
+                self.retry_pending()
             if self.journal['pending']:
                 raise WorkerPersistenceError('pending_receipt')
             entry = {'sequence': self.journal['next_sequence'], 'operation': operation, 'payload': payload}
@@ -325,7 +340,8 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
             try:
                 self._save(candidate)
             except Exception as exc:
-                self.failure = str(exc)
+                if str(exc) != _DISK_FULL:  # disk full is transient: never latch it
+                    self.failure = str(exc)
                 raise
             self.journal = candidate
             return self.retry_pending()[0]
@@ -344,7 +360,10 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
                     self.journal = candidate
                     results.append(result)
             except Exception as exc:
-                self.failure = str(exc)
+                if str(exc) == _DISK_FULL:
+                    self._disk_full_pending = True  # the next _apply retries it once space is back
+                else:
+                    self.failure = str(exc)
                 raise
             self.failure = None
             return results
@@ -408,6 +427,9 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
         with self.lock:
             if self.failure:
                 raise WorkerPersistenceError(self.failure)
+            if self.journal['pending'] and getattr(self, '_disk_full_pending', False):
+                self._disk_full_pending = False
+                self.retry_pending()
             if self.journal['pending']:
                 raise WorkerPersistenceError('pending_receipt')
             return True
