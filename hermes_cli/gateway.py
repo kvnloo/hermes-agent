@@ -5350,6 +5350,31 @@ def _restart_all_as_host(owner, system: bool, detach: bool = False, owe_online_n
     run_gateway(verbose=0, replace=True)
 
 
+def _kanban_inflight() -> int:
+    """Running kanban workers on every board, minus the card this command runs inside (if any)."""
+    from hermes_cli import kanban_db_connect as kbc, kanban_db_dispatch as kbd
+    with kbc.connect_closing() as conn:
+        n = kbd.count_running_tasks(conn) + kbd.count_running_tasks_other_boards(None)
+        own = os.environ.get("HERMES_KANBAN_TASK", "").strip()
+        if own and conn.execute("SELECT 1 FROM tasks WHERE id = ? AND status = 'running'", (own,)).fetchone():
+            n -= 1
+    return max(n, 0)
+
+
+def _drain_kanban_before_restart(args) -> None:
+    """evd Drain: the restart happens only once in-flight kanban workers reach 0 (new spawns are
+    held meanwhile), so a restart never kills them mid-run. ``--yes``/``--force`` skip the wait;
+    evd off or broken: no wait (exactly as before). Exits 1 if they do not finish in time."""
+    if getattr(args, "interrupt", False) or getattr(args, "force", False):
+        return
+    from hermes_cli.evd_bridge import drain_before_restart
+    if not drain_before_restart(_kanban_inflight):
+        print_error("Refusing to restart the gateway: kanban workers are still running "
+                    "(HERMES_EVD_DRAIN_TIMEOUT elapsed). Retry later, or interrupt them: "
+                    "hermes gateway restart --yes")
+        sys.exit(1)
+
+
 def _cmd_restart(args):
     _refuse_from_inside_gateway("restart", "restart loops")
     from hermes_cli.gateway_profile_lifecycle import profile_lifecycle
@@ -5365,6 +5390,7 @@ def _cmd_restart(args):
         _guard_named_profile_under_multiplexer(force=force)
     from hermes_cli.gateway_lifecycle_guards import refuse_while_sessions_live
     refuse_while_sessions_live("restart", args)
+    _drain_kanban_before_restart(args)
     if restart_all and _dispatch_all_via_service_manager_if_s6("restart"):
         return
     if not restart_all and _dispatch_via_service_manager_if_s6("restart"):

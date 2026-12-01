@@ -2515,6 +2515,11 @@ def _dispatch_once_locked(
     )
     if not may_spawn:
         return result
+    # evd gateway gate: while the gateway is down, or a restart is draining, spawn nothing (the
+    # worker would die with it); the first tick after it is back spawns the held cards.
+    from hermes_cli.evd_bridge import dispatch_hold_reason
+    if not dry_run and dispatch_hold_reason():
+        return result
 
     ready_rows = _lane_rows(conn, "ready")
     # Review rows are enumerated up front so the budget split can see whether
