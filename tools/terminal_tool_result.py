@@ -183,10 +183,12 @@ def _failure_hint(
     with _quiet("failure hint"):
         from tools import terminal_hints
         if returncode == 0:
+            masked_hint = terminal_hints.annotate_masked_success(command, output)
+            if masked_hint:
+                return masked_hint
             if _pipeline_exit_codes_for_model(pipeline_status) is not None:
                 return terminal_hints.PIPELINE_EARLY_STAGE_FAILED_HINT
-            return terminal_hints.annotate_masked_success(command, output)
-        if not exit_note:
+        elif not exit_note:
             return terminal_hints.annotate_failure(command, returncode, output)
     return None
 

@@ -99,12 +99,12 @@ def test_trailing_backslash_skips_capture(terminal_env, profile_env):
     assert "pipeline_exit_codes" not in result
 
 
-def test_import_error_pipe_tail_hint_without_failure_shapes(terminal_env, profile_env):
+def test_import_error_pipe_tail_preserves_existing_hint(terminal_env, profile_env):
     command = 'python3 -c "import nope_module_xyz" 2>&1 | tail -3'
     result = _finalize(terminal_env, command, profile_env)
     assert result["exit_code"] == 0
     assert result["pipeline_exit_codes"] == [1, 0]
-    assert result["hint"] == PIPELINE_EARLY_STAGE_FAILED_HINT
+    assert "output contains failure indicators" in result["hint"]
 
 
 def test_yes_pipe_head_sigpipe_not_surfaced(terminal_env, profile_env):
