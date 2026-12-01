@@ -113,10 +113,15 @@ def _handle_rpc_request(request: dict, *, allowed_tools: frozenset, tool_call_co
     except Exception as exc:
         logger.error("Tool call failed in %s: %s", where, exc, exc_info=True)
         result = tool_error(str(exc))
+    error = _result_error(result)
+    if tool_name == "terminal" and error:
+        body = json.loads(result)
+        body.setdefault("output", "")
+        body.setdefault("exit_code", -1)
+        result = json.dumps(body, ensure_ascii=False)
     tool_call_counter[0] += 1
     entry = {"tool": tool_name, "args_preview": str(tool_args)[:80],
              "duration": round(time.monotonic() - call_start, 2)}
-    error = _result_error(result)
     if error:
         entry["error"] = error
     tool_call_log.append(entry)

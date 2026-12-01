@@ -23,6 +23,51 @@ import time
 os.environ["TERMINAL_ENV"] = "local"
 
 
+@pytest.mark.parametrize("plugin_block", [False, True], ids=["invalid-timeout", "plugin-block"])
+def test_terminal_refusal_preserves_result_fields(monkeypatch, tmp_path, plugin_block):
+    if plugin_block:
+        from hermes_cli import plugins
+
+        def block_terminal(name, args, **kwargs):
+            return ("fixture refused terminal", None) if name == "terminal" else (None, None)
+
+        monkeypatch.setattr(plugins, "_dispatch_pre_tool_call_hooks", block_terminal)
+    marker = tmp_path / "must-not-exist"
+    command = f'echo ran > "{marker}"'
+    error = "fixture refused terminal" if plugin_block else "timeout must be a positive number"
+    result = json.loads(execute_code(
+        code=f"""
+from hermes_tools import terminal
+r = terminal({command!r}, timeout={1 if plugin_block else -1})
+assert r['output'] == ''
+assert r['exit_code'] == -1
+assert {error!r} in r['error']
+print('refusal inspected')
+""",
+        task_id="terminal-refusal",
+        enabled_tools=["terminal"],
+    ))
+    assert "refusal inspected" in result["output"], result
+    assert error in result["tool_errors"][0]["error"]
+    assert not marker.exists()
+
+
+def test_terminal_error_keeps_existing_fields():
+    terminal_result = {"output": "partial", "exit_code": 124, "error": "timed out", "status": "timeout"}
+    read_result = {"error": "read refused"}
+    with patch("model_tools.handle_function_call", side_effect=[json.dumps(terminal_result), json.dumps(read_result)]):
+        result = json.loads(execute_code(
+            code="""
+from hermes_tools import terminal, read_file
+import json
+print(json.dumps([terminal('echo fixture'), read_file('fixture.txt')]))
+""",
+            task_id="terminal-existing-fields",
+            enabled_tools=["terminal", "read_file"],
+        ))
+    assert json.loads(result["output"]) == [terminal_result, read_result]
+
+
 @pytest.fixture(autouse=True)
 def _force_local_terminal(monkeypatch):
     """Re-set TERMINAL_ENV=local before every test.

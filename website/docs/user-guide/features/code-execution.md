@@ -219,7 +219,7 @@ When your script calls a function like `web_search("query")`:
 3. The result is sent back over the socket
 4. The function returns the parsed result
 
-This means tool calls inside scripts behave identically to normal tool calls — same rate limits, same error handling, same capabilities. The only restriction is that `terminal()` is foreground-only (no `background` or `pty` parameters).
+Nested `terminal()` calls are foreground-only and do not accept `background` or `pty`. A terminal error returned by the dispatcher includes `output: ""` if no output was supplied and `exit_code: -1` if no exit code was supplied. Neither value tells you whether a command started. Check `error` for the reason. RPC failures and other tools keep their own result formats.
 
 ## Error Handling
 
