@@ -250,3 +250,91 @@ def test_termux_chat_shortcut_leaves_subcommands_to_dispatch(monkeypatch, argv):
     monkeypatch.delenv("HERMES_TERMUX_DISABLE_FAST_CLI", raising=False)
     monkeypatch.setattr(sys, "argv", ["hermes", *argv])
     assert main._try_termux_fast_cli_launch() is False
+
+
+def test_cold_version_keeps_git_off_the_update_path(tmp_path):
+    if not (REPO_ROOT / ".git").exists() or not shutil.which("git"):
+        pytest.skip("requires a source checkout and git")
+    # Observe every subprocess, including calls using an absolute Git path.
+    probe = """
+import json, os, runpy, sys
+calls = []
+def audit(event, args):
+    if event == 'subprocess.Popen' and os.path.basename(os.fsdecode(args[0])).lower() in ('git', 'git.exe'):
+        calls.append(args[1])
+sys.addaudithook(audit)
+try:
+    runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)
+finally:
+    print(json.dumps(calls))
+"""
+    env = {**os.environ, **_OFFLINE, "HERMES_HOME": str(tmp_path)}
+    # Model a second launch of the same checkout, not a second call in one interpreter.
+    for _ in range(2):
+        result = subprocess.run(
+            [sys.executable, "-c", probe, "--version"], cwd=REPO_ROOT, env=env,
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Hermes Agent v" in result.stdout
+    calls = json.loads(result.stdout.splitlines()[-1])
+    # Leave room for a live dirty check and report the exact commands on regression.
+    assert len(calls) <= 2, calls
+
+
+def test_startup_version_keeps_dirty_live_and_reloads_tags(tmp_path, monkeypatch):
+    from hermes_cli.version_info import _git_version_info
+
+    if not shutil.which("git"):
+        pytest.skip("requires git")
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=repo, capture_output=True, check=True, timeout=10)
+
+    git("init")
+    file = repo / "tracked"
+    file.write_text("clean\n", encoding="utf-8")
+    git("add", "tracked")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-m", "Initial")
+    first = _git_version_info(repo, startup=True)
+    assert first.derived_version.startswith("git.")
+    assert not first.dirty
+
+    file.write_text("locally edited\n", encoding="utf-8")
+    edited = _git_version_info(repo, startup=True)
+    assert edited.derived_version == first.derived_version + ".dirty"
+    assert edited.commit == first.commit
+
+    git("tag", "v1.2.3")
+    assert _git_version_info(repo, startup=True).base_version == "1.2.3"
+    git("pack-refs", "--all")
+    assert _git_version_info(repo, startup=True).base_version == "1.2.3"
+    git("tag", "-d", "v1.2.3")
+    assert _git_version_info(repo, startup=True).base_version == "unknown"
+
+
+
+def test_profile_list_matches_parser_path(tmp_path):
+    home = tmp_path / ".hermes"
+    profile = home / "profiles" / "work"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("model:\n  default: test-model\n", encoding="utf-8")
+    (home / "active_profile").write_text("work\n", encoding="utf-8")
+    env = {**os.environ, **_OFFLINE, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    env.pop("HERMES_HOME", None)
+
+    def cli(*args):
+        return subprocess.run(
+            [sys.executable, "-m", "hermes_cli.main", *args],
+            cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=60, check=True,
+        ).stdout
+
+    # The global --cpu-profile flag requires the real parser even for profile list.
+    profile_log = tmp_path / "cpu.prof"
+    parsed = cli("--cpu-profile", str(profile_log), "profile", "list")
+    assert profile_log.is_file()
+    assert "Gateway" in parsed and "test-model" in parsed and "◆work" in parsed
+    assert cli("profile", "list") == parsed

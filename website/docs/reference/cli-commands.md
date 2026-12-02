@@ -24,7 +24,7 @@ hermes [global-options] <command> [subcommand/options]
 
 | Option | Description |
 |--------|-------------|
-| `--version`, `-V` | Show version and exit. |
+| `--version`, `-V` | Show the installed version and exit. To check for updates, run `hermes update --check`. |
 | `--profile <name>`, `-p <name>` | Select which Hermes profile to use for this invocation. Overrides the sticky default set by `hermes profile use`. |
 | `--resume <session>`, `-r <session>` | Resume a previous session by ID or title. The keyword `latest` resumes the most recent session (workspace-scoped, same lookup as `-c`). |
 | `--continue [name]`, `-c [name]` | Resume the most recent session, or the most recent session matching a title. |

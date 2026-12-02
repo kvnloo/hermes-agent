@@ -4,7 +4,7 @@
 Usage:
     hermes                     # Interactive chat (default)
     hermes chat / gateway / setup / status / cron / doctor / update / ...
-    hermes --version           # Show version and update status
+    hermes --version           # Show version information
     hermes <cmd> --help        # Per-command help
 """
 
@@ -246,7 +246,6 @@ _suppress_mouse_residue_early()
 
 _startup_fast.ensure_project_root_on_path()
 
-# ``hermes --version`` is answered before config/logging imports.
 if _startup_fast.try_fast_version():
     raise SystemExit(0)
 
@@ -607,6 +606,16 @@ if _FORCE_IPV4_EARLY:
         _apply_ipv4(force=True)
     except Exception:
         pass  # best-effort — don't crash if hermes_constants not importable yet
+
+# A profile table only reads the registry and live gateway status. Leave home
+# maintenance and the parser to the next full invocation, as with --version.
+if sys.platform != "win32" and sys.argv[1:] == ["profile", "list"]:
+    from hermes_cli.main_container import container_exec_info
+
+    if not container_exec_info():
+        from hermes_cli.profile_cmd import cmd_profile
+
+        raise SystemExit(cmd_profile(argparse.Namespace(profile_action="list")) or 0)
 
 import logging
 import threading
@@ -1986,7 +1995,7 @@ def _print_version_info(*, check_updates: bool = True) -> None:
 
 def cmd_version(args):
     """Show version (--version/-V flag)."""
-    _print_version_info(check_updates=True)
+    _print_version_info(check_updates=False)
 
 
 def cmd_uninstall(args):
@@ -2907,7 +2916,7 @@ def _try_termux_fast_cli_launch() -> bool:
         return False
 
     if _startup_fast.is_global_fast_version_argv(argv):
-        _print_version_info(check_updates=True)
+        _print_version_info(check_updates=False)
         return True
 
     first = _first_positional_argv()
@@ -2923,7 +2932,7 @@ def _try_termux_fast_cli_launch() -> bool:
     _enable_cpu_profile(args)  # before any branch: the interactive one defers agent startup
 
     if getattr(args, "version", False):
-        _print_version_info(check_updates=True)
+        _print_version_info(check_updates=False)
         return True
 
     if getattr(args, "oneshot", None):
@@ -3099,7 +3108,7 @@ def _build_cli_parser():
     from hermes_cli.portal_cli import add_parser as _add_portal_parser
     _add_portal_parser(subparsers)
 
-    from hermes_cli.kanban import build_parser as _build_kanban_parser
+    from hermes_cli.kanban_parser import build_parser as _build_kanban_parser
     _build_kanban_parser(subparsers).set_defaults(func=cmd_kanban)
 
     from hermes_cli.projects_cmd import build_parser as _build_project_parser
@@ -3267,8 +3276,6 @@ def main():
     if _try_fast_chat_launch():
         return
 
-    parser, subparsers = _build_cli_parser()
-
     # NixOS container mode routes ALL invocations into the managed container.
     # MUST run before parse_args() so --help, unrecognised flags and every
     # subcommand are forwarded instead of intercepted by argparse on the host.
@@ -3281,6 +3288,7 @@ def main():
         exec_in_container(container_info, sys.argv[1:])
         sys.exit(1)  # unreachable: execvp replaces the process or raises
 
+    parser, subparsers = _build_cli_parser()
     args = _parse_cli_args(parser, subparsers, sys.argv[1:])
     _enable_cpu_profile(args)
 
@@ -3303,12 +3311,10 @@ def main():
 
     from hermes_cli.observability.shared_metrics_disabled import set_process_surface
     set_process_surface(args.command)
-    # No subcommand (optionally with top-level --resume / --continue) → chat.
     if args.command is None:
         _default_to_chat(args)
         return
 
-    # A handler's int return code becomes the exit code (None = success).
     if hasattr(args, "func"):
         rc = args.func(args)
         if isinstance(rc, int) and rc != 0:

@@ -7,9 +7,6 @@ import shutil
 import sys
 import threading
 from pathlib import Path
-from hermes_cli import source_check
-# Historical updater import (tests/compat/old_updater_surface.json). In-tree callers use the owner.
-from hermes_cli.source_check import _github_compare_behind
 from hermes_constants import get_hermes_home
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from hermes_cli._startup_fast import project_root_str
@@ -25,6 +22,14 @@ logger = logging.getLogger(__name__)
 # ANSI building blocks for conversation display (``_DIM``/``_RST`` are imported by callbacks.py).
 _DIM = "\033[2m"
 _RST = "\033[0m"
+
+
+def __getattr__(name: str):
+    if name == "_github_compare_behind":  # historical updater import
+        from hermes_cli.source_check import _github_compare_behind
+
+        return _github_compare_behind
+    raise AttributeError(name)
 
 
 def _check_via_pypi() -> Optional[int]:
@@ -180,6 +185,8 @@ def _compute_git_banner_state(repo_dir: Optional[Path] = None) -> Optional[dict]
     repo_dir = repo_dir or _resolve_repo_dir()
     if repo_dir is None:
         return _baked_banner_state()
+    from hermes_cli import source_check
+
     upstream, local = (source_check._git_stdout(["rev-parse", "--short=8", rev], cwd=repo_dir) for rev in ("origin/main", "HEAD"))
     if not upstream or not local:
         # Live-git lookup failed (e.g. shallow clone without origin/main).
@@ -198,12 +205,14 @@ def get_latest_release_tag(repo_dir: Optional[Path] = None) -> Optional[tuple]:
     """
     def _compute():
         rd = repo_dir or _resolve_repo_dir()
+        from hermes_cli import source_check
+
         tag = source_check._git_stdout(["describe", "--tags", "--abbrev=0"], cwd=rd, timeout=3) if rd else None
         return (tag, f"{_RELEASE_URL_BASE}/{tag}") if tag else None
     return _memo("_latest_release_cache", _compute)
 
 
-def format_banner_version_label() -> str:
+def format_banner_version_label(*, startup: bool = False) -> str:
     """Return the version label shown in the startup banner title."""
     from hermes_cli.config import get_project_root
     from hermes_cli.steward import read_install_stamp
@@ -224,15 +233,29 @@ def format_banner_version_label() -> str:
             return f"{label} · installer"
         return label
 
-    base = f"Hermes Agent v{get_version_info().derived_version} ({RELEASE_DATE})"
+    version = get_version_info(startup=True) if startup else get_version_info()
+    base = f"Hermes Agent v{version.derived_version} ({RELEASE_DATE})"
     from hermes_cli.config import load_config
     from hermes_cli.update_channel import resolve_update_channel
 
     channel = resolve_update_channel(_quiet(load_config), get_project_root())
     if channel != "main":
-        head = source_check._git_stdout(["rev-parse", "HEAD"], cwd=get_project_root())
+        root = get_project_root()
+        if startup and (root / ".git").exists():
+            head = version.commit
+        else:
+            from hermes_cli import source_check
+
+            head = source_check._git_stdout(["rev-parse", "HEAD"], cwd=root)
         return f"{base} · {channel}" + (f" · local {head[:12]}" if head else "")
-    state = get_git_banner_state()
+    repo = _resolve_repo_dir() if startup else None
+    if repo is not None:
+        from hermes_cli.git_display_cache import cached_git_display
+
+        state = cached_git_display(repo, "banner", lambda: _compute_git_banner_state(repo),
+                                   extra_refs=("refs/remotes/origin/main",))
+    else:
+        state = get_git_banner_state()
     if not state:
         return base
     upstream, local = state["upstream"], state["local"]
@@ -283,6 +306,8 @@ def prefetch_update_check():
 
     def _run():
         global _update_result
+        from hermes_cli import source_check
+
         _update_result = source_check.check_for_updates(passive=True).get("behind")
         _update_check_done.set()
     _daemon(None, _run)

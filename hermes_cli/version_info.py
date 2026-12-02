@@ -215,15 +215,7 @@ def _stamp_version_info() -> VersionInfo | None:
 # --- Git provenance (source/dev installs) -----------------------------------
 
 
-def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> VersionInfo:
-    commit = _run_git(repo_dir, "rev-parse", "HEAD")
-    # A detached HEAD has no branch. Leave the field None: every formatter
-    # already prints the commit separately and handles a missing branch.
-    branch = _run_git(repo_dir, "branch", "--show-current")
-    commit_date_raw = _run_git(repo_dir, "log", "-1", "--format=%ct", "HEAD")
-    commit_date: int | None = None
-    if commit_date_raw and commit_date_raw.isdigit():
-        commit_date = int(commit_date_raw)
+def _git_dirty(repo_dir: Path, *, include_untracked: bool) -> bool:
     try:
         # -uno: skip the untracked-file scan. This runs on the startup-banner
         # path, and a full working-tree walk costs real time on large or cold
@@ -235,7 +227,6 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
         status_command = ["git", "--no-optional-locks", "status", "--porcelain"]
         if not include_untracked:
             status_command.append("-uno")
-        dirty = False
         if not _git_unusable(repo_dir):
             dirty_result = subprocess.run(
                 status_command,
@@ -246,10 +237,21 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
                 cwd=str(repo_dir),
                 check=False,
             )
-            dirty = dirty_result.returncode == 0 and bool((dirty_result.stdout or "").strip())
+            return dirty_result.returncode == 0 and bool((dirty_result.stdout or "").strip())
     except (OSError, subprocess.SubprocessError):
-        dirty = False
+        pass
+    return False
 
+
+def _git_version_metadata(repo_dir: Path) -> dict:
+    commit = _run_git(repo_dir, "rev-parse", "HEAD")
+    # A detached HEAD has no branch. Leave the field None: every formatter
+    # already prints the commit separately and handles a missing branch.
+    branch = _run_git(repo_dir, "branch", "--show-current")
+    commit_date_raw = _run_git(repo_dir, "log", "-1", "--format=%ct", "HEAD")
+    commit_date: int | None = None
+    if commit_date_raw and commit_date_raw.isdigit():
+        commit_date = int(commit_date_raw)
     tags = _run_git(repo_dir, "tag", "--merged", "HEAD", "--list", "v[0-9]*")
     releases = [
         tag[1:]
@@ -266,14 +268,31 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
     if not releases:
         base_version, distance = _calver_release_version(repo_dir) or ("unknown", None)
     short_commit = _run_git(repo_dir, "rev-parse", "--short=7", "HEAD")
+    return dict(base_version=base_version, distance=distance, commit=commit, branch=branch,
+                commit_date=commit_date, short_commit=short_commit)
+
+
+def _git_version_info(repo_dir: Path, *, include_untracked: bool = False,
+                      startup: bool = False) -> VersionInfo:
+    metadata = None
+    if startup:
+        from hermes_cli.git_display_cache import cached_git_display
+
+        def read_metadata():
+            result = _git_version_metadata(repo_dir)
+            return result if result["commit"] and result["short_commit"] and result["commit_date"] is not None else None
+
+        metadata = cached_git_display(repo_dir, "version", read_metadata)
+    if metadata is None:
+        metadata = _git_version_metadata(repo_dir)
+    base_version, distance, short_commit = metadata["base_version"], metadata["distance"], metadata["short_commit"]
+    dirty = _git_dirty(repo_dir, include_untracked=include_untracked)
     if base_version == "unknown" and short_commit:
         display_version = f"git.{short_commit}{'.dirty' if dirty else ''}"
     else:
         display_version = _derived_version(base_version, distance, dirty, short_commit)
-
-    return VersionInfo(
-        base_version, display_version, distance, commit, branch, "git", dirty, commit_date
-    )
+    return VersionInfo(base_version, display_version, distance, metadata["commit"], metadata["branch"],
+                       "git", dirty, metadata["commit_date"])
 
 
 # --- Cache + public API -----------------------------------------------------
@@ -302,10 +321,10 @@ def _stamp_or_none() -> VersionInfo | None:
         return None
 
 
-def get_version_info() -> VersionInfo:
+def get_version_info(*, startup: bool = False) -> VersionInfo:
     """Return cached provenance from install stamp, git, or unknown."""
     global _cached_version_info
-    if _cached_version_info is not None:
+    if not startup and _cached_version_info is not None:
         return _cached_version_info
 
     # 1. Install stamp (packaged builds: Docker, Nix)
@@ -315,13 +334,14 @@ def get_version_info() -> VersionInfo:
     if info is None:
         repo_dir = _resolve_repo_dir()
         if repo_dir is not None:
-            info = _git_version_info(repo_dir)
+            info = _git_version_info(repo_dir, startup=True) if startup else _git_version_info(repo_dir)
 
     # 3. Unknown — no stamp, no git
     if info is None:
         info = VersionInfo("unknown", "unknown", None, None, None, "unknown")
 
-    _cached_version_info = info
+    if not startup:
+        _cached_version_info = info
     return info
 
 

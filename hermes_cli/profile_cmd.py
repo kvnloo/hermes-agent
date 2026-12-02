@@ -108,7 +108,7 @@ def _profile_status(args):
 def _profile_list(args):
     from hermes_cli.profiles import format_profile_label, get_active_profile_name, list_profiles
     from hermes_cli.profiles_remove import delete_incomplete_message
-    profiles = list_profiles()
+    profiles = list_profiles(include_skill_count=False)
     active = get_active_profile_name()
     if not profiles:
         print("No profiles found.")

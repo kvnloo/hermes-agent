@@ -203,7 +203,7 @@ def print_fast_version_info(*, check_updates: bool = True) -> None:
     try:
         from hermes_cli.banner import format_banner_version_label
 
-        print(format_banner_version_label())
+        print(format_banner_version_label(startup=True) if not check_updates else format_banner_version_label())
     except Exception:
         from hermes_cli import __release_date__
         from hermes_cli.version_info import get_version_info
@@ -252,10 +252,8 @@ def print_fast_version_info(*, check_updates: bool = True) -> None:
 def try_fast_version(argv: list[str] | None = None) -> bool:
     """Handle ``hermes --version`` before the heavy import wall.
 
-    Only ``--version``/``-V`` (the ``version`` subcommand was removed —
-    ``--version`` now carries the full output incl. update status), and
-    never when container mode may need to route the command into the
-    container.
+    Only ``--version``/``-V``. Update status belongs to ``hermes update
+    --check``. Never intercept a command that may route into a container.
     """
     if argv is None:
         argv = sys.argv[1:]
@@ -264,5 +262,5 @@ def try_fast_version(argv: list[str] | None = None) -> bool:
     if container_mode_may_be_active():
         return False
 
-    print_fast_version_info()
+    print_fast_version_info(check_updates=False)
     return True
