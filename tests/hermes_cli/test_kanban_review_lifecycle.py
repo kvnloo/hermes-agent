@@ -394,7 +394,7 @@ def test_review_dispatch_gate_prevents_phantom_reviewer(
         tid = kb.create_task(conn, title="park", assignee="worker")
         kb.claim_task(conn, tid)
         kb.request_review(
-            conn, tid, summary="done",
+            conn, tid, summary="done", reviewer="lead-reviewer",
             expected_run_id=kb.get_task(conn, tid).current_run_id,
         )
         assert kb.get_task(conn, tid).status == "review"
@@ -445,12 +445,12 @@ def test_active_pr_guard_skipped_for_review_lane_but_defers_ready_lane(
 
     with kbc.connect() as conn:
         # Review-lane task with a fresh PR comment.
-        review_id = kb.create_task(conn, title="review me", assignee="reviewer")
+        review_id = kb.create_task(conn, title="review me", assignee="worker")
         claimed = kb.claim_task(conn, review_id)
         assert claimed is not None
         kb.add_comment(conn, review_id, author="worker", body=pr_comment)
         assert kb.request_review(
-            conn, review_id, summary="PR ready",
+            conn, review_id, summary="PR ready", reviewer="reviewer",
             expected_run_id=claimed.current_run_id,
         )
         # Ready-lane task with the same fresh PR comment.
@@ -705,13 +705,14 @@ def test_review_dispatch_honors_global_and_per_profile_caps(
 
         review_ids: list[str] = []
         for title in ("review one", "review two"):
-            task_id = kb.create_task(conn, title=title, assignee="reviewer")
+            task_id = kb.create_task(conn, title=title, assignee="implementer")
             implementation = kb.claim_task(conn, task_id)
             assert implementation is not None
             assert kb.request_review(
                 conn,
                 task_id,
                 summary="ready",
+                reviewer="reviewer",
                 expected_run_id=implementation.current_run_id,
             )
             review_ids.append(task_id)
@@ -928,3 +929,86 @@ def test_synthesized_run_for_unassigned_card_keeps_null_profile(kanban_home: Pat
             "SELECT profile, outcome FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1", (tid,),
         ).fetchone()
         assert (run["outcome"], run["profile"]) == ("blocked", None)
+
+
+# ---------------------------------------------------------------------------
+# Review-lane loop guards: implementer must not be re-spawned as its reviewer
+# ---------------------------------------------------------------------------
+
+
+def _review_dispatch_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hermes_cli.config as cfgmod
+    import hermes_cli.profiles as profmod
+
+    monkeypatch.setattr(profmod, "profile_exists", lambda name: True)
+    monkeypatch.setattr(
+        cfgmod, "load_config", lambda *a, **k: {"kanban": {"review_dispatch": True}},
+    )
+
+
+def _hand_off(conn, tid, **kw):
+    # A card already in review is claimed by the dispatcher's review lane.
+    task = kb.get_task(conn, tid)
+    claimed = kb.claim_review_task(conn, tid) if task.status == "review" else kb.claim_task(conn, tid)
+    assert claimed is not None
+    assert kb.request_review(conn, tid, summary="done", expected_run_id=claimed.current_run_id, **kw)
+
+
+def test_review_lane_does_not_respawn_implementer_as_reviewer(
+    kanban_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _review_dispatch_on(monkeypatch)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="self review", assignee="worker")
+        _hand_off(conn, tid)
+        assert kbd.check_respawn_guard(conn, tid, lane="review") == "review_self"
+        res = kbd.dispatch_once(conn, dry_run=True)
+        assert tid not in [s[0] for s in res.spawned]
+        assert kb.get_task(conn, tid).status == "review"
+
+
+def test_review_lane_still_spawns_a_distinct_reviewer(
+    kanban_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _review_dispatch_on(monkeypatch)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="real review", assignee="worker")
+        _hand_off(conn, tid, reviewer="lead-reviewer")
+        assert kbd.check_respawn_guard(conn, tid, lane="review") is None
+        res = kbd.dispatch_once(conn, dry_run=True)
+        assert (tid, "lead-reviewer", "") in res.spawned
+
+
+def test_review_loop_breaker_trips_at_two_and_emits_one_event(
+    kanban_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _review_dispatch_on(monkeypatch)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="loop", assignee="worker")
+        # Distinct reviewer on the first handoff: the self guard does not apply.
+        _hand_off(conn, tid, reviewer="lead-reviewer")
+        assert kbd.check_respawn_guard(conn, tid, lane="review") is None
+        # The reviewer hands it on to another reviewer instead of approving or
+        # requesting changes: second consecutive review_requested run.
+        _hand_off(conn, tid, reviewer="other-reviewer")
+        assert kbd.check_respawn_guard(conn, tid, lane="review") == "review_loop_breaker"
+        for _ in range(3):
+            res = kbd.dispatch_once(conn, dry_run=False, spawn_fn=lambda *a, **k: None)
+            assert tid not in [s[0] for s in res.spawned]
+        guarded = [e for e in _events(conn, tid, kind="respawn_guarded")
+                   if e[1] == {"reason": "review_loop_breaker"}]
+        assert len(guarded) == 1
+
+
+def test_review_loop_breaker_resets_on_review_reopen(
+    kanban_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _review_dispatch_on(monkeypatch)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="reopen", assignee="worker")
+        _hand_off(conn, tid, reviewer="lead-reviewer")
+        assert kb.reopen_review_task(conn, tid)
+        with kb.write_txn(conn):
+            conn.execute("UPDATE task_runs SET ended_at = ended_at - 10 WHERE task_id = ?", (tid,))
+        _hand_off(conn, tid, reviewer="lead-reviewer")
+        assert kbd.check_respawn_guard(conn, tid, lane="review") is None

@@ -1625,7 +1625,7 @@ def check_respawn_guard(
     # Review-lane spawns stop here: a recent completed run and a fresh PR URL
     # are the canonical *inputs* to a review handoff, not duplicate-work signals.
     if lane == "review":
-        return None
+        return _review_loop_guard(conn, task_id)
 
     # 3. Completed run within guard window. Exception: an explicit re-queue
     #    AFTER that success (done→ready drag, re-promotion, unblock, reclaim) is
@@ -1656,6 +1656,47 @@ def check_respawn_guard(
 
     return None
 
+
+_REVIEW_LOOP_LIMIT = 2
+
+
+def _review_loop_guard(conn: sqlite3.Connection, task_id: str) -> Optional[str]:
+    """Review-lane guard against an implementer re-spawned as its own reviewer.
+
+    ``"review_self"``: the card's assignee is the profile that ran the latest
+    ``review_requested`` handoff, so it has no reviewer role and would only hand
+    back to review forever; the card waits for a human. ``"review_loop_breaker"``:
+    ``_REVIEW_LOOP_LIMIT`` consecutive ``review_requested`` runs with no
+    ``completed`` / ``changes_requested`` run (or ``review_reopened`` event)
+    between them. Fail closed: an unreadable time counts as inside the streak.
+    """
+    row = conn.execute("SELECT assignee FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    assignee = (row["assignee"] or "").strip() if row is not None else ""
+    handoff = conn.execute(
+        "SELECT payload FROM task_events WHERE task_id = ? AND kind = 'review_requested' "
+        "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+    implementer = _kb._json_dict(handoff["payload"] if handoff is not None else None).get("implementer")
+    if assignee and isinstance(implementer, str) and implementer.strip() == assignee:
+        return "review_self"
+    reopened = conn.execute(
+        "SELECT MAX(created_at) FROM task_events WHERE task_id = ? AND kind = 'review_reopened'",
+        (task_id,)).fetchone()[0]
+    reopened = _kb._to_epoch(reopened) if reopened is not None else None
+    streak = 0
+    for run in conn.execute(
+            "SELECT outcome, ended_at FROM task_runs WHERE task_id = ? AND ended_at IS NOT NULL "
+            "ORDER BY id DESC", (task_id,)):
+        ended = _kb._to_epoch(run["ended_at"])
+        if reopened is not None and ended is not None and ended <= reopened:
+            break
+        if run["outcome"] in ("completed", "changes_requested"):
+            break
+        if run["outcome"] == "review_requested":
+            streak += 1
+    return "review_loop_breaker" if streak >= _REVIEW_LOOP_LIMIT else None
+
+
+_REVIEW_LOOP_REASONS = frozenset({"review_self", "review_loop_breaker"})
 
 _GUARD_TIME_COLS = {"task_runs": "ended_at", "task_events": "created_at", "task_comments": "created_at"}
 
@@ -2109,7 +2150,16 @@ def _dispatch_lane_task(
         # owned by ``kanban.default_assignee``, not "unassigned but secretly routed".
         if not dry_run:
             with _kb.write_txn(conn):
-                _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+                # The review-loop guards hold every tick until a human acts:
+                # one event, not one per tick.
+                last = conn.execute(
+                    "SELECT kind, payload FROM task_events WHERE task_id = ? "
+                    "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+                repeat = (guard_reason in _REVIEW_LOOP_REASONS and last is not None
+                          and last["kind"] == "respawn_guarded"
+                          and _kb._json_dict(last["payload"]).get("reason") == guard_reason)
+                if not repeat:
+                    _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
         return False
 
     def _count_spawn(name: str) -> None:
