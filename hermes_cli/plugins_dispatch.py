@@ -374,8 +374,9 @@ class PluginDispatchMixin:
             if (gate_key in self._hook_running_callbacks
                     or (suppressed_until is not None and suppressed_until > time.monotonic())):
                 logger.warning(
-                    "Hook '%s' callback %s skipped after previous "
-                    "timeout or while still running", hook_name, callback_name)
+                    "Hook '%s' callback %s (%s) skipped after previous "
+                    "timeout or while still running", hook_name, callback_name,
+                    getattr(cb, "__module__", "unknown plugin"))
                 return _HOOK_SKIPPED
             # Workers abandoned on timeout still hold threads. Once the suppression window has
             # passed, a fresh call id may start a new worker (a hung guard must not fail every
@@ -438,7 +439,8 @@ class PluginDispatchMixin:
                 if self._hook_running_callbacks.get(gate_key) is token:
                     self._hook_abandoned.setdefault(suppression_key, set()).add(gate_key)
             logger.warning(
-                "Hook '%s' callback %s timed out after %gs — skipping", hook_name, callback_name, timeout)
+                "Hook '%s' callback %s (%s) timed out after %gs — skipping", hook_name, callback_name,
+                getattr(cb, "__module__", "unknown plugin"), timeout)
             return _HOOK_SKIPPED
         if "exc" in failure:
             raise failure["exc"]
