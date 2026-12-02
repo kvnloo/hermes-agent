@@ -55,7 +55,7 @@ def clear_skills_cache() -> None:
 
 
 def _frontmatter_name(skill_md: Path):
-    """``_safe_frontmatter(skill_md).get("name")``, memoized on the file's stat identity."""
+    """Memoize the frontmatter name by stat identity only after a successful read and parse."""
     try:
         st = os.stat(skill_md)
     except OSError:
@@ -64,7 +64,11 @@ def _frontmatter_name(skill_md: Path):
     hit = _FRONTMATTER_NAME_CACHE.get(skill_md)
     if hit is not None and hit[0] == key:
         return hit[1]
-    name = _safe_frontmatter(skill_md).get("name")
+    try:
+        frontmatter, _ = _parse_frontmatter(_read_skill_text(skill_md))
+    except Exception:
+        return None
+    name = frontmatter.get("name")
     if len(_FRONTMATTER_NAME_CACHE) >= _FRONTMATTER_NAME_CACHE_MAX:
         _FRONTMATTER_NAME_CACHE.clear()
     _FRONTMATTER_NAME_CACHE[skill_md] = (key, name)

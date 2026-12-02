@@ -339,6 +339,25 @@ class TestSkillView:
             assert json.loads(skill_view("first-name"))["success"] is False
             assert json.loads(skill_view("second-name-longer"))["success"] is True
 
+    def test_view_recovers_frontmatter_alias_after_transient_read_error(self, tmp_path):
+        skill_md = tmp_path / "alias-dir" / "SKILL.md"
+        skill_md.parent.mkdir()
+        skill_md.write_text("---\nname: canonical-name\ndescription: d.\n---\n\nbody\n")
+        read_text = Path.read_text
+
+        def fail_skill_read(path, *args, **kwargs):
+            if path == skill_md:
+                raise OSError("transient read error")
+            return read_text(path, *args, **kwargs)
+
+        with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
+            with patch.object(Path, "read_text", fail_skill_read):
+                assert json.loads(skill_view("canonical-name"))["success"] is False
+
+            recovered = json.loads(skill_view("canonical-name"))
+            assert recovered["success"] is True
+            assert recovered["name"] == "canonical-name"
+
     def test_view_resolves_by_dir_name_and_frontmatter_name(self, tmp_path):
         with patch("tools.skills_tool.SKILLS_DIR", tmp_path):
             _make_skill(
