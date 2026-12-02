@@ -9,6 +9,7 @@ normalisation, and the tool-result message constructor with untrusted-content wr
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -521,6 +522,42 @@ def refused_since(messages: Any, watermark: int) -> bool:
     """Whether ``messages`` holds a consent-refusal row this process built after
     ``watermark``. Rows from another process, or with a malformed stamp, never count."""
     return any(_stamped_after(m, watermark) for m in (messages or ()))
+
+
+def _call_arguments(messages: list, call_id: Any) -> Optional[str]:
+    """The arguments of the assistant tool call ``call_id`` names, or None when no call matches."""
+    if not call_id:
+        return None
+    for m in reversed(messages):
+        for call in (m.get("tool_calls") or ()) if isinstance(m, dict) else ():
+            if isinstance(call, dict) and call.get("id") == call_id:
+                fn = call.get("function")
+                args = fn.get("arguments") if isinstance(fn, dict) else None
+                return args if isinstance(args, str) else json.dumps(args, sort_keys=True, default=str)
+    return None
+
+
+def refusal_record(messages: Any, watermark: int) -> str:
+    """One line naming the newest consent refusal counted by :func:`refused_since`: the tool,
+    the head of its redacted arguments with a sha256 prefix of them, and the gate's first
+    sentence. It is a record, not a request: nothing reads it back as consent, so a resumed
+    run asks again. Redacted before it is cut, so a cut cannot leave a secret's prefix."""
+    from agent.redact import redact_sensitive_text
+    rows = list(messages or ())
+    for i in range(len(rows) - 1, -1, -1):
+        m = rows[i]
+        if not _stamped_after(m, watermark):
+            continue
+        _, error = gate_refusal_parts(m.get("content"))
+        gate = " ".join(redact_sensitive_text(error.split(". ", 1)[0], force=True).split())[:200]
+        args = _call_arguments(rows[:i], m.get("tool_call_id"))
+        call = ""
+        if args is not None:
+            args = redact_sensitive_text(args, force=True)
+            digest = hashlib.sha256(args.encode("utf-8", "replace")).hexdigest()[:16]
+            call = f" {' '.join(args.split())[:160]} (args sha256 {digest})"
+        return f"{m.get('name') or 'tool'}{call}: {gate}"
+    return ""
 
 
 def make_tool_result_message(

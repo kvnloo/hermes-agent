@@ -1208,7 +1208,7 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             "WHERE status = 'running' AND worker_pid IS NOT NULL"
         ).fetchall()
         host_prefix = _kb._host_prefix()
-        from hermes_cli.kanban_owner_recovery import apply_attempt_note, managed_run_exit_code, owner_reclaim_blocked
+        from hermes_cli.kanban_owner_recovery import apply_attempt_note, managed_run_result, owner_reclaim_blocked
         for row in rows:
             lock = row["claim_lock"] or ""
             if not lock.startswith(host_prefix):
@@ -1227,8 +1227,11 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
 
             pid = int(row["worker_pid"])
             # A managed run's authority-recorded exit (its bound interpreter's, under this claim).
-            exit_code = managed_run_exit_code(conn, row["id"], pid, row["claim_lock"])
-            dead = _classify_dead_worker(pid, row["claim_lock"], exit_code, task_id=row["id"], board=board)
+            managed = managed_run_result(conn, row["id"], pid, row["claim_lock"])
+            dead = _classify_dead_worker(pid, row["claim_lock"], managed.get("exit_code"),
+                                         task_id=row["id"], board=board)
+            if dead.needs_input and isinstance(managed.get("consent_refusal"), str):
+                dead.event_payload["consent_refusal"] = managed["consent_refusal"][:500].rstrip(". ")
             apply_attempt_note(conn, row["id"], pid, dead)
             if dead.needs_input:
                 # NOT restored and the run NOT ended here: block_task (own txn, in
@@ -1388,11 +1391,18 @@ def detect_crashed_workers(conn: sqlite3.Connection, board: Optional[str] = None
     for task_id, pid, run_id, assignee, dead in sweep.needs_input_details:
         # Surface the refusal sentence: prefer the sentence that names the refusal over
         # whatever fragment the log tail starts with.
-        worker_output = dead.event_payload.get("worker_output", "")
-        sentences = [s.strip() for s in worker_output.split(". ") if s.strip()]
-        refusal_reason = next(
-            (s + "." for s in sentences if "BLOCKED" in s or "consent" in s.lower()),
-            (sentences[0] + ".") if sentences else "consent refusal.")
+        record = dead.event_payload.get("consent_refusal")
+        if record:
+            # The worker's own record of the refused call (redacted at write). It is not
+            # an approval request: the live one expired, so nothing here can be approved.
+            refusal_reason = (f"Refused while unattended: {record}. This is a record, not a "
+                              "pending approval; a resumed run asks for a fresh one.")
+        else:
+            worker_output = dead.event_payload.get("worker_output", "")
+            sentences = [s.strip() for s in worker_output.split(". ") if s.strip()]
+            refusal_reason = next(
+                (s + "." for s in sentences if "BLOCKED" in s or "consent" in s.lower()),
+                (sentences[0] + ".") if sentences else "consent refusal.")
         # Unblocking alone cannot clear the gate: the human must answer it, change the
         # task, or change the approvals mode — say so on the block itself (#160963).
         refusal_reason += (" Unblocking alone re-runs into the same gate: do the action "

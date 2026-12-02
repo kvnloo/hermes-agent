@@ -22,7 +22,7 @@ from agent.message_metadata import append_message, stamp_message_timestamp
 from agent.message_sanitization import _sanitize_surrogates
 from agent.review_signals import build_review_signals, skill_review_due
 from agent.served_model import result_model_fields
-from agent.tool_dispatch_helpers import refused_since
+from agent.tool_dispatch_helpers import refusal_record, refused_since
 
 # Verification-continuation nudges (verify-on-stop / pre_verify) must be stripped from
 # returned/live history to avoid role-alternation breaks; the assistant response is
@@ -757,6 +757,9 @@ def finalize_turn(
     _entry_seq = getattr(agent, "_turn_entry_consent_seq", None) or 0
     agent._turn_entry_consent_seq = None
     consent_refused = refused_since(messages, _entry_seq)
+    # Which call the gate refused, so a parked headless task says what it was not allowed
+    # to do; the live request is gone and a resume must ask again.
+    consent_refusal = refusal_record(messages, _entry_seq) if consent_refused else ""
 
     # Persist only after the transcript tail is shaped and scaffolding removed. Each
     # sub-step runs in the same order as the original inline block, and the
@@ -848,6 +851,7 @@ def finalize_turn(
         # the gate's own tool results, so ``turn_exit_code`` books 79/needs_input from it
         # instead of scanning the final text. Latched before compaction above.
         "consent_refused": consent_refused,
+        "consent_refusal": consent_refusal,
         "partial": False,  # True only when stopped due to invalid tool calls
         "interrupted": interrupted,
         "response_transformed": _response_transformed,
