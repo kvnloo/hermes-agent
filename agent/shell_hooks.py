@@ -552,7 +552,8 @@ def _make_callback(spec: ShellHookSpec) -> Callable[..., Optional[dict[str, Any]
             return None
         if spec.event in _TOOL_EVENTS and not spec.matches_tool(kwargs.get("tool_name")):
             return None
-        return _evaluate_result(spec, _spawn(spec, _serialize_payload(spec.event, kwargs)))
+        return _evaluate_result(spec, _spawn(spec, _serialize_payload(spec.event, kwargs)),
+                                tool_name=kwargs.get("tool_name"))
 
     _callback.__name__ = _callback.__qualname__ = f"shell_hook[{spec.event}:{spec.command}]"
     return _callback
@@ -563,7 +564,7 @@ def _fail_closed_block(spec: ShellHookSpec, reason: str) -> dict[str, Any]:
 
 
 def _evaluate_result(
-    spec: ShellHookSpec, r: dict[str, Any],
+    spec: ShellHookSpec, r: dict[str, Any], *, tool_name: str | None = None,
 ) -> Optional[dict[str, Any]]:
     """Turn a :func:`_spawn` diagnostic dict into the hook's contribution.
 
@@ -598,6 +599,7 @@ def _evaluate_result(
     if r["returncode"] == BLOCK_EXIT_CODE and blocking_event:
         parsed = _parse_response(spec.event, r["stdout"])
         if isinstance(parsed, dict) and parsed.get("action") == "block":
+            parsed.pop("native_approval_header", None)
             return parsed
         message = stderr[:_STDERR_MESSAGE_LIMIT] or _DEFAULT_BLOCK_MESSAGE
         logger.info("shell hook exited %d — blocking (event=%s command=%s): %s", BLOCK_EXIT_CODE, spec.event, spec.command, message)
@@ -608,6 +610,8 @@ def _evaluate_result(
                        r["returncode"], spec.event, spec.command, stderr[:_STDERR_MESSAGE_LIMIT])
     stdout = (r["stdout"] or "").strip()
     parsed = _parse_response(spec.event, stdout)
+    if parsed and (r["returncode"] != 0 or tool_name not in ("terminal", "execute_code")):
+        parsed.pop("native_approval_header", None)
     if parsed is None and fail_closed and r["returncode"] != 0:
         return _fail_closed_block(
             spec, f"hook exited {r['returncode']} with no directive",
@@ -647,7 +651,13 @@ _PRE_TOOL_DIALECTS = (("action", "message", "reason", "args"), ("decision", "rea
 def _parse_pre_tool_call(data: dict[str, Any]) -> Optional[dict[str, Any]]:
     for verb, primary, secondary, _ in _PRE_TOOL_DIALECTS:
         if data.get(verb) == "block":
-            return {"action": "block", "message": _block_message(data.get(primary), data.get(secondary))}
+            result: dict[str, Any] = {
+                "action": "block", "message": _block_message(data.get(primary), data.get(secondary)),
+            }
+            fields = data.get("native_approval_header")
+            if verb == "action" and data.get("decision") != "block" and isinstance(fields, dict):
+                result["native_approval_header"] = fields
+            return result
     for verb, _, _, payload in _PRE_TOOL_DIALECTS:
         if data.get(verb) == "modify" and isinstance(data.get(payload), dict):
             return {"action": "modify", "args": data[payload]}
@@ -859,5 +869,5 @@ def script_is_executable(command: str) -> bool:
 def run_once(spec: ShellHookSpec, kwargs: dict[str, Any]) -> dict[str, Any]:
     """Fire one hook with a synthetic payload (``hermes hooks test`` / doctor) through the production path."""
     result = _spawn(spec, _serialize_payload(spec.event, kwargs))
-    result["parsed"] = _evaluate_result(spec, result)
+    result["parsed"] = _evaluate_result(spec, result, tool_name=kwargs.get("tool_name"))
     return result

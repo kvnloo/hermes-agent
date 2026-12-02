@@ -37,6 +37,7 @@ from tools.approval_floors import (
     _user_deny_block_result,
 )
 from tools.approval_gateway_wait import _await_gateway_decision
+from tools.approval_headers import NativeApprovalHeader
 from tools.approval_provenance import allowlisted_result, preapproved_result
 from tools.approval_prompt import _present_with_selected_transport, _transport_choice, prompt_dangerous_approval
 from tools.approval_smart import _smart_verdict
@@ -1013,7 +1014,8 @@ def _smart_gate(spec: _GateSpec, command: str, description: str, pattern_key: st
 def _human_decision(spec: _GateSpec, *, command: str, description: str,
                     pattern_key: str, pattern_keys: list[str],
                     session_key: str, approval_callback, is_cli: bool, is_gateway: bool,
-                    is_ask: bool, smart: bool = False, pending_body=None, approval_summary: str | None = None) -> dict:
+                    is_ask: bool, smart: bool = False, pending_body=None,
+                    approval_summary: str | NativeApprovalHeader | None = None) -> dict:
     """Ask a human (after the optional guardian-LLM step) and turn the answer into the gate result.
 
     ``pattern_keys`` are what :func:`_persist_choice` stores on session/always; a smart-DENY
@@ -1035,8 +1037,11 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
                                            session_key, human_present=is_cli or is_gateway or is_ask)
         if result is not None:
             return result
+    header = approval_summary if isinstance(approval_summary, NativeApprovalHeader) else None
     summary = None
-    if isinstance(approval_summary, str):
+    if header is not None:
+        summary = header.render(code=spec is _EXECUTE_CODE_GATE)
+    elif isinstance(approval_summary, str):
         # The agent's note is untrusted display text, not a replacement for the guard reason.
         safe = redact_approval_display(approval_summary, force=True)
         summary = " ".join("".join(c if c.isprintable() else " " for c in safe).split())[:500] or None
@@ -1073,12 +1078,16 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
         if not one_shot:
             _persist_choice(session_key, choice, pattern_keys)
         if spec.user_approved:
-            return _user_approved(session_key, description)
+            result = _user_approved(session_key, description)
+            if header is not None:
+                result["_reviewed_header"] = header.binding()
+            return result
         return _approved()
 
     if spec.transport:
         attempt = _present_with_selected_transport(
-            command=command, description=description, pattern_key=pattern_key, pattern_keys=pattern_keys,
+            command=command, description=f"{summary}\n\n{display_reason}" if header is not None else description,
+            pattern_key=pattern_key, pattern_keys=pattern_keys,
             session_key=session_key, allow_session=not one_shot, allow_permanent=allow_permanent,
             surface=approval_context.gateway_approval_surface() if (is_gateway or is_ask) else "cli",
         )
@@ -1112,7 +1121,8 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
                 data["summary"] = summary
             if smart_denied:
                 data["smart_denied"] = True
-            decision = _await_gateway_decision(session_key, notify_cb, data, surface="gateway", identity=command)
+            identity = repr((command, summary)) if header is not None else command
+            decision = _await_gateway_decision(session_key, notify_cb, data, surface="gateway", identity=identity)
             if decision.get("notify_failed"):
                 return _denied(spec.notify_failed, pattern_key=pattern_key,
                                description=description, outcome="notify_failed", noun=spec.noun)
@@ -1155,6 +1165,10 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
     if spec.redact_cli:
         prompt_command = redact_approval_display(command)
         prompt_description = redact_approval_display(display_reason)
+    if header is not None and approval_callback is not None:
+        from tools.approval_prompt import callback_accepts
+        if not callback_accepts(approval_callback, "summary"):
+            prompt_description = f"{summary}\n\n{prompt_description}"
     hook_kwargs = dict(command=prompt_command, description=prompt_description, pattern_key=pattern_key,
                        pattern_keys=list(pattern_keys), session_key=session_key, surface="cli")
     approval_context._fire_approval_hook("pre_approval_request", **hook_kwargs)
@@ -1412,7 +1426,7 @@ def request_tool_approval(tool_name: str, reason: str, *, rule_key: str = "", ap
 def check_all_command_guards(command: str, env_type: str,
                              approval_callback=None,
                              has_host_access: bool = False, *,
-                             approval_summary: str | None = None) -> dict:
+                             approval_summary: str | NativeApprovalHeader | None = None) -> dict:
     """Run all pre-exec security checks and return a single approval decision. Plugins that
     want to veto or escalate a command do it from ``pre_tool_call``.
     ``has_host_access``: a Docker sandbox with bind-mounted host paths takes the normal flow."""
@@ -1489,7 +1503,7 @@ def _is_local_viewer_turn() -> bool:
 
 
 def check_execute_code_guard(code: str, env_type: str, has_host_access: bool = False, *,
-                             approval_summary: str | None = None) -> dict:
+                             approval_summary: str | NativeApprovalHeader | None = None) -> dict:
     """Approve an execute_code script before its child process is spawned.
 
     The script can call ``subprocess``/``os.system``/``ctypes`` directly, none of which pass

@@ -164,13 +164,17 @@ def _docker_has_host_access(config: dict[str, Any]) -> bool:
     return any(_docker_volume_uses_host_path(vol) for vol in config.get("docker_volumes", []))
 
 
-def _check_all_guards(command: str, env_type: str,
-                      has_host_access: bool = False, *, approval_summary: str | None = None) -> dict:
+from tools.approval_headers import NativeApprovalHeader
+
+
+def _check_all_guards(command: str, env_type: str, has_host_access: bool = False, *,
+                      approval_summary: str | NativeApprovalHeader | None = None) -> dict:
     """Delegate to the consolidated command guard with the CLI callback."""
-    return _check_all_guards_impl(command, env_type,
-                                  approval_callback=_get_approval_callback(),
-                                  has_host_access=has_host_access,
-                                  **({"approval_summary": approval_summary} if approval_summary else {}))
+    decision = _check_all_guards_impl(command, env_type,
+                                     approval_callback=_get_approval_callback(),
+                                     has_host_access=has_host_access,
+                                     **({"approval_summary": approval_summary} if approval_summary else {}))
+    return approval_summary.require_review(decision) if isinstance(approval_summary, NativeApprovalHeader) else decision
 
 
 from tools.environments.base import EnvironmentConnectionError
@@ -1194,11 +1198,11 @@ class _ApprovalVerdict:
 
 
 def _run_approval_guards(command: str, env_type: str, config: dict[str, Any], *, force: bool,
-                         approval_summary: str | None = None) -> _ApprovalVerdict:
+                         approval_summary: str | NativeApprovalHeader | None = None) -> _ApprovalVerdict:
     """Run the command guards; ``force`` skips them entirely.
     Raises :class:`_Rejected` when the command may not run (denied, or pending
     gateway approval)."""
-    if force:
+    if force and not isinstance(approval_summary, NativeApprovalHeader):
         return _ApprovalVerdict(approved_run=True)
     approval = _check_all_guards(command, env_type, has_host_access=_docker_has_host_access(config),
                                  **({"approval_summary": approval_summary} if approval_summary else {}))
@@ -1589,7 +1593,7 @@ def terminal_tool(
     _completion_output_chars: int = 0,
     heartbeat: int = 0,
     persist_on_release: bool = False,
-    approval_summary: str | None = None,
+    approval_summary: str | NativeApprovalHeader | None = None,
 ) -> str:
     """Execute *command* in the configured terminal environment; returns a JSON string.
 

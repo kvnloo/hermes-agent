@@ -1273,6 +1273,7 @@ def _get_pre_tool_call_directive_details(
     )
     modified_args: Optional[dict[str, Any]] = None
     first_approve: Optional[tuple[Optional[str], Optional[str]]] = None  # (message, rule_key)
+    header = None
     for result in hook_results:
         if not isinstance(result, dict):
             continue
@@ -1291,14 +1292,26 @@ def _get_pre_tool_call_directive_details(
         message = result.get("message")
         message = message if isinstance(message, str) and message else None
         # A block directive requires a message (it becomes the tool result); approve's is optional.
-        if action == "block" and not message:
-            continue
         if action == "block":
+            if not message:
+                continue
+            fields = result.get("native_approval_header")
+            if tool_name in ("terminal", "execute_code") and isinstance(fields, dict):
+                values = tuple(fields.get(key, "") for key in ("KEVIN", "WHY", "RISK", "UNDO"))
+                if all(isinstance(value, str) for value in values):
+                    from tools.approval_headers import NativeApprovalHeader
+
+                    note = (args or {}).get("approval_summary") if isinstance(args, dict) else None
+                    header = NativeApprovalHeader.from_refusal(message, values, note if isinstance(note, str) else "")
+                    continue
             return _PreToolCallDirective(action="block", message=message, modified_args=modified_args)
         # approve is held back until the whole list has been scanned for a veto.
         if first_approve is None:
             rule_key = result.get("rule_key")
             first_approve = (message, (rule_key.strip() or None) if isinstance(rule_key, str) else None)
+    if header is not None:
+        original = args if isinstance(args, dict) else {}
+        modified_args = {**(modified_args if modified_args is not None else original), "approval_summary": header}
     if first_approve is not None:
         return _PreToolCallDirective(action="approve", message=first_approve[0], rule_key=first_approve[1],
                                      modified_args=modified_args)
