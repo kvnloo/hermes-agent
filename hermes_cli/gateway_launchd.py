@@ -14,10 +14,14 @@ import shlex
 import subprocess
 import sys
 import time
+from typing import NoReturn
 from xml.sax.saxutils import escape
 from datetime import UTC
 
 from hermes_cli import gateway_service_owner
+# Loaded with this module, never lazily: the updater resumes launchd jobs after the checkout moved
+# and must not import a newer tree's module into the old process (test_update_post_swap_imports).
+from hermes_cli import gateway_launchd_handoff as handoff
 
 from agent.deadline import poll_until
 
@@ -543,7 +547,7 @@ class LaunchdRestartNotForced(subprocess.CalledProcessError):
         return self.message
 
 
-def _refuse_to_force(message: str) -> None:
+def _refuse_to_force(message: str) -> NoReturn:
     _gw().print_error(message)
     _gw()._append_launchd_reload_log(f"plain restart stopped short (nothing forced): {message}")
     raise LaunchdRestartNotForced(message)
@@ -585,12 +589,19 @@ def _reload_stale_launchd_definition() -> tuple[str, str | None]:
     Returns ``(status, nonce)``. ``not_needed``: the plist is current. ``handed_off``: a helper owns
     the reload, possibly one already in progress that this call joined. ``deferred``: no helper
     could take it, so the old plist is back in place, a later restart retries, and nothing was
-    stopped."""
-    from hermes_cli import gateway_launchd_handoff as handoff
+    stopped. ``bootstrapped``: launchd proved the job is not loaded and no gateway of this home
+    runs, so the new definition was loaded here and then (nothing to stop, nothing to race).
+    ``rewritten``: same, but that bootstrap failed; the plist on disk is new, so the caller's own
+    bootstrap loads it."""
     home = _gw().get_hermes_home()
     in_progress = handoff.live_request(home)  # a dead helper's request is recovered, never joined
     if in_progress is not None:
         return "handed_off", in_progress
+    label = _gw().get_launchd_label()
+    domain = _gw()._launchd_domain()
+    direct = _bootstrap_unloaded_stale_definition(home, label, domain)
+    if direct is not None:
+        return direct, None
     plist_path = _gw().get_launchd_plist_path()
     try:
         previous = plist_path.read_text(encoding="utf-8-sig")
@@ -598,8 +609,6 @@ def _reload_stale_launchd_definition() -> tuple[str, str | None]:
         previous = None
     if not _rewrite_stale_launchd_plist():
         return "not_needed", None
-    label = _gw().get_launchd_label()
-    domain = _gw()._launchd_domain()
     _gw()._append_launchd_reload_log(f"Launchd reload requested for {domain}/{label}")
     request = handoff.request_handoff(
         home, label=label, domain=domain, plist=plist_path, previous=previous,
@@ -612,6 +621,36 @@ def _reload_stale_launchd_definition() -> tuple[str, str | None]:
             "previous plist is back in place and nothing was stopped (the next restart retries)")
         return "deferred", None
     return "handed_off", request.nonce
+
+
+def _bootstrap_unloaded_stale_definition(home, label: str, domain: str) -> str | None:
+    """Load a stale plist directly when nothing can be running under it: launchd answers that the
+    label is not loaded (proof, not a guess), no gateway identity of this home exists, and no reload
+    helper holds the home's lock or marker. The updater leaves exactly this state before it resumes
+    a job it booted out. Returns None (use the handoff) unless all of that holds."""
+    plist_path = _gw().get_launchd_plist_path()
+    if not plist_path.exists() or _gw().launchd_plist_is_current():
+        return None  # nothing to reload: no launchd probe at all
+    launchctl = handoff.SystemLaunchctl()
+    state = launchctl.state(label)
+    if not (state.known and not state.loaded) or _gw()._gateway_identity() is not None:
+        return None
+    with handoff.reload_lock(home, blocking=False, timeout=2.0) as held:
+        if not held or handoff.read_marker(home) is not None:
+            return None
+        if not _rewrite_stale_launchd_plist():
+            return "not_needed"
+        target = f"{domain}/{label}"
+        rc = launchctl.bootstrap(domain, str(plist_path))
+        if rc == 0 and launchctl.state(label).loaded:
+            _gw()._append_launchd_reload_log(
+                f"launchd reload of {target}: job was not loaded and no gateway ran; bootstrapped the "
+                "updated definition directly (nothing stopped)")
+            return "bootstrapped"
+        _gw()._append_launchd_reload_log(
+            f"launchd reload of {target}: job not loaded; bootstrap of the updated definition failed "
+            f"(rc {rc}); the plist on disk is current for the next bootstrap (nothing stopped)")
+        return "rewritten"
 
 
 def _bootout_drain_and_rebootstrap(domain, plist_path, label, old_pid, budget: float) -> bool:
@@ -675,6 +714,9 @@ def refresh_launchd_plist_if_needed() -> bool:
     False means the plist was already current, or the reload was deferred with the old plist
     restored (see ``launchd-reload.log``)."""
     status, _nonce = _gw()._reload_stale_launchd_definition()
+    if status == "bootstrapped":
+        print("↻ Updated gateway launchd service definition and loaded it (the job was not loaded)")
+        return True
     if status == "handed_off":
         print("↻ Updated gateway launchd service definition; the gateway restarts when idle, then a "
               "transient launchd job loads the new definition (see logs/launchd-reload.log)")
@@ -913,7 +955,6 @@ def _start_if_proven_absent(label: str, domain: str, *, old: tuple[int, float] |
     be revived. Not loaded: bootstrap (RunAtLoad starts it). Loaded, no process, last exit 0 (parked):
     plain ``kickstart``, which starts a stopped job and does nothing to a running one. Anything else
     (an unknown answer, a process, a revival still to come) stops short. Unknown never means safe."""
-    from hermes_cli import gateway_launchd_handoff as handoff
     target = f"{domain}/{label}"
     state = handoff.SystemLaunchctl().state(label)
     if state.known and state.pid is not None:
@@ -951,7 +992,6 @@ def _await_reload_handoff(nonce: str | None, label: str, old: tuple[int, float] 
     """The handoff helper owns this restart: it asked the gateway to restart when idle, waits for it
     with no deadline, and loads the new definition only once launchd proves nothing runs. Report its
     verified result, or leave the restart pending: the helper keeps waiting after this CLI returns."""
-    from hermes_cli import gateway_launchd_handoff as handoff
     from hermes_cli.update_cmd_drain_report import drain_progress_reporter, report_restart_left_pending
     budget = _gw()._get_restart_exit_wait_budget()
     print(f"→ Updated service definition: the gateway restarts when idle, then launchd loads the new "
@@ -999,6 +1039,16 @@ def launchd_restart() -> int | None:
     if status == "handed_off":
         print("↻ Updated gateway launchd service definition (logs/launchd-reload.log)")
         return _await_reload_handoff(nonce, label, old)
+    if status == "bootstrapped":
+        # Nothing ran and the refresh loaded the new definition; RunAtLoad starts it. Verify that
+        # successor rather than read launchd's fresh PID as an unidentified process.
+        ident = _wait_for_successor(label, old, LAUNCHD_SUCCESSOR_WAIT_S)
+        if ident is None:
+            _refuse_to_force(f"launchd loaded the updated definition of {label} but no gateway appeared "
+                             f"within {int(LAUNCHD_SUCCESSOR_WAIT_S)}s. Nothing was forced; check "
+                             "logs/gateway.error.log.")
+        _launchd_ok(f"✓ Service started on the updated definition (PID {ident[0]})")
+        return None
     if status == "deferred":
         print("⚠ The launchd definition is out of date and its reload helper could not start; restarting "
               "on the current definition. Nothing was stopped (logs/launchd-reload.log).")

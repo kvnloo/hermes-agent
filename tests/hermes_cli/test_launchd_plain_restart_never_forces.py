@@ -217,6 +217,24 @@ def test_stale_plist_restart_still_waiting_leaves_the_old_gateway_pending(seam, 
     assert seam.writes() == []
 
 
+def test_stale_plist_of_an_unloaded_job_bootstrapped_in_place_is_verified_not_cold_started(seam, monkeypatch):
+    """The refresh already loaded the new definition (nothing ran): the restart waits for that
+    successor instead of treating launchd's fresh PID as an unidentified process."""
+    monkeypatch.setattr(gw, "_reload_stale_launchd_definition", lambda: ("bootstrapped", None))
+    seam.identities = [None, None, NEW]
+    seam.list_reply = (0, '{\n\t"PID" = 77;\n};')
+    assert gl.launchd_restart() is None
+    assert seam.writes() == []
+
+
+def test_stale_plist_of_an_unloaded_job_with_no_successor_stops_short(seam, monkeypatch):
+    monkeypatch.setattr(gw, "_reload_stale_launchd_definition", lambda: ("bootstrapped", None))
+    seam.identities = [None]
+    with pytest.raises(gl.LaunchdRestartNotForced, match="no gateway appeared"):
+        gl.launchd_restart()
+    assert seam.writes() == []
+
+
 def test_not_forced_is_a_called_process_error_so_callers_report_failure():
     err = gl.LaunchdRestartNotForced("nope")
     assert isinstance(err, gw.subprocess.CalledProcessError) and err.returncode == 1

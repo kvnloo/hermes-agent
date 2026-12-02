@@ -41,6 +41,8 @@ launchd re-reads a plist only on `bootout` + `bootstrap`. `bootout` targets the 
 4. The helper runs `bootout` only once launchd proves the label has no process and none will be revived. It drops the marker first, so the new definition's gateway does not park. It then runs `bootstrap` and verifies a gateway whose process started *after* the bootstrap is running under the label.
 5. The result goes to `state/launchd-reload-result.json` and `logs/launchd-reload.log`. The CLI reports it, or leaves the restart pending if the gateway is still busy.
 
+One case skips the helper. When `launchctl list` proves the label is **not loaded**, no gateway identity of the home exists, and no reload holds the lock or marker, nothing can be running under the label. That is the state the updater leaves before it resumes a job it booted out. The CLI then rewrites the plist and bootstraps it directly under the lock, then verifies the successor as above. If that bootstrap fails, the new plist stays on disk for the caller's own bootstrap. The handoff module is imported together with `gateway_launchd`, never lazily, so an updater that resumes jobs after the checkout swap imports nothing from the new tree.
+
 Failure paths never stop anything. If the helper cannot launch, or never claims its marker, the request is withdrawn under the lock and the previous plist is restored. The next restart then sees the plist stale and retries. If launchd's state stays unproven past the give-up budget, the helper restores the previous plist and leaves the service running. The same happens when successors keep ignoring the marker.
 
 ## Kanban claims during a pending restart

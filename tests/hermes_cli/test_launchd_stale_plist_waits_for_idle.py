@@ -112,6 +112,87 @@ def test_helper_is_submitted_outside_the_gateway_coalition(monkeypatch, stale):
     assert "bootout" not in command and "kill" not in command
 
 
+def _unloaded(stale, monkeypatch, *, bootstrap_rc=0, identity=None):
+    """launchd answers ``list`` with 113 (no such job) until a bootstrap succeeds."""
+    loaded = []
+
+    def _run(argv, *a, **k):
+        argv = list(argv)
+        stale.ran.append(argv)
+        if argv[:2] == ["launchctl", "list"]:
+            return SimpleNamespace(returncode=0 if loaded else 113,
+                                   stdout='{\n\t"PID" = 99;\n};' if loaded else "", stderr="")
+        if argv[:2] == ["launchctl", "bootstrap"] and bootstrap_rc == 0:
+            loaded.append(True)
+        return SimpleNamespace(returncode=bootstrap_rc if argv[:2] == ["launchctl", "bootstrap"] else 0,
+                               stdout="", stderr="")
+
+    monkeypatch.setattr(gl.subprocess, "run", _run)
+    monkeypatch.setattr(handoff.subprocess, "run", _run)
+    monkeypatch.setattr(gw_mod, "_gateway_identity", lambda: identity)
+    monkeypatch.setattr(gw_mod, "_launch_reload_helper", lambda **k: pytest.fail("helper for an unloaded job"))
+
+
+def test_unloaded_job_is_rewritten_and_bootstrapped_in_place(monkeypatch, stale):
+    """``hermes update`` booted the job out before the swap; its resume (``_start_job``) refreshes,
+    and on True only kickstarts. Nothing runs, so the new definition loads here, synchronously,
+    under the reload lock: no helper to race the resume's 15 s wait, and nothing is booted out."""
+    _unloaded(stale, monkeypatch)
+    assert gl.refresh_launchd_plist_if_needed() is True
+    assert stale.plist.read_text() == "NEW"
+    assert ["launchctl", "bootstrap", "gui/501", str(stale.plist)] in stale.ran
+    assert not any(argv[:2] in (["launchctl", "bootout"], ["launchctl", "submit"]) for argv in stale.ran)
+    assert handoff.read_marker(stale.home) is None
+
+
+def test_unloaded_job_whose_bootstrap_fails_leaves_the_new_plist_for_the_callers_bootstrap(monkeypatch, stale):
+    _unloaded(stale, monkeypatch, bootstrap_rc=5)
+    assert gl.refresh_launchd_plist_if_needed() is False  # callers bootstrap on False; it reads NEW
+    assert stale.plist.read_text() == "NEW"
+    assert not any(argv[:2] == ["launchctl", "bootout"] for argv in stale.ran)
+
+
+def test_unloaded_job_with_a_live_gateway_identity_still_goes_through_the_handoff(monkeypatch, stale):
+    """A gateway running outside launchd (detached fallback) must not get a launchd twin here."""
+    _unloaded(stale, monkeypatch, identity=(4242, 1000.0))
+    monkeypatch.setattr(gw_mod, "_launch_reload_helper", _claim_on_launch(stale.home))
+    assert gl._reload_stale_launchd_definition()[0] == "handed_off"
+    assert not any(argv[:2] == ["launchctl", "bootstrap"] for argv in stale.ran)
+
+
+def test_unloaded_job_never_bootstraps_while_a_helper_holds_the_lock(monkeypatch, stale):
+    import threading
+    _unloaded(stale, monkeypatch)
+    held, release = threading.Event(), threading.Event()
+
+    def _helper():
+        with handoff.reload_lock(stale.home):
+            held.set()
+            release.wait(10)
+
+    t = threading.Thread(target=_helper)
+    t.start()
+    try:
+        assert held.wait(5)
+        monkeypatch.setattr(gw_mod, "_launch_reload_helper", lambda **k: False)
+        assert gl._reload_stale_launchd_definition()[0] != "bootstrapped"
+        assert not any(argv[:2] == ["launchctl", "bootstrap"] for argv in stale.ran)
+    finally:
+        release.set()
+        t.join(5)
+
+
+def test_the_handoff_module_loads_with_gateway_launchd():
+    """``hermes update`` imports nothing from the moved checkout after the swap
+    (test_update_post_swap_imports): the reload path must not lazily import the handoff module."""
+    root = Path(gl.__file__).resolve().parents[1]
+    proc = subprocess.run(
+        [sys.executable, "-c", "import sys, hermes_cli.gateway_launchd; "
+         "print('hermes_cli.gateway_launchd_handoff' in sys.modules)"],
+        cwd=root, env=dict(os.environ, PYTHONPATH=str(root)), capture_output=True, text=True, timeout=120)
+    assert proc.stdout.strip().splitlines()[-1] == "True", proc.stderr
+
+
 FAKE_LAUNCHCTL = textwrap.dedent("""\
     #!/bin/bash
     echo "$*" >> "$FAKE_CALLS"
