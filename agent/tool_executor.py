@@ -284,6 +284,14 @@ class _ToolCallRef:
     task_id: str
     call_id: str
     trace: list
+    # Seconds spent in ``pre_tool_call`` hooks; the completion log line splits it out of the duration.
+    pre_hook_s: float = 0.0
+
+    def timing_fields(self, duration: float) -> str:
+        """`` pre_hook_ms=<n> exec_ms=<n>`` for the completion log line: ``duration`` includes
+        the ``pre_tool_call`` hooks that ran before the tool itself."""
+        exec_s = max(duration - self.pre_hook_s, 0.0)
+        return f" pre_hook_ms={self.pre_hook_s * 1000:.0f} exec_ms={exec_s * 1000:.0f}"
 
     def middleware_kwargs(self) -> dict[str, Any]:
         """Keyword form ``_run_agent_tool_execution_middleware`` (and tests patching it) expect."""
@@ -465,6 +473,7 @@ class _ManagedToolResult:
     blocked: bool
     dispatched: bool
     data_use: frozenset[str] = frozenset()
+    pre_hook_s: float = 0.0  # copied back onto the caller's _ToolCallRef for the completion line
 
 
 class _ToolTimeoutResult(str):
@@ -662,6 +671,7 @@ def _blocked_tool_result(agent, ref: _ToolCallRef, *, block_body: dict[str, Any]
 def _pre_tool_block(agent, ref: _ToolCallRef):
     """Run ``pre_tool_call`` plugin hooks; returns ``(block_message, final_args)`` with any
     hook-modified args applied. Hook failures never block."""
+    started = time.monotonic()
     try:
         from hermes_cli.plugins import _dispatch_pre_tool_call_hooks
 
@@ -674,6 +684,8 @@ def _pre_tool_block(agent, ref: _ToolCallRef):
         return block_msg, (ref.args if modified_args is None else modified_args)
     except Exception:
         return None, ref.args
+    finally:
+        ref.pre_hook_s += time.monotonic() - started
 
 
 def _dispatch_authorized_once(
@@ -704,7 +716,7 @@ def _dispatch_authorized_once(
         block_error_type = "plugin_block"
         resolve = lambda: _pre_tool_block(agent, ref)
         block_message, ref.args = resolve() if authorization_gate is None else authorization_gate.run(resolve)
-        state.args = ref.args
+        state.args, state.pre_hook_s = ref.args, ref.pre_hook_s
     block_body = None if block_message is None else {"error": block_message}
 
     # Checked once, after plugin modify hooks (which may replace arguments) and
@@ -1098,9 +1110,11 @@ def _commit_tool_result(
                 function_name, function_args, function_result, failed=is_error, tool_call_id=tool_call_id,
             )
         if is_error:
-            logger.warning("Tool %s returned error (%.2fs): %s", function_name, tool_duration, error_preview(function_result))
+            logger.warning("Tool %s returned error (%.2fs)%s: %s", function_name, tool_duration,
+                           ref.timing_fields(tool_duration), error_preview(function_result))
         elif success_log_chars is not None:
-            logger.info("tool %s completed (%.2fs, %d chars)", function_name, tool_duration, success_log_chars)
+            logger.info("tool %s completed (%.2fs, %d chars)%s", function_name, tool_duration, success_log_chars,
+                        ref.timing_fields(tool_duration))
         if not blocked:
             try:
                 agent._record_file_mutation_result(
@@ -1364,6 +1378,7 @@ class _ConcurrentBatch:
             )
             result, ref.args, ref.trace = managed.result, managed.args, managed.middleware_trace
             blocked, dispatched, data_use = managed.blocked, managed.dispatched, managed.data_use
+            ref.pre_hook_s = managed.pre_hook_s
         except _BatchAbandoned:
             logger.info("tool %s abandoned at start-order gate; skipping dispatch", ref.name)
             return None
@@ -1382,11 +1397,13 @@ class _ConcurrentBatch:
             ref.emit_post(agent, result, duration_ms=int(duration * 1000))
         is_error, _ = _detect_tool_failure(ref.name, result)
         if is_error:
-            logger.info("tool %s failed (%.2fs): %s", ref.name, duration, str(result)[:200])
+            logger.info("tool %s failed (%.2fs)%s: %s", ref.name, duration, ref.timing_fields(duration),
+                        str(result)[:200])
         else:
             result_chars = len(result) if isinstance(result, str) else len(str(result))
             logger.info(
-                "tool %s completed (%.2fs, %d chars)", ref.name, duration, result_chars
+                "tool %s completed (%.2fs, %d chars)%s", ref.name, duration, result_chars,
+                ref.timing_fields(duration),
             )
         return _ToolOutcome(ref, result, duration, is_error, blocked, data_use)
 
@@ -1818,6 +1835,7 @@ def _publish_sequential_result(agent, messages: list, ref: _ToolCallRef, managed
     """Terminal hook → observe → commit → completion callbacks/print for one sequential
     result; False when the incremental flush failed (the caller must stop the batch)."""
     ref.args, ref.trace, function_result = managed.args, managed.middleware_trace, managed.result
+    ref.pre_hook_s = managed.pre_hook_s
     _execution_timed_out = isinstance(function_result, (_ToolTimeoutResult, _ToolCancelledResult))
     # Inline-dispatched runtime tools never reach handle_function_call, so the
     # executor owns the one terminal post_tool_call per tool_call_id (the inner

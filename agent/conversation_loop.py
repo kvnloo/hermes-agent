@@ -40,6 +40,7 @@ from hermes_cli.observability.shared_metrics_efficiency import record_cache_brea
 from hermes_cli.plugins_dispatch import held_stream_transforms
 from agent.turn_retry_state import TurnRetryState
 from agent.turn_scripted_prelude import Prelude, play_prelude
+from agent.stage_clock import StageClock, lap as stage_lap
 # Phase helpers of the turn loop, bound at import so a source-tree swap cannot load a
 # skewed phase mid-turn.
 from agent.turn_api_call import handle_api_interrupt, nous_rate_limit_guard, perform_api_call
@@ -1574,6 +1575,21 @@ def _run_phase(fn, agent, state: _LoopState, **extra):
     return verdict
 
 
+def _log_pre_api_stages(agent, api_call_count: int) -> None:
+    """One INFO line per model call naming where the time since the previous measured stage
+    went: turn setup's end for the first call, the API response for later ones (which spans
+    the tool round, so a reader keeps the tool lines' own intervals where they overlap)."""
+    clock = getattr(agent, "_stage_clock", None)
+    if isinstance(clock, StageClock):
+        logger.info("pre-API stages: call=%d %s", api_call_count, clock.flush("announce"))
+
+
+def _restart_stage_clock(agent) -> None:
+    clock = getattr(agent, "_stage_clock", None)
+    if isinstance(clock, StageClock):
+        clock.restart()
+
+
 def _run_api_retry_loop(agent, s: _LoopState) -> Optional[dict[str, Any]]:
     """One API call with its retry/recovery loop (guard → build → call → check, error handlers).
 
@@ -1721,6 +1737,7 @@ def _run_conversation_turn(
     # against the main model, undone in finalize_turn (and run_conversation's finally on early exits).
     from agent.voice_turn_route import begin_voice_turn_route
     _ctx.active_system_prompt = begin_voice_turn_route(agent, _ctx.messages, _ctx.active_system_prompt)
+    stage_lap(agent, "voice_route")
 
     # Per-turn agent state (the gateway caches agents across turns, so none of this may
     # leak into the next message): interim-commentary dedup spans the whole turn but not
@@ -1746,6 +1763,7 @@ def _run_conversation_turn(
         return early_result
 
     _prelude_action, _prelude_result = play_prelude(agent, s, prelude)
+    stage_lap(agent, "prelude")
     if _prelude_action == "return":
         return _prelude_result
     while _prelude_action != "break" and (
@@ -1753,9 +1771,13 @@ def _run_conversation_turn(
     ):
         if _run_phase(begin_iteration, agent, s).action == "break":
             break
+        stage_lap(agent, "begin_iteration")
         _run_phase(prepare_iteration, agent, s)
+        stage_lap(agent, "prepare_iteration")
         _run_phase(assemble_api_request, agent, s)
+        stage_lap(agent, "assemble_request")
         _pg = _run_phase(run_preflight_gate, agent, s)
+        stage_lap(agent, "preflight_gate")
         if _pg.action == "return":
             return _pg.result
         if _pg.action == "break":
@@ -1763,16 +1785,19 @@ def _run_conversation_turn(
         if _pg.action == "continue":
             continue
         _run_phase(announce_api_call, agent, s)
+        _log_pre_api_stages(agent, s.api_call_count)
 
         s.api_start_time, s.retry_count, s.max_retries = time.time(), 0, agent._api_max_retries
         s._retry, s.finish_reason, s.response, s.api_kwargs = TurnRetryState(), "stop", None, None
         s.api_request_id = agent._current_api_request_id = f"{s.turn_id}:api:{s.api_call_count}"
 
         early_result = _run_api_retry_loop(agent, s)
+        _restart_stage_clock(agent)  # the API call line times the request itself
         if early_result is not None:
             return early_result
 
         _rs = _run_phase(apply_retry_restarts, agent, s)
+        stage_lap(agent, "retry_restarts")
         if _rs.action == "break":
             break
         if _rs.action == "continue":
@@ -1780,6 +1805,7 @@ def _run_conversation_turn(
 
         try:
             _ri = _run_phase(normalize_model_response, agent, s)
+            stage_lap(agent, "normalize_response")
             if _ri.action == "return":
                 return _ri.result
             if _ri.action == "continue":
@@ -1787,6 +1813,7 @@ def _run_conversation_turn(
             _v = _run_phase(
                 run_tool_round if s.assistant_message.tool_calls else finish_text_response, agent, s
             )
+            stage_lap(agent, "tool_round")
             if _v.action == "return":
                 return _v.result
             if _v.action == "break":

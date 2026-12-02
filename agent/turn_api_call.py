@@ -84,8 +84,15 @@ def perform_api_call(
             interrupted=interrupted,
         )
 
+    # Time to first streamed delta for the API-call log line (agent/turn_usage.py); stays
+    # None for non-streaming calls. A stream retried inside the call keeps its first delta.
+    agent._api_call_ttft = None
+    _call_started = time.monotonic()
+
     def _stop_spinner():
         nonlocal thinking_spinner
+        if agent._api_call_ttft is None:
+            agent._api_call_ttft = time.monotonic() - _call_started
         thinking_spinner = stop_thinking_spinner(agent, thinking_spinner)
 
     _use_streaming = _should_stream(agent)
