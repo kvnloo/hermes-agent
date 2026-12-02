@@ -12,6 +12,8 @@ import time
 
 from local_recovery_probe import daemon, websocket, rpc
 
+RESET_SECONDS = 136 * 3600
+
 
 class Model(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -25,11 +27,15 @@ class Model(BaseHTTPRequestHandler):
         if messages and not self.server.blocked.is_set():
             self.server.blocked.set()
             assert self.server.release.wait(65)
-        if messages and self.server.mode in {'rate_limit', 'billing'}:
-            payload = json.dumps({'error': {'message': 'Rate limit exceeded' if self.server.mode == 'rate_limit' else 'Insufficient quota',
-                'type': 'rate_limit_error' if self.server.mode == 'rate_limit' else 'insufficient_quota',
-                'code': 'rate_limit_exceeded' if self.server.mode == 'rate_limit' else 'insufficient_quota'}}).encode()
+        if messages and self.server.mode in {'rate_limit', 'rate_limit_reset', 'billing'}:
+            limited = self.server.mode != 'billing'
+            payload = json.dumps({'error': {'message': 'Rate limit exceeded' if limited else 'Insufficient quota',
+                'type': 'rate_limit_error' if limited else 'insufficient_quota',
+                'code': 'rate_limit_exceeded' if limited else 'insufficient_quota'}}).encode()
             self.send_response(429)
+            if self.server.mode == 'rate_limit_reset':
+                # The provider's structured reset: a Codex-style weekly window ~136 h out.
+                self.send_header('Retry-After', str(RESET_SECONDS))
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(payload)))
             self.end_headers()
@@ -158,10 +164,24 @@ def main():
                     receipt.update(task_status=task.status, failures=task.consecutive_failures, run_outcome=run['outcome'],
                         run_metadata=kb._json_dict(run['metadata']), rate_limited=swept.rate_limited,
                         cooldown=dispatch.check_respawn_guard(conn, tid))
-                    if peer.mode in {'rate_limit', 'billing'}:
+                    if peer.mode in {'rate_limit', 'rate_limit_reset', 'billing'}:
                         assert task.status == 'ready' and task.consecutive_failures == 0 and run['outcome'] == 'rate_limited', receipt
                         assert receipt['client_exit'] == ('rate_limited', kb.KANBAN_RATE_LIMIT_EXIT_CODE), receipt
-                        assert receipt['cooldown'] == 'rate_limit_cooldown', receipt
+                        hold = receipt['run_metadata'].get('quota_hold') or {}
+                        assert hold.get('route'), receipt
+                        if peer.mode == 'rate_limit_reset':
+                            ended = run['ended_at']
+                            # The managed receipt carried the reset; nothing is claimed before it.
+                            assert ended + RESET_SECONDS - 120 <= hold['resets_at'] <= ended + RESET_SECONDS + 5, receipt
+                            assert receipt['cooldown'] == 'quota_reset_hold', receipt
+                            held = dispatch.dispatch_once(conn, board='owned', max_spawn=1)
+                            receipt['held_tick'] = {'spawned': [s[0] for s in held.spawned],
+                                                    'guarded': [list(g) for g in held.respawn_guarded]}
+                            assert held.spawned == [] and (tid, 'quota_reset_hold') in held.respawn_guarded, receipt
+                            assert kb.get_task(conn, tid).status == 'ready', receipt
+                        else:
+                            assert 'resets_at' not in hold, receipt
+                            assert receipt['cooldown'] == 'rate_limit_cooldown', receipt
                     elif peer.mode == 'crash':
                         # Killing the spawned worker ends the attempt: one crash, re-queued, as before the owner.
                         assert task.status == 'ready' and task.consecutive_failures == 1 and run['outcome'] == 'crashed', receipt
