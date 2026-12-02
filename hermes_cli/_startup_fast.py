@@ -203,7 +203,7 @@ def print_fast_version_info(*, check_updates: bool = True) -> None:
     try:
         from hermes_cli.banner import format_banner_version_label
 
-        print(format_banner_version_label())
+        print(format_banner_version_label(startup=True) if not check_updates else format_banner_version_label())
     except Exception:
         from hermes_cli import __release_date__
         from hermes_cli.version_info import get_version_info
@@ -264,5 +264,5 @@ def try_fast_version(argv: list[str] | None = None) -> bool:
     if container_mode_may_be_active():
         return False
 
-    print_fast_version_info()
+    print_fast_version_info(check_updates=False)
     return True

@@ -203,7 +203,7 @@ def get_latest_release_tag(repo_dir: Optional[Path] = None) -> Optional[tuple]:
     return _memo("_latest_release_cache", _compute)
 
 
-def format_banner_version_label() -> str:
+def format_banner_version_label(*, startup: bool = False) -> str:
     """Return the version label shown in the startup banner title."""
     from hermes_cli.config import get_project_root
     from hermes_cli.steward import read_install_stamp
@@ -224,15 +224,25 @@ def format_banner_version_label() -> str:
             return f"{label} · installer"
         return label
 
-    base = f"Hermes Agent v{get_version_info().derived_version} ({RELEASE_DATE})"
+    version = get_version_info(startup=True) if startup else get_version_info()
+    base = f"Hermes Agent v{version.derived_version} ({RELEASE_DATE})"
     from hermes_cli.config import load_config
     from hermes_cli.update_channel import resolve_update_channel
 
     channel = resolve_update_channel(_quiet(load_config), get_project_root())
     if channel != "main":
-        head = source_check._git_stdout(["rev-parse", "HEAD"], cwd=get_project_root())
+        root = get_project_root()
+        head = (version.commit if startup and (root / ".git").exists()
+                else source_check._git_stdout(["rev-parse", "HEAD"], cwd=root))
         return f"{base} · {channel}" + (f" · local {head[:12]}" if head else "")
-    state = get_git_banner_state()
+    repo = _resolve_repo_dir() if startup else None
+    if repo is not None:
+        from hermes_cli.git_display_cache import cached_git_display
+
+        state = cached_git_display(repo, "banner", lambda: _compute_git_banner_state(repo),
+                                   extra_refs=("refs/remotes/origin/main",))
+    else:
+        state = get_git_banner_state()
     if not state:
         return base
     upstream, local = state["upstream"], state["local"]

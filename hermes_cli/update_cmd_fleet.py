@@ -453,7 +453,6 @@ def _receipt_restart_phase_completed(receipt: dict) -> str | None:
 
 def _pending_fleet_restart_needed(*, receipt: dict | None = None, pending_manual: list[dict] | None = None) -> bool:
     """Require identity-matched gateways at checkout HEAD for update catch-up."""
-    from hermes_cli.update_cmd import _current_checkout_sha
     from hermes_cli.update_receipt import read_latest_receipt
     from hermes_cli.update_serve_obligations import retain_receipt_manual_serves
 
@@ -467,12 +466,13 @@ def _pending_fleet_restart_needed(*, receipt: dict | None = None, pending_manual
     owed = _receipt_owed_gateways(receipt, pending_manual)
     if not _receipt_reports_stale_runtime(receipt):
         return False
+    from hermes_cli.update_cmd import _current_checkout_sha
+
     return not _live_fleet_covers_receipt(_current_checkout_sha(), receipt, owed)
 
 
 def _update_owes_fleet_restart(*, receipt: dict | None = None, pending_manual: list[dict] | None = None) -> bool:
     """Hold a completed restart to the code it pulled, not a later checkout HEAD."""
-    from hermes_cli.update_cmd import _current_checkout_sha
     from hermes_cli.update_receipt import read_latest_receipt
     from hermes_cli.update_serve_obligations import retain_receipt_manual_serves
 
@@ -491,6 +491,8 @@ def _update_owes_fleet_restart(*, receipt: dict | None = None, pending_manual: l
     # the remedy this warning names) has nothing of the update left to owe either.
     if restarted_to and _live_fleet_covers_receipt(restarted_to, receipt, owed, accept_states=("current", "stale")):
         return False
+    from hermes_cli.update_cmd import _current_checkout_sha
+
     return not _live_fleet_covers_receipt(_current_checkout_sha(), receipt, owed)
 
 

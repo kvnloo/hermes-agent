@@ -4,7 +4,7 @@
 Usage:
     hermes                     # Interactive chat (default)
     hermes chat / gateway / setup / status / cron / doctor / update / ...
-    hermes --version           # Show version and update status
+    hermes --version           # Show version information
     hermes <cmd> --help        # Per-command help
 """
 
@@ -1986,7 +1986,7 @@ def _print_version_info(*, check_updates: bool = True) -> None:
 
 def cmd_version(args):
     """Show version (--version/-V flag)."""
-    _print_version_info(check_updates=True)
+    _print_version_info(check_updates=False)
 
 
 def cmd_uninstall(args):
@@ -2907,7 +2907,7 @@ def _try_termux_fast_cli_launch() -> bool:
         return False
 
     if _startup_fast.is_global_fast_version_argv(argv):
-        _print_version_info(check_updates=True)
+        _print_version_info(check_updates=False)
         return True
 
     first = _first_positional_argv()
@@ -2923,7 +2923,7 @@ def _try_termux_fast_cli_launch() -> bool:
     _enable_cpu_profile(args)  # before any branch: the interactive one defers agent startup
 
     if getattr(args, "version", False):
-        _print_version_info(check_updates=True)
+        _print_version_info(check_updates=False)
         return True
 
     if getattr(args, "oneshot", None):
@@ -3099,7 +3099,7 @@ def _build_cli_parser():
     from hermes_cli.portal_cli import add_parser as _add_portal_parser
     _add_portal_parser(subparsers)
 
-    from hermes_cli.kanban import build_parser as _build_kanban_parser
+    from hermes_cli.kanban_parser import build_parser as _build_kanban_parser
     _build_kanban_parser(subparsers).set_defaults(func=cmd_kanban)
 
     from hermes_cli.projects_cmd import build_parser as _build_project_parser
@@ -3267,8 +3267,6 @@ def main():
     if _try_fast_chat_launch():
         return
 
-    parser, subparsers = _build_cli_parser()
-
     # NixOS container mode routes ALL invocations into the managed container.
     # MUST run before parse_args() so --help, unrecognised flags and every
     # subcommand are forwarded instead of intercepted by argparse on the host.
@@ -3281,6 +3279,11 @@ def main():
         exec_in_container(container_info, sys.argv[1:])
         sys.exit(1)  # unreachable: execvp replaces the process or raises
 
+    if sys.argv[1:] == ["profile", "list"]:
+        cmd_profile(argparse.Namespace(profile_action="list"))
+        return
+
+    parser, subparsers = _build_cli_parser()
     args = _parse_cli_args(parser, subparsers, sys.argv[1:])
     _enable_cpu_profile(args)
 
