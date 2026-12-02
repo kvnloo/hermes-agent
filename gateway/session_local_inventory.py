@@ -47,10 +47,11 @@ def _policy_tools(policy, config):
     import model_tools
     from agent.skill_utils import parse_config_string_list
     from toolsets import session_disabled_toolsets, session_platform_tool_drops
+    from agent.oneshot_footprint import kanban_worker_drops_clarify
     enabled = list(policy.current_toolsets(config))
     disabled = session_disabled_toolsets(
         parse_config_string_list((config.get("agent") or {}).get("disabled_toolsets")) or None, policy.platform,
-        oneshot=policy.source == "oneshot")
+        oneshot=policy.source == "oneshot", headless=kanban_worker_drops_clarify(policy, config))
     tools = model_tools.get_tool_definitions(enabled_toolsets=enabled, disabled_toolsets=disabled, quiet_mode=True)
     drops = set(session_platform_tool_drops(policy.platform))
     return enabled, [tool for tool in tools or [] if tool["function"]["name"] not in drops]

@@ -445,7 +445,7 @@ def session_platform_tool_drops(platform: Optional[str]) -> frozenset:
 
 
 def session_disabled_toolsets(
-    disabled: Optional[list[str]], platform: Optional[str], *, oneshot: bool = False,
+    disabled: Optional[list[str]], platform: Optional[str], *, oneshot: bool = False, headless: bool = False,
 ) -> Optional[list[str]]:
     """*disabled* plus every platform-gated toolset a session on *platform* does not get, and for a *oneshot*
     session the toolsets nobody is there to use (``agent.oneshot_footprint.ONESHOT_DISABLED_TOOLSETS``). An agent
@@ -453,7 +453,8 @@ def session_disabled_toolsets(
     and delegate children (which inherit it) all subtract the gated tools in ``_select_tool_names``."""
     from agent.oneshot_footprint import ONESHOT_DISABLED_TOOLSETS
     gated = [name for name, platforms in TOOLSET_SESSION_PLATFORMS.items() if platform not in platforms]
-    gated += ONESHOT_DISABLED_TOOLSETS if oneshot else ()
+    gated += ONESHOT_DISABLED_TOOLSETS if oneshot or headless else ()  # headless: oneshot_footprint.kanban_worker_drops_clarify
+    gated = list(dict.fromkeys(gated))
     gated = [name for name in gated if name not in (disabled or ())]
     return [*(disabled or ()), *gated] if gated else disabled
 
