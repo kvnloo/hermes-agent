@@ -1563,6 +1563,30 @@ class TestForceReloadSymmetry:
         assert msg2 == _PRE_TOOL_CALL_TIMEOUT_BLOCK_MESSAGE
         hold.set()
 
+    def test_hook_timeout_and_skip_logs_name_the_plugin_module(self, monkeypatch, caplog):
+        """The timeout/skip warnings must name the plugin module so the hung guard is identifiable."""
+        import logging
+
+        monkeypatch.setattr("hermes_cli.plugins._resolve_hook_callback_timeout", lambda: 0.1)
+        hold = threading.Event()
+
+        def hung_policy(**_kwargs):
+            hold.wait(timeout=10.0)
+
+        hung_policy.__module__ = "hermes_plugins.sysgraph_guard"
+        mgr = PluginManager()
+        mgr._hooks["pre_tool_call"] = [hung_policy]
+        try:
+            with caplog.at_level(logging.WARNING):
+                mgr.invoke_hook("pre_tool_call", tool_name="read_file", tool_call_id="a")
+                mgr.invoke_hook("pre_tool_call", tool_name="read_file", tool_call_id="b")
+        finally:
+            hold.set()
+        timed_out = [r.getMessage() for r in caplog.records if "timed out after" in r.getMessage()]
+        skipped = [r.getMessage() for r in caplog.records if "skipped after previous" in r.getMessage()]
+        assert timed_out and "(hermes_plugins.sysgraph_guard)" in timed_out[0]
+        assert skipped and "(hermes_plugins.sysgraph_guard)" in skipped[0]
+
     def test_pre_tool_call_worker_start_failure_fails_closed_without_sticking(
         self, monkeypatch
     ):
