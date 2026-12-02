@@ -80,6 +80,7 @@ async def show_tools(connection, ref, params):
         import model_tools
         from agent.skill_utils import parse_config_string_list
         from toolsets import session_disabled_toolsets
+        from agent.oneshot_footprint import kanban_worker_drops_clarify
         with owner_scope(authority):
             if agent is not None:
                 enabled, disabled = getattr(agent, 'enabled_toolsets', None), getattr(agent, 'disabled_toolsets', None)
@@ -89,7 +90,8 @@ async def show_tools(connection, ref, params):
                 disabled = session_disabled_toolsets(parse_config_string_list(
                     (config.get('agent') or {}).get('disabled_toolsets')) or None,
                     policy.platform if policy is not None else 'cli',
-                    oneshot=policy is not None and policy.source == 'oneshot')
+                    oneshot=policy is not None and policy.source == 'oneshot',
+                    headless=kanban_worker_drops_clarify(policy, config))
             tools = model_tools.get_tool_definitions(enabled_toolsets=enabled, disabled_toolsets=disabled,
                                                      quiet_mode=True, skip_tool_search_assembly=True)
             sections = {}

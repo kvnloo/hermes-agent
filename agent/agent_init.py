@@ -1009,10 +1009,11 @@ def _load_tools(agent, enabled_toolsets, disabled_toolsets):
     from tools.registry import registry as _snapshot_registry
     agent._tool_snapshot_generation, agent._delegation_backend = _snapshot_registry._generation, saved_backend()
     import model_tools
-    from agent.oneshot_footprint import agent_is_oneshot
+    from agent.oneshot_footprint import agent_is_headless, agent_is_oneshot
     from toolsets import agent_tool_surface, session_disabled_toolsets, tool_selection_key
     agent._configured_disabled_toolsets, disabled_toolsets = disabled_toolsets, session_disabled_toolsets(
-        disabled_toolsets, getattr(agent, "platform", None), oneshot=agent_is_oneshot(agent))  # pin restore reads both
+        disabled_toolsets, getattr(agent, "platform", None), oneshot=agent_is_oneshot(agent),
+        headless=agent_is_headless(agent))  # pin restore reads both
     agent.disabled_toolsets = disabled_toolsets  # so the tool_search bridge and delegate children drop them too
     agent._tool_snapshot_selection = tool_selection_key(enabled_toolsets, disabled_toolsets)  # tools[] freeze gate
     agent.tools = agent_tool_surface(agent, model_tools.get_tool_definitions(
