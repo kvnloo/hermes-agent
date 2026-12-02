@@ -314,3 +314,27 @@ def test_startup_version_keeps_dirty_live_and_reloads_tags(tmp_path, monkeypatch
     assert _git_version_info(repo, startup=True).base_version == "1.2.3"
     git("tag", "-d", "v1.2.3")
     assert _git_version_info(repo, startup=True).base_version == "unknown"
+
+
+
+def test_profile_list_matches_parser_path(tmp_path):
+    home = tmp_path / ".hermes"
+    profile = home / "profiles" / "work"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("model:\n  default: test-model\n", encoding="utf-8")
+    (home / "active_profile").write_text("work\n", encoding="utf-8")
+    env = {**os.environ, **_OFFLINE, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    env.pop("HERMES_HOME", None)
+
+    def cli(*args):
+        return subprocess.run(
+            [sys.executable, "-m", "hermes_cli.main", *args],
+            cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=60, check=True,
+        ).stdout
+
+    # The global --cpu-profile flag requires the real parser even for profile list.
+    profile_log = tmp_path / "cpu.prof"
+    parsed = cli("--cpu-profile", str(profile_log), "profile", "list")
+    assert profile_log.is_file()
+    assert "Gateway" in parsed and "test-model" in parsed and "◆work" in parsed
+    assert cli("profile", "list") == parsed

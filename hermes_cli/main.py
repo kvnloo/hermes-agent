@@ -607,6 +607,16 @@ if _FORCE_IPV4_EARLY:
     except Exception:
         pass  # best-effort — don't crash if hermes_constants not importable yet
 
+# A profile table only reads the registry and live gateway status. Leave home
+# maintenance and the parser to the next full invocation, as with --version.
+if sys.platform != "win32" and sys.argv[1:] == ["profile", "list"]:
+    from hermes_cli.main_container import container_exec_info
+
+    if not container_exec_info():
+        from hermes_cli.profile_cmd import cmd_profile
+
+        raise SystemExit(cmd_profile(argparse.Namespace(profile_action="list")) or 0)
+
 import logging
 import threading
 from datetime import datetime
@@ -3277,10 +3287,6 @@ def main():
 
         exec_in_container(container_info, sys.argv[1:])
         sys.exit(1)  # unreachable: execvp replaces the process or raises
-
-    if sys.argv[1:] == ["profile", "list"]:
-        cmd_profile(argparse.Namespace(profile_action="list"))
-        return
 
     parser, subparsers = _build_cli_parser()
     args = _parse_cli_args(parser, subparsers, sys.argv[1:])
