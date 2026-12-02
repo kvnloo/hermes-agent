@@ -238,3 +238,160 @@ def test_dispatch_critical_pressure_still_runs_reclaim_bookkeeping(
     assert res.memory_pressure == "critical"
     assert row is not None
     assert row.status == "ready"
+
+
+# ---------------------------------------------------------------------------
+# macOS swap-pressure admission cap (Studio overload, swap 90%)
+#
+# Under swap pressure the host cap drops to: 8 when uncapped, 1 at a static
+# cap of 1, else min(8, static - 1). A failed probe keeps the reduced cap.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("static", "expected"),
+    [(None, 8), (1, 1), (2, 1), (4, 3), (8, 7), (9, 8), (20, 8)],
+)
+def test_swap_pressure_cap_rule(static, expected):
+    assert kbd._swap_pressure_cap(static) == expected
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        ((8192, 6531), None),             # 79.7%: no pressure
+        ((100, 85), None),                # exactly 85% is not over
+        ((100, 86), "swap-over-85%"),
+        ((8192, 7373), "swap-over-85%"),  # the 17:00 incident shape (90%)
+        ((0, 0), None),                   # no swap configured
+        (None, "swap-unavailable"),       # probe failed: keep the reduced cap
+    ],
+)
+def test_swap_pressure_classification(usage, expected):
+    assert kbd._swap_pressure_from_usage(usage) == expected
+
+
+@pytest.mark.platforms("macos")
+def test_darwin_swap_probe_reads_real_sysctl():
+    usage = kbd._darwin_swap_usage()
+    assert usage is not None
+    total, used = usage
+    assert 0 <= used <= total
+
+
+def _spawn_ready(n, *, swap, max_in_progress, monkeypatch, running=0):
+    monkeypatch.setattr(kbd, "_darwin_swap_pressure", lambda: swap)
+    spawns = []
+
+    def fake_spawn(task, workspace, board=None):
+        spawns.append(task.id)
+        return 42
+
+    with kbc.connect() as conn:
+        for i in range(running):
+            tid = kb.create_task(conn, title=f"running-{i}", assignee="alice")
+            kb.claim_task(conn, tid)
+        for i in range(n):
+            kb.create_task(conn, title=f"ready-{i}", assignee="alice")
+        res = kbd.dispatch_once(
+            conn, spawn_fn=fake_spawn, max_in_progress=max_in_progress,
+        )
+    return spawns, res
+
+
+def test_swap_pressure_lowers_cap_4_to_3(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    spawns, res = _spawn_ready(
+        6, swap="swap-over-85%", max_in_progress=4, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 3
+    assert res.memory_pressure == "swap-over-85%"
+
+
+def test_no_swap_pressure_keeps_cap_4(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    spawns, res = _spawn_ready(
+        6, swap=None, max_in_progress=4, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 4
+    assert res.memory_pressure is None
+
+
+def test_swap_pressure_keeps_cap_1_at_1(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    spawns, _ = _spawn_ready(
+        3, swap="swap-over-85%", max_in_progress=1, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 1
+
+
+def test_swap_pressure_caps_uncapped_host_at_8(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    spawns, res = _spawn_ready(
+        12, swap="swap-over-85%", max_in_progress=None, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 8
+    assert res.memory_pressure == "swap-over-85%"
+
+
+def test_swap_probe_failure_keeps_reduced_cap(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    swap = kbd._swap_pressure_from_usage(None)
+    spawns, res = _spawn_ready(
+        6, swap=swap, max_in_progress=4, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 3
+    assert res.memory_pressure == "swap-unavailable"
+
+
+def test_swap_pressure_counts_already_running_workers(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    """Reduced cap 3 with 2 running leaves room for exactly 1 more."""
+    spawns, _ = _spawn_ready(
+        5, swap="swap-over-85%", max_in_progress=4, running=2,
+        monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 1
+
+
+def test_swap_pressure_counts_other_boards_against_host_cap(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    """Per-host accounting survives: other boards' workers use the reduced cap."""
+    monkeypatch.setattr(kbd, "count_running_tasks_other_boards", lambda board=None: 2)
+    spawns, _ = _spawn_ready(
+        5, swap="swap-over-85%", max_in_progress=4, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 1
+
+
+def test_critical_memory_still_wins_over_swap_cap(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    monkeypatch.setattr(
+        kbd, "_system_memory_sample", lambda: _pressure_sample("critical")
+    )
+    spawns, res = _spawn_ready(
+        4, swap="swap-over-85%", max_in_progress=4, monkeypatch=monkeypatch,
+    )
+    assert not spawns
+    assert res.memory_pressure == "critical"
+
+
+def test_elevated_memory_still_limits_to_one_under_swap_cap(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    monkeypatch.setattr(
+        kbd, "_system_memory_sample", lambda: _pressure_sample("elevated")
+    )
+    spawns, res = _spawn_ready(
+        4, swap="swap-over-85%", max_in_progress=None, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == 1
+    assert res.memory_pressure == "elevated"
