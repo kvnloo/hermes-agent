@@ -28,7 +28,8 @@ def test_identical_hook_failure_warns_once_then_debug(manager, caplog):
             manager.invoke_hook("pre_tool_call", tool_name="read_file", args={"path": f"/p{i}"})
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING and "on_pre_tool" in r.getMessage()]
-    debugs = [r for r in caplog.records if r.levelno == logging.DEBUG and "on_pre_tool" in r.getMessage()]
+    debugs = [r for r in caplog.records if r.levelno == logging.DEBUG and "on_pre_tool" in r.getMessage()
+              and "raised again" in r.getMessage()]  # not the per-call ``hook timing:`` line
     assert len(warnings) == 1
     assert len(debugs) == 4
     # The one warning tells the author what the hook actually provides.

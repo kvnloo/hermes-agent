@@ -1208,6 +1208,7 @@ def build_turn_context(
     (else it persists system_prompt=NULL and costs a cache miss) and BEFORE preflight
     compression."""
     from agent.turn_context_compaction import CompactionOutcome, run_turn_start_compaction
+    from agent.stage_clock import StageClock
 
     # Guard stdio against OSError from broken pipes (systemd/headless/daemon).
     install_safe_stdio()
@@ -1267,6 +1268,8 @@ def build_turn_context(
         _turn_fmt += " origin=%s"
         _turn_args.append(_turn_origin)
     logger.info(_turn_fmt, *_turn_args)
+    # Times the setup below; the conversation loop keeps lapping it until the first API call.
+    agent._stage_clock = clock = StageClock()
 
     # Before this turn's message is appended and compaction rebinds the history.
     previous_user_message = _previous_user_message_text(conversation_history) if agent._memory_manager else ""
@@ -1300,6 +1303,7 @@ def build_turn_context(
             f"💬 Starting conversation: '{_preview_text[:60]}"
             f"{'...' if len(_preview_text) > 60 else ''}'"
         )
+    clock.lap("stage_message")
 
     # System prompt is cached per session for prefix caching. A warm agent (kept across turns)
     # first adopts any `hermes sessions refresh-prompts` request recorded since it set its prompt.
@@ -1319,6 +1323,7 @@ def build_turn_context(
         ensure_message_agent_tool(agent)
     except Exception:
         logger.debug("message_agent injection skipped", exc_info=True)
+    clock.lap("system_prompt")
 
     _ensure_session_row(agent, pending_cli_message)
 
@@ -1332,6 +1337,7 @@ def build_turn_context(
         for msg in conversation_history
     ):
         agent._flush_messages_to_session_db(conversation_history, conversation_history)
+    clock.lap("session_row")
 
     # Before turn-start compaction: its summary request quotes recent user turns, this one included,
     # so a vetoed prompt skips it (the turn makes no model call at all).
@@ -1342,6 +1348,7 @@ def build_turn_context(
         conversation_history=conversation_history, blocks=_blocks,
     )
     plugin_block_message = _blocks[0] if _blocks else ""  # first veto wins
+    clock.lap("pre_llm_hooks")
     compaction = CompactionOutcome(
         messages=messages, active_system_prompt=active_system_prompt,
         conversation_history=conversation_history, current_turn_user_idx=current_turn_user_idx,
@@ -1355,6 +1362,7 @@ def build_turn_context(
     active_system_prompt = compaction.active_system_prompt
     conversation_history = compaction.conversation_history
     current_turn_user_idx = compaction.current_turn_user_idx
+    clock.lap("compaction")
     # Every turn, not only on a prompt restore: a long-lived agent (CLI, TUI, Desktop) keeps its
     # prompt in memory for the whole conversation and would never re-check its skills index.
     stage_skills_index_note(agent, active_system_prompt, messages)
@@ -1363,9 +1371,11 @@ def build_turn_context(
     )
 
     _bind_interrupt_scope(agent, ra)
+    clock.lap("context_notes")
     # A vetoed prompt never leaves the host: no external-memory prefetch, no titling call.
     ext_prefetch_cache = "" if plugin_block_message else _memory_turn_start_and_prefetch(
         agent, original_user_message, turn_author, previous_user_message)
+    clock.lap("memory_prefetch")
 
     # Title the session now: titling depends only on the user's ask (before any injected
     # context lands on list content), so it runs concurrently with the turn. Daemon thread,
@@ -1388,7 +1398,9 @@ def build_turn_context(
                 plugin_user_context, preflight_compressed=compaction.compressed,
             )
 
+    clock.lap("user_context")
     _persist_turn_start(agent, messages, conversation_history, pending_cli_message)
+    logger.info("turn setup: %s", clock.flush("persist"))
 
     return TurnContext(
         user_message=user_message, original_user_message=original_user_message, messages=messages,

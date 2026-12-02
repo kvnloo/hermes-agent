@@ -23,6 +23,31 @@ from hermes_cli.middleware import OBSERVER_SCHEMA_VERSION
 
 logger = logging.getLogger("hermes_cli.plugins")
 
+# Turn hot-path hooks whose callback durations are logged (``hook timing:``), so a log reader can
+# separate hook time from model, tool and setup time. INFO from _HOOK_TIMING_INFO_MS, DEBUG below.
+_TIMED_HOOKS = frozenset({"pre_llm_call", "pre_tool_call", "post_tool_call"})
+_HOOK_TIMING_INFO_MS = 10.0
+
+
+def _hook_label(cb: Callable) -> str:
+    """Short, argument-free name for a hook callback: a shell hook's script basename
+    (``hook_label``), else the plugin callback's ``module.qualname``."""
+    label = getattr(cb, "hook_label", None)
+    if isinstance(label, str) and label:
+        return label
+    module = (getattr(cb, "__module__", "") or "").rsplit(".", 1)[-1]
+    name = getattr(cb, "__qualname__", None) or getattr(cb, "__name__", None) or type(cb).__name__
+    return f"{module}.{name}" if module else name
+
+
+def _log_hook_timings(hook_name: str, timings: list) -> None:
+    total_ms = sum(secs for _, secs in timings) * 1000
+    level = logging.INFO if total_ms >= _HOOK_TIMING_INFO_MS else logging.DEBUG
+    if logger.isEnabledFor(level):
+        logger.log(level, "hook timing: event=%s total_ms=%.0f callbacks=%s", hook_name, total_ms,
+                   ",".join(f"{_hook_label(cb)}:{secs * 1000:.0f}" for cb, secs in timings))
+
+
 # Allowlist of agent-turn hot-path hooks bounded by plugins.hook_callback_timeout (fail-open:
 # abandon without join — joining reintroduced a shutdown hang). Unlisted hooks run synchronously.
 # Intentionally unbounded: on_session_finalize/reset (last-chance flush — abandon can lose state);
@@ -310,7 +335,9 @@ class PluginDispatchMixin:
         use_timeout = _hook_uses_callback_timeout(hook_name, timeout)
         fail_closed = hook_name in _HOOK_TIMEOUT_FAIL_CLOSED_HOOKS
         skip_fails_closed = fail_closed and kwargs.get("tool_name") not in _PRE_TOOL_CALL_FAIL_OPEN_TOOLS
+        timings: Optional[list[tuple[Any, float]]] = [] if hook_name in _TIMED_HOOKS else None
         for cb in callbacks:
+            started = time.monotonic()
             try:
                 if use_timeout:
                     ret = self._run_hook_callback_bounded(hook_name, cb, kwargs, timeout)
@@ -330,6 +357,11 @@ class PluginDispatchMixin:
                     failed.append(cb)
                 if fail_closed:  # a guard that raised made no decision: same veto as a timeout
                     results.append(_policy_error_block_directive(hook_name, cb, exc))
+            finally:
+                if timings is not None:
+                    timings.append((cb, time.monotonic() - started))
+        if timings:
+            _log_hook_timings(hook_name, timings)
         return results
 
     def _report_hook_failure(

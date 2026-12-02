@@ -550,7 +550,19 @@ def _make_callback(spec: ShellHookSpec) -> Callable[..., Optional[dict[str, Any]
         return _evaluate_result(spec, _spawn(spec, _serialize_payload(spec.event, kwargs)))
 
     _callback.__name__ = _callback.__qualname__ = f"shell_hook[{spec.event}:{spec.command}]"
+    _callback.hook_label = _script_basename(spec.command)  # type: ignore[attr-defined]  # timing logs: no args
     return _callback
+
+
+def _script_basename(command: str) -> str:
+    """The hook's script name without directories or arguments (``~/h/guard.sh --x`` -> ``guard.sh``);
+    an interpreter-run script (``python3 ~/h/g.py``) names the script, not the interpreter."""
+    try:
+        argv = split_command_line(os.path.expanduser(command))
+    except ValueError:
+        argv = command.split()
+    script = next((a for a in argv[1:] if os.path.splitext(a)[1] in (".sh", ".py", ".bash", ".js", ".ts")), None)
+    return os.path.basename(script or (argv[0] if argv else command)) or "shell_hook"
 
 
 def _fail_closed_block(spec: ShellHookSpec, reason: str) -> dict[str, Any]:
