@@ -1015,7 +1015,8 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
                     pattern_key: str, pattern_keys: list[str],
                     session_key: str, approval_callback, is_cli: bool, is_gateway: bool,
                     is_ask: bool, smart: bool = False, pending_body=None,
-                    approval_summary: str | NativeApprovalHeader | None = None) -> dict:
+                    approval_summary: str | NativeApprovalHeader | None = None,
+                    code_source: str | None = None) -> dict:
     """Ask a human (after the optional guardian-LLM step) and turn the answer into the gate result.
 
     ``pattern_keys`` are what :func:`_persist_choice` stores on session/always; a smart-DENY
@@ -1040,7 +1041,7 @@ def _human_decision(spec: _GateSpec, *, command: str, description: str,
     header = approval_summary if isinstance(approval_summary, NativeApprovalHeader) else None
     summary = None
     if header is not None:
-        summary = header.render(code=spec is _EXECUTE_CODE_GATE)
+        summary = header.render(command if code_source is None else code_source, code=code_source is not None)
     elif isinstance(approval_summary, str):
         # The agent's note is untrusted display text, not a replacement for the guard reason.
         safe = redact_approval_display(approval_summary, force=True)
@@ -1567,7 +1568,7 @@ def check_execute_code_guard(code: str, env_type: str, has_host_access: bool = F
         pattern_keys=[pattern_key], session_key=session_key,
         approval_callback=approval_callback, is_cli=is_cli, is_gateway=is_gateway, is_ask=is_ask,
         smart=approval_mode == "smart",
-        approval_summary=approval_summary,
+        approval_summary=approval_summary, code_source=code,
         pending_body=lambda: f"**Code:**\n```python\n{redact_approval_display(code)}\n```",
     )
 

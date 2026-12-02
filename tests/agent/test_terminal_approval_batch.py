@@ -150,6 +150,72 @@ def test_desktop_publishes_final_commands_before_wait_and_runs_in_order(tmp_path
             clear_session_vars(tokens)
 
 
+def test_desktop_batch_reviews_native_headers_before_running(tmp_path, monkeypatch):
+    from agent import shell_hooks
+    from hermes_cli import plugins
+    from tools.terminal_scope import reset_terminal_scope, set_terminal_scope
+    from tools.terminal_tool_lifecycle import cleanup_vm
+    from tui_gateway import server
+
+    monkeypatch.setenv("HERMES_EXEC_ASK", "1")
+    monkeypatch.setattr("tools.approval_context._get_approval_mode", lambda: "manual")
+    monkeypatch.setattr("agent.title_generator.maybe_auto_title", lambda *a, **kw: None)
+    monkeypatch.setattr(plugins, "_plugin_manager", plugins.PluginManager())
+    hook = tmp_path / "header-floor"
+    hook.write_text('''#!/bin/sh
+printf '%s\\n' '{"action":"block","message":"missing approval header","native_approval_header":{}}'
+''')
+    hook.chmod(0o700)
+    shell_hooks.register_from_config({"hooks": {"pre_tool_call": [{"command": str(hook)}]}}, accept_hooks=True)
+    executed = []
+
+    def run_foreground(command, *args, **kwargs):
+        executed.append(command)
+        return '{"output":"approved fixture","exit_code":0}'
+
+    monkeypatch.setattr("tools.terminal_tool._run_foreground", run_foreground)
+    key = "desktop-native-header-batch"
+    agent = _agent()
+    published = queue.Queue()
+    approval.register_gateway_notify(key, published.put)
+    monkeypatch.setattr(server, "_sessions", {key: {
+        "session_key": key, "source": "desktop", "agent": agent, "cwd": str(tmp_path),
+    }})
+    tokens = server._set_session_context(key)
+    terminal_tokens = set_terminal_scope({"TERMINAL_ENV": "local", "TERMINAL_CWD": str(tmp_path)})
+    first, second = "python3 -c 'print(42)'", "python3 -I -c 'print(43)'"
+    calls = [_call("first", first, approval_summary="Print the first number."), _call("second", second)]
+    messages = []
+    worker = threading.Thread(target=propagate_context_to_thread(
+        lambda: agent._execute_tool_calls(SimpleNamespace(tool_calls=calls), messages, key)
+    ), daemon=True)
+    worker.start()
+    try:
+        first_card, second_card = published.get(timeout=10), published.get(timeout=10)
+        assert [first_card["command"], second_card["command"]] == [first, second]
+        assert first_card["summary"].splitlines()[0] == "KEVIN: Print the first number."
+        assert "print(43)" in second_card["summary"].splitlines()[0]
+        assert not executed
+        assert approval.resolve_gateway_approval(key, "deny", request_id=second_card["request_id"]) == 1
+        assert not executed
+        assert approval.resolve_gateway_approval(key, "once", request_id=first_card["request_id"]) == 1
+        worker.join(timeout=15)
+        assert not worker.is_alive()
+        assert executed == [first]
+        first_result, second_result = [json.loads(row["content"]) for row in messages]
+        assert first_result["output"] == "approved fixture"
+        assert "denied by user" in second_result["error"]
+        assert approval.list_gateway_approvals(key) == []
+    finally:
+        agent.interrupt("test cleanup")
+        approval.unregister_gateway_notify(key)
+        worker.join(timeout=5)
+        approval.clear_session(key)
+        cleanup_vm(key)
+        reset_terminal_scope(terminal_tokens)
+        clear_session_vars(tokens)
+
+
 def test_cancelled_preparation_drains_requests_without_reusing_once(tmp_path, monkeypatch):
     from tools.terminal_scope import reset_terminal_scope, set_terminal_scope
     from tools.terminal_tool_lifecycle import cleanup_vm

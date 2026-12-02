@@ -69,6 +69,25 @@ def test_dispatch_card_has_generated_header_and_exact_source(dispatch, tool, arg
     assert all(line.split(":", 1)[1].strip() for line in header)
 
 
+@pytest.mark.parametrize("tool,key,template", [
+    ("execute_code", "code", "# comment\nimport math\n{}"),
+    ("terminal", "command", "# comment\npython3 -I -c '{}'"),
+])
+def test_fallback_identifies_each_call_without_showing_credentials(dispatch, tool, key, template):
+    run, cards, _ = dispatch
+    secret = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+    for value in (42, 43):
+        source = template.format(f'print({value}, "{secret}")')
+        assert "denied by user" in json.loads(run(tool, {key: source}))["error"]
+    for value, card in zip((42, 43), cards, strict=True):
+        what, why, _, _ = card["summary"].splitlines()
+        assert f"print({value}," in what
+        assert "comment" not in what and "import math" not in what
+        assert secret not in card["summary"]
+        assert "not provided" in why
+        assert len(what.removeprefix("KEVIN: ").split()) <= 15
+
+
 def test_dispatch_uses_and_trims_agent_summary(dispatch):
     run, cards, _ = dispatch
     note = " ".join(f"word{i}" for i in range(17))
