@@ -246,7 +246,6 @@ _suppress_mouse_residue_early()
 
 _startup_fast.ensure_project_root_on_path()
 
-# ``hermes --version`` is answered before config/logging imports.
 if _startup_fast.try_fast_version():
     raise SystemExit(0)
 
@@ -3306,12 +3305,10 @@ def main():
 
     from hermes_cli.observability.shared_metrics_disabled import set_process_surface
     set_process_surface(args.command)
-    # No subcommand (optionally with top-level --resume / --continue) → chat.
     if args.command is None:
         _default_to_chat(args)
         return
 
-    # A handler's int return code becomes the exit code (None = success).
     if hasattr(args, "func"):
         rc = args.func(args)
         if isinstance(rc, int) and rc != 0:
