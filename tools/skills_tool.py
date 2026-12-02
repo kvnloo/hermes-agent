@@ -41,9 +41,38 @@ _SKILLS_CACHE_TTL_SECONDS = 30.0
 _SIGNATURE_MAX_DEPTH = 6
 
 
+# skill_view matches a bare name against every SKILL.md's frontmatter ``name``; YAML-parsing
+# ~370 files per call was ~80% of skill_view. {path: ((dev, ino, mtime_ns, size), name)}: any
+# write changes the stat key, so a stale name is never served.
+_FRONTMATTER_NAME_CACHE: dict = {}
+_FRONTMATTER_NAME_CACHE_MAX = 8192
+
+
 def clear_skills_cache() -> None:
     """Drop the scanned catalog so the next listing re-scans (explicit reloads must not wait out the TTL)."""
     _SKILLS_CACHE.clear()
+    _FRONTMATTER_NAME_CACHE.clear()
+
+
+def _frontmatter_name(skill_md: Path):
+    """Memoize the frontmatter name by stat identity only after a successful read and parse."""
+    try:
+        st = os.stat(skill_md)
+    except OSError:
+        return _safe_frontmatter(skill_md).get("name")
+    key = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+    hit = _FRONTMATTER_NAME_CACHE.get(skill_md)
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    try:
+        frontmatter, _ = _parse_frontmatter(_read_skill_text(skill_md))
+    except Exception:
+        return None
+    name = frontmatter.get("name")
+    if len(_FRONTMATTER_NAME_CACHE) >= _FRONTMATTER_NAME_CACHE_MAX:
+        _FRONTMATTER_NAME_CACHE.clear()
+    _FRONTMATTER_NAME_CACHE[skill_md] = (key, name)
+    return name
 
 
 def _dir_tree_signature(root, sig, depth=_SIGNATURE_MAX_DEPTH) -> None:
@@ -434,7 +463,7 @@ def _collect_skill_candidates(name, local_category_name, all_dirs):
         # exposes the frontmatter name, so skill_view(name) must accept it too.
         for found_skill_md in iter_skill_index_files(search_dir, "SKILL.md"):
             if (found_skill_md.parent.name == name
-                    or _safe_frontmatter(found_skill_md).get("name") == name):
+                    or _frontmatter_name(found_skill_md) == name):
                 _record(found_skill_md.parent, found_skill_md)
         # Legacy flat <name>.md anywhere under the dir. Markdown owned by an ancestor
         # directory skill loads through file_path and must not shadow a real skill.

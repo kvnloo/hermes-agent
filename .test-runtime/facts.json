@@ -1,0 +1,140 @@
+{
+  "packages": {
+    "chromium": {
+      "artifacts": [
+        "3dbf04e28a02079148e9c7417840a0c1d3903361eceeee7e7eb59ef77021bdb2"
+      ],
+      "digest": "00670c58e030d1e9152d25a4c7617be61f11cc56ba540909ad54a82263b5509e",
+      "entry": "chromium-1208",
+      "env": {
+        "PLAYWRIGHT_BROWSERS_PATH": "{{store}}"
+      },
+      "target": "darwin-arm64",
+      "version": "1208+145.0.7632.6"
+    },
+    "cua-driver": {
+      "artifacts": [
+        "f827a393c0dae24943ddb454d85abb6b592d8636e6a99f6c349f81f5f516975f"
+      ],
+      "digest": "cb55c8bf5004314f578cd28eed9af4a2e786c650a72a94668fc802d1494bb05e",
+      "entry": "cua-driver-0.21.0-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/cua-driver-0.21.0-darwin-arm64/CuaDriver.app/Contents/MacOS"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "0.21.0"
+    },
+    "ffmpeg": {
+      "artifacts": [
+        "8287a1b2229e05eb41859f073e18e6c52c60a778f2f5e6881070fe51b79407fe"
+      ],
+      "digest": "35eba46b1b25b4d53bd41935f3425328527b88f4d99a8c9ffa378d388eac39fd",
+      "entry": "ffmpeg-9.0.1-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/ffmpeg-9.0.1-darwin-arm64"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "9.0.1"
+    },
+    "just": {
+      "artifacts": [
+        "6574cea774ed4cae12e24b6aa11857de33e80dab4667cf628fd5840df96a2a9d"
+      ],
+      "digest": "5666250ae9e31ba65373160e9f4aa105ca645c4af3a80b13794af3e62ab9a1c8",
+      "entry": "just-1.59.0-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/just-1.59.0-darwin-arm64"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "1.59.0"
+    },
+    "node": {
+      "artifacts": [
+        "18830bf448fe187c650dc28c98aa8c968ed1d40b6dd032c081e70a384a1bf660"
+      ],
+      "digest": "c044bdf40b0b4dfe3ddec5d09264711cc84b0e8ff8f8d381ce0f6cfe3023d3ce",
+      "entry": "node-26.12.1-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/node-26.12.1-darwin-arm64/bin"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "26.12.1"
+    },
+    "npm": {
+      "artifacts": [
+        "5dbb86c71d07a1957f2e90734092dd6a58bdcd9ebc2d8d41ca1c6e6a21d364e1"
+      ],
+      "digest": "dd88d650b23a2decfae71bf8070f0201e428a2af17e14465fc4b56d0b32f115d",
+      "entry": "npm-12.0.2-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/npm-12.0.2-darwin-arm64/bin"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "12.0.2"
+    },
+    "pnpm": {
+      "artifacts": [
+        "fab38e479012776fa3810313bd8c7e1fd39f883f915c111ca980112f0695515e",
+        "f5173f6127cc505cdb36ec17719fe54a8511c6fd8560c7ceb4bf7c73e3b4458b"
+      ],
+      "digest": "6dbac6eb19325ae1c043c4d60ce3d719384d0cce0e48d6c13641a4397b42dfca",
+      "entry": "pnpm-12.15.0-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/pnpm-12.15.0-darwin-arm64"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "12.15.0"
+    },
+    "python": {
+      "artifacts": [
+        "226d696642a8a53d03b4d5b255b1c319b1575a6d44bd723a953c9f507755e36a"
+      ],
+      "digest": "3ea388d9c56ca159ed79f45b23d3d9ad80bdf0a1f3f9e2ce44ee681acb58579f",
+      "entry": "python-3.14.9+20261021-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/python-3.14.9+20261021-darwin-arm64/bin"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "3.14.9+20261021"
+    },
+    "ripgrep": {
+      "artifacts": [
+        "3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4"
+      ],
+      "digest": "258d14f08bb5a47be13802e35d57aae39f66a939b1ee991e1d521132156c9385",
+      "entry": "ripgrep-15.2.0-darwin-arm64",
+      "env": {
+        "PATH": [
+          "{{store}}/ripgrep-15.2.0-darwin-arm64"
+        ]
+      },
+      "target": "darwin-arm64",
+      "version": "15.2.0"
+    },
+    "uv": {
+      "artifacts": [
+        "743f85035a1996ecb350659e01cd9faea9709829be09b1b4b03c73eaf3c9cd73"
+      ],
+      "digest": "cc4c09a5b406bc0f9c765c189e23f5ad2121d316998eb89cddf38d100a21cc40",
+      "entry": "uv-0.13.5-darwin-arm64",
+      "env": {},
+      "target": "darwin-arm64",
+      "version": "0.13.5"
+    }
+  },
+  "schema": 1
+}

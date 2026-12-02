@@ -1,0 +1,11 @@
+{
+  "extras": [
+    "all"
+  ],
+  "generation": "gen-eb09e13c098746729d3d51d4c539d1d6",
+  "groups": [
+    "dev",
+    "test"
+  ],
+  "inputs": "dd4db030d57d999c4f141767cf890d01489775137d9d7b88e55f13a2505c3acf"
+}

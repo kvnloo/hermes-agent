@@ -1,0 +1,13 @@
+{
+  "packages": {
+    "venv": {
+      "environment": "<private:local-path>/workspace/sandbox/wt/hermes-review-t_5ef371f8/.test-home/installs/dad9b3c725a697fd/environments/27762d09ea1c47288d3089a408a16369/venv",
+      "extras": [
+        "all"
+      ],
+      "resolved_lock": "<private:local-path>/workspace/sandbox/wt/hermes-review-t_5ef371f8/.test-home/installs/dad9b3c725a697fd/environments/27762d09ea1c47288d3089a408a16369/workspace/uv.lock",
+      "stamp": "5333fa136941029d43cfbdcf163ce331a9e8de34168b34d43121cf1cb29717af"
+    }
+  },
+  "schema": 1
+}
