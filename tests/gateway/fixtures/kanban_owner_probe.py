@@ -169,6 +169,14 @@ def main():
                         assert receipt['client_exit'] == ('rate_limited', kb.KANBAN_RATE_LIMIT_EXIT_CODE), receipt
                         hold = receipt['run_metadata'].get('quota_hold') or {}
                         assert hold.get('route'), receipt
+                        # The managed worker's receipt names the route it was admitted on (no
+                        # worker pin configured here, so nothing was skipped).
+                        result_row = conn.execute("SELECT payload FROM task_events WHERE task_id=? AND run_id=? "
+                                                  "AND kind='worker_result' ORDER BY id DESC LIMIT 1",
+                                                  (tid, params['run_id'])).fetchone()
+                        receipt['receipt_pin_skipped_lane'] = (json.loads(result_row[0]).get('pin_skipped_lane', 'absent')
+                                                               if result_row else 'no-receipt')
+                        assert receipt['receipt_pin_skipped_lane'] == '', receipt
                         if peer.mode == 'rate_limit_reset':
                             ended = run['ended_at']
                             # The managed receipt carried the reset; nothing is claimed before it.

@@ -1243,9 +1243,12 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
                                          task_id=row["id"], board=board)
             if dead.rate_limited:
                 # The provider's structured reset (managed receipt only) and the route it
-                # applies to: ``check_respawn_guard`` holds the card until then.
+                # applies to: ``check_respawn_guard`` holds the card until then. The route is the
+                # one the worker actually ran (receipt ``pin_skipped_lane``), not the one the live
+                # band would pick now; an older receipt without it falls back to the live band.
                 kanban_quota_hold.stamp(dead.event_payload, receipt, kanban_quota_hold.route_fingerprint(
-                    row["assignee"], row["model_override"], row["provider_override"]))
+                    row["assignee"], row["model_override"], row["provider_override"],
+                    pin_skipped_lane=receipt.get("pin_skipped_lane")))
             apply_attempt_note(conn, row["id"], pid, dead)
             # A gateway restart/stop interrupted it (t_b5830724): the owner's act, not the card's. Every
             # worker it killed shares one exit fingerprint, so booking them as crashes tripped the

@@ -82,14 +82,27 @@ def resets_at_from_exception(exc: Optional[BaseException], now: Optional[float] 
     return _epoch((time.time() if now is None else now) + seconds)
 
 
+def _live_pin_skipped_lane(worker_provider: Any) -> str:
+    """The live lane ``build_kanban_policy`` would skip the worker pin for right now, else ''."""
+    try:
+        from gateway.session_kanban import _capped_lane
+
+        return _capped_lane(worker_provider) or ""
+    except Exception:
+        return ""
+
+
 def route_fingerprint(assignee: Optional[str], model_override: Optional[str],
-                      provider_override: Optional[str]) -> str:
+                      provider_override: Optional[str], *, pin_skipped_lane: Optional[str] = None) -> str:
     """Stable digest of the route a card's next worker would use.
 
     Same precedence as ``gateway.session_kanban.build_kanban_policy``: a card override wins,
-    then the assignee's ``kanban.worker_model``/``worker_provider``, else its ``model``. The
-    fallback chain is part of the route. An unreadable profile config hashes as empty, so a
-    config that later becomes readable counts as a route change (fails open to a retry).
+    then the assignee's ``kanban.worker_model``/``worker_provider`` unless the live band holds
+    that provider's lane at zero agents (t_5f41a425), else its ``model``. The fallback chain is
+    part of the route. ``pin_skipped_lane`` is what a worker's receipt says its admitted run did
+    (str); None reads the live band, i.e. predicts the next run. An unreadable profile config
+    hashes as empty, so a config that later becomes readable counts as a route change (fails
+    open to a retry).
     """
     config: Mapping[str, Any] = {}
     if assignee:
@@ -101,13 +114,19 @@ def route_fingerprint(assignee: Optional[str], model_override: Optional[str],
             config = loaded if isinstance(loaded, dict) else {}
         except Exception:
             config = {}
-    kcfg = config.get("kanban") if isinstance(config.get("kanban"), dict) else {}
+    raw_kanban = config.get("kanban")
+    kcfg: Mapping[str, Any] = raw_kanban if isinstance(raw_kanban, dict) else {}
+    pinned = not model_override
+    if pinned:
+        skipped = (pin_skipped_lane if isinstance(pin_skipped_lane, str)
+                   else _live_pin_skipped_lane(kcfg.get("worker_provider")))
+        pinned = not skipped
     route = {
         "assignee": assignee or "",
         "model_override": model_override or "",
         "provider_override": provider_override or "",
-        "worker_model": "" if model_override else str(kcfg.get("worker_model") or "").strip(),
-        "worker_provider": "" if model_override else str(kcfg.get("worker_provider") or "").strip(),
+        "worker_model": str(kcfg.get("worker_model") or "").strip() if pinned else "",
+        "worker_provider": str(kcfg.get("worker_provider") or "").strip() if pinned else "",
         "model": None if model_override else config.get("model"),
         "fallback_providers": config.get("fallback_providers"),
     }

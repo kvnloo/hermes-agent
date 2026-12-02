@@ -74,6 +74,9 @@ def build_kanban_policy(connection, params, config):
         raise RuntimeStoreError('invalid_kanban_claim') from exc
     cwd = task.workspace_path
     params_policy = {'source': 'cli', 'cwd': cwd}
+    # The live lane whose worker pin this run skipped ('' = pin applied or no pin consulted). It
+    # reaches the exit-75 receipt so a quota hold keys to the route that actually refused.
+    pin_skipped_lane = ''
     for name, value in (('model', task.model_override), ('provider', task.provider_override), ('reasoning', task.reasoning_effort)):
         if value:
             params_policy[name] = value
@@ -92,6 +95,7 @@ def build_kanban_policy(connection, params, config):
         if lane:
             # The pin names a quota lane the live band holds at zero agents: run on the
             # profile default instead of a provider the worker must refuse (t_5f41a425).
+            pin_skipped_lane = lane
             import logging
             logging.getLogger(__name__).warning(
                 'kanban %s: worker pin %s skipped, live lane %r at max_workflow_agents=0',
@@ -113,7 +117,7 @@ def build_kanban_policy(connection, params, config):
         profile=task.assignee, workspaces_root=str(kb.workspaces_root(board=board).resolve()),
         skills=skills, goal_mode=task.goal_mode, goal_max_turns=task.goal_max_turns,
         goal_text='\n\n'.join(p for p in (task.title, task.body) if p), context=context,
-        max_runtime_seconds=task.max_runtime_seconds, accept_hooks=True)
+        max_runtime_seconds=task.max_runtime_seconds, accept_hooks=True, pin_skipped_lane=pin_skipped_lane)
     context['db'] = str(path)
     request = json.loads(policy.request_json)
     request.update(source='kanban', board=board, task_id=task.id, run_id=task.current_run_id)
@@ -371,8 +375,11 @@ def _record_worker_result(context, code, last_output, *, resets_at=None):
             # result in the immutable attempt event stream instead.
             payload = {'pid': os.getpid(), 'claim_lock': context['claim_lock'], 'exit_code': code,
                        'last_output': last_output}
-            if resets_at is not None and code == kb.KANBAN_RATE_LIMIT_EXIT_CODE:
-                payload['resets_at'] = resets_at
+            if code == kb.KANBAN_RATE_LIMIT_EXIT_CODE:
+                if resets_at is not None:
+                    payload['resets_at'] = resets_at
+                if isinstance(context.get('pin_skipped_lane'), str):
+                    payload['pin_skipped_lane'] = context['pin_skipped_lane']
             kb._append_event(conn, context['task_id'], 'worker_result', payload, run_id=context['run_id'])
 
 

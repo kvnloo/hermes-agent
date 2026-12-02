@@ -6,6 +6,7 @@ sweep (``detect_crashed_workers``), ``check_respawn_guard`` and ``dispatch_once`
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import time
@@ -50,8 +51,9 @@ def _dead_pid() -> int:
     return proc.pid
 
 
-def _quota_wall(conn, tid, *, resets_at=None, include_hint=True, review=False):
-    """One managed attempt that the provider refused: claim, receipt, sweep. Returns the run id."""
+def _quota_wall(conn, tid, *, resets_at=None, include_hint=True, review=False, pin_skipped_lane=None):
+    """One managed attempt that the provider refused: claim, receipt, sweep. Returns the run id.
+    ``pin_skipped_lane``: what the worker's receipt says about its admitted route (None: omit)."""
     host = kb._claimer_id().split(":", 1)[0]
     task = (kb.claim_review_task if review else kb.claim_task)(conn, tid, claimer=f"{host}:owner")
     assert task is not None
@@ -61,6 +63,8 @@ def _quota_wall(conn, tid, *, resets_at=None, include_hint=True, review=False):
                "exit_code": kb.KANBAN_RATE_LIMIT_EXIT_CODE, "last_output": ""}
     if include_hint:
         receipt["resets_at"] = resets_at
+    if pin_skipped_lane is not None:
+        receipt["pin_skipped_lane"] = pin_skipped_lane
     with kb.write_txn(conn):
         kb._append_event(conn, tid, "worker_bound", {"pid": interpreter, "claim_lock": task.claim_lock,
                                                      "started_at": "x"}, run_id=task.current_run_id)
@@ -200,6 +204,49 @@ def test_profile_route_change_does_not_inherit_the_hold(conn, clock):
 
     (home / "config.yaml").write_text("kanban:\n  worker_model: claude-opus\n  worker_provider: anthropic\n")
     assert kbd.check_respawn_guard(conn, tid) is None
+
+
+def _codex_pinned_profile(tmp_path_home: Path) -> None:
+    (tmp_path_home / "config.yaml").write_text(
+        "model: claude-opus\nkanban:\n  worker_model: gpt-sol\n  worker_provider: openai-codex\n")
+
+
+def _codex_live_cap(cap: int) -> None:
+    # Path.home() is tmp_path in the ``conn`` fixture; build_kanban_policy reads the same file.
+    state = Path.home() / ".local" / "state" / "routing"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "live.json").write_text(json.dumps({"lanes": {"codex": {"max_workflow_agents": cap}}}))
+
+
+def test_codex_cap_zero_releases_a_codex_hold_onto_the_profile_default(conn, clock):
+    """At cap 0 build_kanban_policy skips the Codex pin (t_5f41a425), so the next worker runs on
+    the profile default: a Codex hold must not keep the card off that other route."""
+    _codex_pinned_profile(Path(os.environ["HERMES_HOME"]))
+    _codex_live_cap(12)
+    tid = kb.create_task(conn, title="codex wall, then band zeroes codex", assignee="default")
+    _quota_wall(conn, tid, resets_at=clock["now"] + CODEX_WEEKLY_REMAINING)
+    clock["now"] += 30
+    assert kbd.check_respawn_guard(conn, tid) == "quota_reset_hold"
+
+    _codex_live_cap(0)
+    assert kbd.check_respawn_guard(conn, tid) is None
+
+    _codex_live_cap(12)  # pin restored: back on the walled Codex route
+    assert kbd.check_respawn_guard(conn, tid) == "quota_reset_hold"
+
+
+def test_hold_is_keyed_to_the_route_the_worker_actually_ran(conn, clock):
+    """Admitted at cap 0 (pin skipped, profile default refused), reclaimed after Codex reopened:
+    the hold belongs to the profile-default route, not the Codex pin the live file now selects."""
+    _codex_pinned_profile(Path(os.environ["HERMES_HOME"]))
+    _codex_live_cap(12)
+    tid = kb.create_task(conn, title="default route wall", assignee="default")
+    _quota_wall(conn, tid, resets_at=clock["now"] + 5 * HOUR, pin_skipped_lane="codex")
+    clock["now"] += 30
+    assert kbd.check_respawn_guard(conn, tid) is None  # next worker runs on Codex, not the walled default
+
+    _codex_live_cap(0)  # back to the walled default route
+    assert kbd.check_respawn_guard(conn, tid) == "quota_reset_hold"
 
 
 def test_reassignment_releases_the_hold(conn, clock):

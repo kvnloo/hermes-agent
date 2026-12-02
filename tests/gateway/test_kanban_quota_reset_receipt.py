@@ -61,6 +61,23 @@ def test_turn_result_reset_reaches_the_worker_receipt(tmp_path, monkeypatch, res
         assert "resets_at" not in receipt
 
 
+@pytest.mark.parametrize("lane, result, expected", [
+    ("codex", {"failed": True, "failure_reason": "rate_limit"}, "codex"),
+    ("", {"failed": True, "failure_reason": "rate_limit"}, ""),
+    (None, {"failed": True, "failure_reason": "rate_limit"}, None),  # older gateway context
+    ("codex", {"completed": True}, None),  # only a quota wall keys a hold
+])
+def test_admitted_route_reaches_the_quota_wall_receipt(tmp_path, monkeypatch, lane, result, expected):
+    path, context = _bound_claim(tmp_path, monkeypatch)
+    if lane is not None:
+        context["pin_skipped_lane"] = lane
+    monkeypatch.setattr(session_kanban, "_run_task_turns", lambda *_args: result)
+
+    session_kanban.run_worker_turns(SimpleNamespace(), {"policy": {"kanban_json": json.dumps(context)}}, [])
+
+    assert _receipt(path, context).get("pin_skipped_lane") == expected
+
+
 def test_codex_start_failure_reset_reaches_the_worker_receipt(tmp_path, monkeypatch):
     """The pool's persisted Codex reset (the t_7e81cccf wall: ~136 h) fails agent construction."""
     from hermes_cli.auth_codex import _codex_quota_exhausted_error
