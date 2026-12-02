@@ -242,12 +242,113 @@ def test_a_users_stop_saved_without_an_owner_cause_still_counts(board):
         assert "crashed" in board.kinds(tid)
 
 
-def test_a_worker_loss_the_owner_recorded_still_counts(board):
-    """``worker_lost`` is the owner saying the worker died under it, not that it stopped it."""
+def test_a_worker_loss_the_owner_recorded_is_not_an_owner_restart(board):
+    """``worker_lost`` is the owner saying the worker died under it, not that it stopped it: the
+    run is booked ``crashed`` (not ``reclaimed``), but as an infrastructure crash (t_0f0cc0e1)."""
     board.live_worker("t_lost", worker_lost=True)
     board.tick()
-    assert board.state("t_lost")["consecutive_failures"] == 1
     assert "crashed" in board.kinds("t_lost")
+    assert "reclaimed" not in board.kinds("t_lost")
+    run = dict(board.conn.execute(
+        "SELECT * FROM task_runs WHERE task_id='t_lost' ORDER BY id DESC LIMIT 1").fetchone())
+    assert json.loads(run["metadata"])["infrastructure"] is True
+
+
+# ---- t_0f0cc0e1: infrastructure crashes never spend the failure budget ---------------------------
+# 12-01 01:52-02:09 CST: after the forced restart, 44 managed workers died of the HOST, not of their
+# cards: their owner recorded ``worker_lost`` (managed_worker_failed / EOFError), or the submitter
+# printed ``Kanban owner refused: Kanban owner silent for 215s: Gateway starting: deadline``. Every
+# one shared a fingerprint with >= 2 others, took the systemic branch (limit 1, sticky) and 24 cards
+# sat ``blocked`` until morning. Nothing re-queued them.
+
+
+def _owner_refused(board, tid, detail="Kanban owner silent for 215s: Gateway starting: deadline"):
+    """A submitter that gave up on its owner: exit 1 and its own ``Kanban owner refused:`` line."""
+    board.live_worker(tid, owner_pid=os.getpid())
+    from hermes_cli.process_identity import worker_birth
+    board.conn.execute(
+        "UPDATE task_events SET payload=json_set(payload, '$.birth', ?) WHERE task_id=? "
+        "AND kind='owner_admitted'", (worker_birth(psutil.Process(os.getpid())), tid))
+    board.conn.execute(
+        "UPDATE task_events SET payload=json_set(payload, '$.exit_code', 1, '$.last_output', '') "
+        "WHERE task_id=? AND kind='worker_result'", (tid,))
+    board.conn.commit()
+    log = kb.worker_log_path(tid)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("Session: local-abc\npython3(96639) MallocStackLogging: can't turn off malloc stack "
+                   f"logging because it was not enabled.\nKanban owner refused: {detail}\n")
+
+
+def _assert_requeued_infra(board, tid, phase="ready"):
+    row = board.state(tid)
+    assert row["status"] == phase, (tid, row["status"], row["last_failure_error"])
+    assert row["consecutive_failures"] == 0, (tid, row["last_failure_error"])
+    assert "gave_up" not in board.kinds(tid)
+
+
+def test_the_0201_incident_five_lost_workers_in_one_tick_all_requeue(board):
+    """Five identical ``managed worker lost`` crashes in one tick: the old sweep blocked all five
+    (systemic, limit 1). They are the host's failures: each goes back to ready, uncounted."""
+    for i in range(5):
+        board.live_worker(f"t_lost{i}", worker_lost=True)
+    board.tick()
+    for i in range(5):
+        _assert_requeued_infra(board, f"t_lost{i}")
+
+
+def test_an_owner_refusal_is_an_infrastructure_crash(board):
+    """``Kanban owner refused: ... owner silent ... Gateway starting`` under a live owner: the
+    submitter lost its owner; the card never got to fail."""
+    for i in range(4):
+        _owner_refused(board, f"t_ref{i}")
+    _owner_refused(board, "t_unknown", "Kanban execution unknown; retained by owner")
+    board.tick()
+    for tid in [f"t_ref{i}" for i in range(4)] + ["t_unknown"]:
+        _assert_requeued_infra(board, tid)
+        assert "crashed" in board.kinds(tid)
+
+
+def test_an_infrastructure_crash_backs_off_before_the_next_spawn(board, monkeypatch):
+    """Requeued, but not hot-looped into the same broken owner: the respawn guard spaces it, and
+    the spacing doubles with each infrastructure crash in the window."""
+    monkeypatch.setenv("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "300")
+    board.live_worker("t_back", worker_lost=True)
+    board.tick()
+    assert kbd.check_respawn_guard(board.conn, "t_back") == "infrastructure_cooldown"
+    # 301 s later the first backoff (300 s) is over.
+    board.conn.execute("UPDATE task_runs SET ended_at = ended_at - 301 WHERE task_id='t_back'")
+    board.conn.commit()
+    assert kbd.check_respawn_guard(board.conn, "t_back") is None
+    # A second infrastructure crash: 600 s now, so 301 s is not enough.
+    board.live_worker("t_back", worker_lost=True)
+    board.tick()
+    board.conn.execute("UPDATE task_runs SET ended_at = ended_at - 301 WHERE task_id='t_back' "
+                       "AND id = (SELECT MAX(id) FROM task_runs WHERE task_id='t_back')")
+    board.conn.commit()
+    assert kbd.check_respawn_guard(board.conn, "t_back") == "infrastructure_cooldown"
+
+
+def test_a_card_that_keeps_losing_its_worker_falls_back_to_the_breaker(board):
+    """A card whose own work kills its managed worker every time must not loop forever: past
+    ``INFRA_REQUEUE_LIMIT`` infrastructure requeues in the window, the ordinary breaker applies."""
+    for _ in range(kbd.INFRA_REQUEUE_LIMIT):
+        board.live_worker("t_loop", worker_lost=True)
+        board.tick()
+        assert board.state("t_loop")["consecutive_failures"] == 0
+    for _ in range(kbd.DEFAULT_FAILURE_LIMIT):
+        board.live_worker("t_loop", worker_lost=True)
+        board.tick()
+    row = board.state("t_loop")
+    assert row["status"] == "blocked"
+    assert "gave_up" in board.kinds("t_loop")
+
+
+def test_an_ordinary_crash_still_counts(board):
+    """No owner evidence and no owner-refusal line: the card's own crash, booked as before."""
+    _owner_refused(board, "t_plain")
+    kb.worker_log_path("t_plain").write_text("Traceback (most recent call last):\nValueError: boom\n")
+    board.tick()
+    assert board.state("t_plain")["consecutive_failures"] == 1
 
 
 def test_a_card_that_keeps_getting_restarted_falls_back_to_the_breaker(board):
