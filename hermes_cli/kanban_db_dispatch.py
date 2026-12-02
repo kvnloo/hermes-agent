@@ -68,6 +68,12 @@ _RESPAWN_BLOCKER_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The dispatcher's own stamp on a rate-limit requeue (``last_failure_error``). It names the quota
+# wall, so ``_RESPAWN_BLOCKER_RE`` matches it, but it is not an auth/quota diagnosis: the rate-limit
+# cooldown in ``check_respawn_guard`` owns that run, and once a later run supersedes it the stamp is
+# stale. Matching it as ``blocker_auth`` parked such cards forever (#119070; 6 Studio cards, 12-01).
+_RATE_LIMIT_REQUEUE_STAMP = "exited rate-limited (quota wall) — requeued"
+
 # Within this window a completed run counts as "recent proof"; don't re-spawn.
 _RESPAWN_GUARD_SUCCESS_WINDOW = 3600  # 1 hour
 
@@ -1151,7 +1157,7 @@ def _classify_dead_worker_exit(
         # NOT count a failure so a long quota window can't trip the breaker.
         return _DeadWorker(
             kind, code,
-            f"pid {pid} exited rate-limited (quota wall) — requeued without counting a failure",
+            f"pid {pid} {_RATE_LIMIT_REQUEUE_STAMP} without counting a failure",
             "rate_limited",
             {"pid": pid, "claimer": claimer, "exit_code": code},
             rate_limited=True,
@@ -1666,7 +1672,10 @@ def check_respawn_guard(
     # benign commands such as ``claude auth status`` (#117097).
     err = _kb._lossy_text(row["last_failure_error"])
     latest_outcome = latest_run["outcome"] if latest_run is not None else None
-    if err and latest_outcome != "crashed" and _RESPAWN_BLOCKER_RE.search(err):
+    # The rate-limit requeue stamp is never a blocker: step 1 above already decided every case where
+    # the rate-limited run is still the latest one, so here it is stale (#119070).
+    if (err and latest_outcome != "crashed" and _RATE_LIMIT_REQUEUE_STAMP not in err
+            and _RESPAWN_BLOCKER_RE.search(err)):
         return "blocker_auth"
 
     # Review-lane spawns stop here: a recent completed run and a fresh PR URL
