@@ -1202,14 +1202,16 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
     sweep = _CrashSweep()
     with _kb.write_txn(conn):
         rows = conn.execute(
-            "SELECT id, worker_pid, worker_started_at, claim_lock, started_at, assignee "
+            "SELECT id, worker_pid, worker_started_at, claim_lock, started_at, assignee, "
+            "model_override, provider_override "
             "FROM tasks "
             "WHERE status = 'running' AND worker_pid IS NOT NULL"
         ).fetchall()
         host_prefix = _kb._host_prefix()
         from hermes_cli.kanban_owner_recovery import (
-            apply_attempt_note, managed_run_exit_code, owner_reclaim_blocked, owner_restart_interrupted,
+            apply_attempt_note, managed_run_receipt, owner_reclaim_blocked, owner_restart_interrupted,
         )
+        from hermes_cli import kanban_quota_hold
         for row in rows:
             lock = row["claim_lock"] or ""
             if not lock.startswith(host_prefix):
@@ -1228,8 +1230,14 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
 
             pid = int(row["worker_pid"])
             # A managed run's authority-recorded exit (its bound interpreter's, under this claim).
-            exit_code = managed_run_exit_code(conn, row["id"], pid, row["claim_lock"])
-            dead = _classify_dead_worker(pid, row["claim_lock"], exit_code, task_id=row["id"], board=board)
+            receipt = managed_run_receipt(conn, row["id"], pid, row["claim_lock"])
+            dead = _classify_dead_worker(pid, row["claim_lock"], receipt.get("exit_code"),
+                                         task_id=row["id"], board=board)
+            if dead.rate_limited:
+                # The provider's structured reset (managed receipt only) and the route it
+                # applies to: ``check_respawn_guard`` holds the card until then.
+                kanban_quota_hold.stamp(dead.event_payload, receipt, kanban_quota_hold.route_fingerprint(
+                    row["assignee"], row["model_override"], row["provider_override"]))
             apply_attempt_note(conn, row["id"], pid, dead)
             # A gateway restart/stop interrupted it (t_b5830724): the owner's act, not the card's. Every
             # worker it killed shares one exit fingerprint, so booking them as crashes tripped the
@@ -1648,17 +1656,31 @@ def check_respawn_guard(
             if ended_at is not None and (now - ended_at) < rl_cooldown:
                 return "infrastructure_cooldown"
     if latest_run is not None and latest_run["outcome"] == "rate_limited":
-        if rl_cooldown <= 0:
-            # Cooldown disabled — respawn immediately, skipping blocker_auth so
-            # the stamped rate-limit text doesn't re-trap the task.
-            return None
+        # Hold until the provider's structured reset for the same route, else a bounded
+        # exponential backoff from the cooldown (``kanban_quota_hold``). Either way return
+        # early so blocker_auth doesn't catch the stamped rate-limit text: the card still
+        # retries forever, never trips the breaker, and a newer real run supersedes it.
+        from hermes_cli import kanban_quota_hold as _qh
+
         ended_at = _kb._to_epoch(latest_run["ended_at"])
-        if ended_at is not None and (now - ended_at) < rl_cooldown:
-            return "rate_limit_cooldown"
-        # Cooldown elapsed — return early so blocker_auth doesn't catch the
-        # stamped rate-limit text; this path intentionally retries forever
-        # (spaced by the cooldown) until quota returns or a real run supersedes it.
-        return None
+        metadata = _kb._json_dict(latest_run["metadata"])
+        hold = metadata.get(_qh.HOLD_KEY)
+        current_route = None
+        if isinstance(hold, dict) and hold.get("route"):
+            trow = conn.execute(
+                "SELECT assignee, model_override, provider_override FROM tasks WHERE id = ?",
+                (task_id,),
+            ).fetchone()
+            current_route = _qh.route_fingerprint(
+                trow["assignee"], trow["model_override"], trow["provider_override"])
+        released = ended_at is not None and any(_rows_since(
+            conn, "task_events", task_id, ended_at,
+            "AND kind IN (%s)" % ", ".join(f"'{k}'" for k in _qh.RELEASE_EVENT_KINDS), strict=True))
+        return _qh.admission(
+            metadata=metadata, ended_at=ended_at, now=now, cooldown=rl_cooldown,
+            streak=_qh.trailing_rate_limited_streak(conn, task_id),
+            current_route=current_route, released=released,
+        )
 
     # 2. Quota / auth blocker: retrying immediately will not help.  A plain
     # crash is different: its persisted error includes the worker's last
