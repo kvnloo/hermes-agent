@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
 from hermes_cli._startup_fast import project_root_str
+from hermes_cli.kanban_db_pr_state import resolve_pr
 
 if TYPE_CHECKING:
     from hermes_cli.kanban_db import Task
@@ -81,7 +82,7 @@ DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 300  # 5 minutes
 _RESPAWN_GUARD_PR_WINDOW = 86400  # 24 hours
 
 _RESPAWN_GUARD_PR_URL_RE = re.compile(
-    r"https?://github\.com/[^/\s]+/[^/\s]+/pull/\d+",
+    r"https?://github\.com/[a-z0-9-]+/[a-z0-9_.-]+/pull/[0-9]+\b",
     re.IGNORECASE,
 )
 
@@ -142,7 +143,7 @@ class DispatchResult:
     respawn_guarded: list[tuple[str, str]] = field(default_factory=list)
     """``(task_id, reason)`` skipped by the respawn guard: ``"blocker_auth"``
     (quota/auth error — also auto-blocked), ``"recent_success"`` (completed run
-    within guard window), ``"active_pr"`` (GitHub PR URL in a recent comment)."""
+    within guard window), ``"active_pr"`` (unverifiable PR), or a failed review handoff."""
     rate_limited: list[str] = field(default_factory=list)
     """Task ids whose workers bailed on a provider rate-limit / quota wall
     (EX_TEMPFAIL sentinel exit) and were released to ``ready`` WITHOUT counting
@@ -1602,6 +1603,7 @@ def _clear_failure_counter(conn: sqlite3.Connection, task_id: str) -> None:
 
 def check_respawn_guard(
     conn: sqlite3.Connection, task_id: str, *, lane: str = "ready",
+    open_prs: Optional[list[tuple[str, str, Optional[str]]]] = None,
 ) -> Optional[str]:
     """Return a guard reason if ``task_id`` should NOT be re-spawned, else None.
 
@@ -1614,12 +1616,10 @@ def check_respawn_guard(
     path never increments ``consecutive_failures``), ``"blocker_auth"``
     (quota/auth pattern; the breaker still trips eventually), then for the
     ready lane only ``"recent_success"`` (completed run within the window, unless
-    a re-queue event arrived after it — a deliberate re-run) and ``"active_pr"``
-    (PR URL in a recent comment; re-spawning risks a duplicate PR — unless a
-    handoff event followed the comment: the named profile must work on that
-    PR). The review lane skips the last two: they are the *inputs* to a review
-    handoff. Stale / dead claim locks are NOT a guard reason — the reclaim
-    passes own those.
+    a re-queue event arrived after it — a deliberate re-run), then ``"pr_review"``
+    for an open PR or ``"active_pr"`` if its state is unknown. A deliberate
+    handoff wins; terminal PRs don't guard. The review lane skips these last
+    checks. Stale / dead claim locks are handled by the reclaim passes.
     """
     row = conn.execute(
         "SELECT last_failure_error FROM tasks WHERE id = ?",
@@ -1684,24 +1684,26 @@ def check_respawn_guard(
             conn, "task_events", task_id, success, "AND kind IN ('status', 'promoted', 'unblocked', 'reclaimed')")):
         return "recent_success"
 
-    # 4. GitHub PR URL in a recent comment — prior worker already opened a PR.
-    #    Exception: a handoff AFTER the newest PR comment (operator reassign,
-    #    reviewer changes_requested, review reopen) names the profile that must
-    #    now work on THAT PR — a closer or the implementer finishing it, not a
-    #    duplicate implementation (#111910). A crash/reclaim is not a handoff,
-    #    so the worker that opened the PR is still not re-spawned against it.
-    pr_times = [t for t, c in _rows_since(conn, "task_comments", task_id, now - _RESPAWN_GUARD_PR_WINDOW,
-                                          cols=", body", unreadable=now)  # duplicate-PR risk: fail closed
-                if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")]
-    if pr_times:
-        # Strictly after: a same-second tie stays guarded (fail closed).
-        if any(_is_handoff_event(e["kind"], e["payload"]) for _, e in _rows_since(
-                conn, "task_events", task_id, max(pr_times),
-                "AND kind IN ('assigned', 'changes_requested', 'review_reopened')", cols=", kind, payload", strict=True)):
-            return None
-        return "active_pr"
-
-    return None
+    # 4. A deliberate handoff supersedes earlier PR comments (#111910).
+    refs = [(t, url, _kb._lossy_text(c["author"]) or "")
+            for t, c in _rows_since(conn, "task_comments", task_id,
+                                    now - _RESPAWN_GUARD_PR_WINDOW, cols=", body, author", unreadable=now)
+            for url in _RESPAWN_GUARD_PR_URL_RE.findall(_kb._lossy_text(c["body"]) or "")]
+    if not refs or any(_is_handoff_event(e["kind"], e["payload"]) for _, e in _rows_since(
+            conn, "task_events", task_id, max(t for t, _, _ in refs),
+            "AND kind IN ('assigned', 'changes_requested', 'review_reopened')", cols=", kind, payload", strict=True)):
+        return None
+    opened, unknown = [], False
+    for _, url, author in refs:
+        state, login = resolve_pr(url)
+        if state == "OPEN":
+            opened.append((url, author, login))
+        unknown |= state is None
+    if opened:
+        if open_prs is not None:
+            open_prs.extend(opened)
+        return "pr_review"
+    return "active_pr" if unknown else None
 
 
 _GUARD_TIME_COLS = {"task_runs": "ended_at", "task_events": "created_at", "task_comments": "created_at"}
@@ -2177,7 +2179,30 @@ def _dispatch_lane_task(
         if current >= per_profile_cap:
             result.skipped_per_profile_capped.append((task_id, assignee, current))
             return False
-    guard_reason = check_respawn_guard(conn, task_id, lane=lane)
+    open_prs: list[tuple[str, str, Optional[str]]] = []
+    guard_reason = check_respawn_guard(conn, task_id, lane=lane, open_prs=open_prs)
+    if guard_reason == "pr_review":
+        from hermes_cli.profiles import list_profiles
+
+        # Profiles may share a GitHub account. Exclude both board-side actors
+        # and any profile named for the GitHub login.
+        excluded = {assignee.casefold()}
+        excluded.update(name.casefold() for _, author, login in open_prs
+                        for name in (author, login) if name)
+        last_worker = conn.execute(
+            "SELECT profile FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1", (task_id,),
+        ).fetchone()
+        if last_worker and last_worker[0]:
+            excluded.add(last_worker[0].casefold())
+        reviewer = next((p.name for p in list_profiles(lazy_skill_count=True)
+                         if p.name.casefold() not in excluded
+                         and (profile_exists is None or profile_exists(p.name))), None)
+        if reviewer and (dry_run or _kb.request_review(
+                conn, task_id, reviewer=reviewer,
+                ready_snapshot=(assignee, row["current_run_id"]),
+                summary="Review open PR: " + ", ".join(dict.fromkeys(url for url, _, _ in open_prs)))):
+            return False
+        guard_reason = "pr_review_needs_reviewer" if reviewer is None else "pr_review_retry"
     if guard_reason is not None:
         result.respawn_guarded.append((task_id, guard_reason))
         # Event so ``hermes kanban tail`` shows why the task looks stuck.
@@ -2352,7 +2377,7 @@ def _tick_spawn_budget(
 def _lane_rows(conn: sqlite3.Connection, status: str) -> list[sqlite3.Row]:
     """Unclaimed rows of one lane in dispatch order."""
     return conn.execute(
-        "SELECT id, assignee FROM tasks "
+        "SELECT id, assignee, current_run_id FROM tasks "
         f"WHERE status = '{status}' AND claim_lock IS NULL "
         "ORDER BY priority DESC, created_at ASC"
     ).fetchall()
