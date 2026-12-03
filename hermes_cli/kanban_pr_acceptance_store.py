@@ -4,6 +4,8 @@ from __future__ import annotations
 from hermes_cli.kanban_db_connect import write_txn
 from hermes_cli.kanban_pr_acceptance import _PR, collect_acceptance
 
+PR_ACCEPTANCE_ERROR_PREFIX = "PR acceptance "
+
 
 def _snapshot(conn, task_id):
     row = conn.execute("SELECT current_run_id, status, completion_contract FROM tasks WHERE id=?", (task_id,)).fetchone()
@@ -43,6 +45,7 @@ def record_acceptance(conn, task_id, acceptance):
         return False
     _append_event(conn, task_id, "pr_acceptance", receipt, run_id=snapshot[0])
     if not receipt["ok"]:
-        detail = f"PR acceptance {receipt['classification']}: {receipt.get('detail', '')} {receipt['recovery']}"
+        detail = (f"{PR_ACCEPTANCE_ERROR_PREFIX}{receipt['classification']}: "
+                  f"{receipt.get('detail', '')} {receipt['recovery']}")
         conn.execute("UPDATE tasks SET last_failure_error=? WHERE id=?", (detail, task_id))
     return receipt["ok"]
