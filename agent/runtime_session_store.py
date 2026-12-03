@@ -22,6 +22,12 @@ logger = logging.getLogger(__name__)
 
 _worker_process = False
 
+# Seconds a worker waits for the owner's receipt of one call before the outcome is unknown.
+RECEIPT_TIMEOUT_S = 20
+# The one replay of a journal entry whose receipt was lost waits longer: an owner whose event loop
+# is stalled (host memory pressure starves it for tens of seconds) answers late, not never.
+REPLAY_RECEIPT_TIMEOUT_S = 60
+
 
 def is_worker_process():
     """A successful self-registration makes this interpreter compute-only.
@@ -174,6 +180,10 @@ class WorkerRPC:
             self._drop()
 
     def __call__(self, method, **params):
+        return self.call(method, params)
+
+    def call(self, method, params, *, receipt_timeout=None):
+        """``__call__`` with an explicit receipt budget (default ``RECEIPT_TIMEOUT_S``)."""
         try:
             asyncio.get_running_loop()
         except RuntimeError:
@@ -198,7 +208,7 @@ class WorkerRPC:
                     self._drop()
                     link = self._connection()
                     link.send(request_id, message)
-                response = link.receive(20)
+                response = link.receive(RECEIPT_TIMEOUT_S if receipt_timeout is None else receipt_timeout)
             except BaseException:
                 # Outcome unknown once sent: surface the error and never resend; the next call redials.
                 self._drop()
@@ -352,7 +362,7 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
             try:
                 while self.journal['pending']:
                     entry = self.journal['pending'][0]
-                    result = self.rpc('worker.persist', **self.scope, **entry)
+                    result = self._persist(entry)
                     candidate = dict(self.journal, pending=self.journal['pending'][1:])
                     candidate = self._compression_receipt_journal(candidate, result)
                     self._save(candidate)
@@ -367,6 +377,26 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
                 raise
             self.failure = None
             return results
+
+    def _persist(self, entry):
+        """One journal entry to the owner; a lost receipt is replayed once on a fresh connection.
+
+        A receipt is lost when the owner did not answer inside the budget or the connection closed
+        mid-call (WorkerRPC drops the link either way, so the replay redials with a fresh ticket).
+        The replay is exact: same epoch, sequence and payload, which the owner answers with the
+        stored receipt when the first attempt did land. Any answer the owner gave is final.
+        """
+        from websockets.exceptions import ConnectionClosed
+        try:
+            return self.rpc('worker.persist', **self.scope, **entry)
+        except (TimeoutError, ConnectionClosed) as exc:
+            logger.warning('worker.persist %s seq=%s lost its receipt (%s: %s); replaying once on a fresh '
+                           'owner connection', entry['operation'], entry['sequence'], type(exc).__name__, exc)
+        params = dict(self.scope, **entry)
+        call = getattr(self.rpc, 'call', None)
+        if call is None:
+            return self.rpc('worker.persist', **params)
+        return call('worker.persist', params, receipt_timeout=REPLAY_RECEIPT_TIMEOUT_S)
 
     def adopt(self, epoch):
         """Install only a separately verified worker.adopt result; never self-adopt."""
