@@ -174,17 +174,35 @@ class _KanbanDispatcher:
         self.disabled_corrupt_boards.pop(slug, None)
         return True
 
-    def tick_once_for_board(self, slug: str) -> Optional[object]:
+    def tick_once_for_board(self, slug: str, *, hold_spawns: bool = False, gate=None,
+                            held=None) -> Optional[object]:
         """Run one dispatch_once for a specific board.
 
         The per-board DB is opened explicitly so boards never share a
-        connection or claim across each other.
+        connection or claim across each other. ``hold_spawns``: reclaim and
+        promotion still run, but nothing is claimed or spawned (``max_spawn=0``);
+        ready cards stay ready for the next gateway (t_0f0cc0e1).
+
+        ``gate`` (a :class:`gateway.kanban_spawn_gate.KanbanSpawnGate`) decides the hold per board
+        under its lock and records this board's spawns before it counts the dispatch as finished,
+        so a restart's idle check can never pass between a claim and its admission (t_730c3f59).
         """
+        if gate is None:
+            return self._dispatch_board(slug, hold_spawns=hold_spawns)
+        from gateway.kanban_spawn_gate import spawned_task_ids
+        with gate.board(held=(lambda: hold_spawns or bool(held and held()))) as tick:
+            result = self._dispatch_board(slug, hold_spawns=not tick.allowed)
+            tick.spawned = list(spawned_task_ids(result))
+            return result
+
+    def _dispatch_board(self, slug: str, *, hold_spawns: bool) -> Optional[object]:
         conn = None
         fingerprint = self.board_db_fingerprint(slug)
         if not self._quarantine_lifted(slug, fingerprint):
             return None
         kwargs = {k: v for k, v in asdict(self.settings).items() if k != "interval"}
+        if hold_spawns:
+            kwargs["max_spawn"] = 0
         try:
             # No explicit init_db(): connect() runs the migration once per
             # process (see the matching note in the notifier collector).
@@ -231,9 +249,11 @@ class _KanbanDispatcher:
         self._tick_offset = (start + 1) % len(slugs)
         return slugs[start:] + slugs[:start]
 
-    def tick_once(self) -> list[tuple[str, Optional[object]]]:
-        """Run one dispatch_once per board. Returns (slug, result) pairs."""
-        return [(slug, self.tick_once_for_board(slug)) for slug in self._rotated_slugs()]
+    def tick_once(self, hold_spawns: bool = False, *, gate=None, held=None) -> list[tuple[str, Optional[object]]]:
+        """Run one dispatch_once per board. Returns (slug, result) pairs. With ``gate`` the hold is
+        decided per board, under the gate's lock, at the moment that board starts."""
+        return [(slug, self.tick_once_for_board(slug, hold_spawns=hold_spawns, gate=gate, held=held))
+                for slug in self._rotated_slugs()]
 
     def ready_nonempty(self) -> bool:
         """Is there a ready+assigned+unclaimed task on ANY board the dispatcher would spawn for?

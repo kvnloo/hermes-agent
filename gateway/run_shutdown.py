@@ -42,6 +42,18 @@ from gateway.shutdown_watchdog import arm_shutdown_watchdog, resolve_shutdown_wa
 logger = logging.getLogger("gateway.run")
 
 
+def _parks_for_launchd_reload() -> bool:
+    """A launchd-supervised gateway of this home must exit 0 for a waiting reload handoff."""
+    try:
+        from hermes_cli.gateway_launchd_handoff import supervised_gateway_should_park
+        from hermes_constants import get_hermes_home
+        return supervised_gateway_should_park(get_hermes_home())
+    except Exception:
+        logger.debug("launchd reload park check failed; exiting for a normal service restart",
+                     exc_info=True)
+        return False
+
+
 def _exit_with_failure_verdict(runner) -> bool:
     """True (after logging the reason) when the runner asked for a failure exit."""
     if not runner.should_exit_with_failure:
@@ -2055,6 +2067,12 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
             # Exit 75 + ``RestartForceExitStatus=75``: systemd replaces us without a racing helper.
             self._exit_code = GATEWAY_SERVICE_RESTART_EXIT_CODE
             self._exit_reason = self._exit_reason or "Gateway restart requested"
+            if _parks_for_launchd_reload():
+                # A launchd reload handoff is waiting for this label to go quiet: exit 0 so
+                # KeepAlive does not revive the old definition under it (t_730c3f59).
+                logger.info("Parking for the launchd definition reload (exit 0, no KeepAlive "
+                            "revival); the reload helper bootstraps the new definition")
+                self._exit_code = 0
         self._draining = False
         # Terminal gateway_state: "stopped", or "running" on an UNEXPECTED signal (docker restart,
         # OOM) — container_boot.py only auto-starts gateways last seen "running".

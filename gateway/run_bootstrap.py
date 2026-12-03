@@ -775,6 +775,15 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
         os,
         threading,
     )
+    from gateway.run_shutdown import _parks_for_launchd_reload
+    if _parks_for_launchd_reload():
+        # A KeepAlive revival of the old definition while a reload handoff waits: leave before any
+        # platform, dispatcher or owner socket can admit work, exit 0 so launchd does not revive us
+        # again; the handoff bootstraps the new definition next (t_730c3f59).
+        import logging
+        logging.getLogger("gateway.run").info(
+            "launchd reload handoff in progress: parking this start (exit 0) before admitting any work")
+        raise SystemExit(0)
     # Set here (not at import) so incidental gateway.run imports from CLI code don't poison it.
     os.environ["HERMES_EXEC_ASK"] = "1"
     from hermes_cli.update_proxy_env import restore_user_proxy_env
