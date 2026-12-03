@@ -486,6 +486,8 @@ def _cmd_show(args: argparse.Namespace) -> int:
     graph = None
     want_json = getattr(args, "json", False)
     with kbc.connect_closing() as conn:
+        if want_json:
+            conn.execute("BEGIN")
         task = kb.get_task(conn, args.task_id)
         if not task:
             return _err(f"no such task: {args.task_id}")
@@ -496,12 +498,14 @@ def _cmd_show(args: argparse.Namespace) -> int:
         runs = kb.list_runs(conn, args.task_id, **rsk)
         # Workers hand off via task_runs.summary; tasks.result stays NULL unless set.
         latest_summary = kb.latest_summary(conn, args.task_id)
+        revision = kb.triage_revision(conn, task.id) if want_json else None
         if not want_json:
             graph = kb.task_graph_context(conn, task.id)
 
     if want_json:
         _print_json({
             "task": _task_to_dict(task), "latest_summary": latest_summary, "parents": parents, "children": children,
+            "triage_revision": revision,
             "comments": [_obj_dict(c, ("author", "body", "created_at")) for c in comments],
             "events": [_obj_dict(e, ("kind", "payload", "created_at", "run_id")) for e in events],
             "runs": [_obj_dict(r, _SHOW_RUN_FIELDS) for r in runs],
@@ -1332,11 +1336,21 @@ def _retitled_suffix(outcome) -> str:
 
 def _cmd_specify(args: argparse.Namespace) -> int:
     """Spec a triage task (or all) via the auxiliary LLM, promote to todo."""
+    from functools import partial
+
     from hermes_cli import kanban_specify as spec
 
-    return _run_triage_sweep(args, "specify", spec, spec.specify_task, "specified",
+    revision = getattr(args, "if_revision", None)
+    no_rewrite = getattr(args, "no_rewrite", False)
+    if args.all_triage and revision is not None:
+        return _err("kanban: --if-revision requires a single task id", 2)
+    if no_rewrite and not revision:
+        return _err("kanban: --no-rewrite requires --if-revision", 2)
+    run_one = partial(spec.specify_task, expected_revision=revision, no_rewrite=no_rewrite)
+    action = "Promoted without rewriting" if no_rewrite else "Specified"
+    return _run_triage_sweep(args, "specify", spec, run_one, "specified",
                              ("task_id", "ok", "reason", "new_title"),
-                             lambda o: f"Specified {o.task_id} → todo{_retitled_suffix(o)}")
+                             lambda o: f"{action} {o.task_id} → todo{_retitled_suffix(o)}")
 
 
 def _decompose_ok_line(o) -> str:
