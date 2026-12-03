@@ -192,13 +192,27 @@ def specify_task(
     *,
     author: Optional[str] = None,
     timeout: Optional[int] = None,
+    expected_revision: Optional[str] = None,
+    no_rewrite: bool = False,
 ) -> SpecifyOutcome:
-    """Specify one triage task and promote it to ``todo``. Expected failures
-    (not in triage, no aux client, API error, malformed reply) surface as
-    ``ok=False`` so an ``--all`` sweep continues."""
-    task, reason = _load_triage_task(task_id)
+    """Specify and promote one triage task, or promote without involving the model."""
+    if no_rewrite and not expected_revision:
+        return SpecifyOutcome(task_id, False, "no-rewrite promotion requires a revision")
+    with kbc.connect_closing() as conn:
+        conn.execute("BEGIN")
+        task = kb.get_task(conn, task_id)
+        revision = kb.triage_revision(conn, task_id)
+    conflict = SpecifyOutcome(task_id, False, "triage revision changed; re-read and replan")
+    if expected_revision is not None and (revision is None or revision != expected_revision):
+        return conflict
     if task is None:
-        return SpecifyOutcome(task_id, False, reason)
+        return SpecifyOutcome(task_id, False, "unknown task id")
+    if revision is None:
+        return SpecifyOutcome(task_id, False, f"task is not in triage (status={task.status!r})")
+    if no_rewrite:
+        with kbc.connect_closing() as conn:
+            ok = kb.specify_triage_task(conn, task_id, expected_revision=revision)
+        return SpecifyOutcome(task_id, True, "promoted without rewriting") if ok else conflict
 
     raw, reason = _call_aux(
         "specify", task_id, aux_task="triage_specifier", system=_SYSTEM_PROMPT,
@@ -227,10 +241,10 @@ def specify_task(
             title=new_title,
             body=new_body,
             author=author or _profile_author(),
+            expected_revision=revision,
         )
     if not ok:
-        # Race: promoted/archived between our read and the write.
-        return SpecifyOutcome(task_id, False, "task moved out of triage before promotion")
+        return conflict
     return SpecifyOutcome(task_id, True, "specified", new_title=new_title)
 
 
