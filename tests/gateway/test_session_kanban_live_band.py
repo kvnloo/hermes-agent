@@ -86,6 +86,20 @@ def test_unpinned_card_keeps_pin_without_live_file(claimed):
     assert (policy.model, policy.provider) == ('gpt-6.2-sol', 'openai-codex')
 
 
+@pytest.mark.parametrize('live, task_kw, expected', [
+    (_live(0, 'hard-throttle'), {}, 'codex'),
+    (_live(4, 'under-burn'), {}, ''),
+    (None, {}, ''),
+    (_live(0, 'hard-throttle'), {'model_override': 'gpt-6.2-sol', 'provider_override': 'openai-codex'}, ''),
+])
+def test_worker_context_records_whether_the_pin_was_skipped(claimed, live, task_kw, expected):
+    # The admitted route travels to the worker's exit-75 receipt, so a quota hold is keyed to
+    # the route that actually refused (kanban_quota_hold), not the one the live file says now.
+    claim, build = claimed
+    policy = build(claim(**task_kw), live)
+    assert json.loads(policy.kanban_json)['pin_skipped_lane'] == expected
+
+
 def test_card_own_codex_override_wins_even_at_cap_zero(claimed):
     # Cards pinned on purpose (hermes kanban set-model) are the human's call, not the band's.
     claim, build = claimed

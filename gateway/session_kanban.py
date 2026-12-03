@@ -74,6 +74,9 @@ def build_kanban_policy(connection, params, config):
         raise RuntimeStoreError('invalid_kanban_claim') from exc
     cwd = task.workspace_path
     params_policy = {'source': 'cli', 'cwd': cwd}
+    # The live lane whose worker pin this run skipped ('' = pin applied or no pin consulted). It
+    # reaches the exit-75 receipt so a quota hold keys to the route that actually refused.
+    pin_skipped_lane = ''
     for name, value in (('model', task.model_override), ('provider', task.provider_override), ('reasoning', task.reasoning_effort)):
         if value:
             params_policy[name] = value
@@ -92,6 +95,7 @@ def build_kanban_policy(connection, params, config):
         if lane:
             # The pin names a quota lane the live band holds at zero agents: run on the
             # profile default instead of a provider the worker must refuse (t_5f41a425).
+            pin_skipped_lane = lane
             import logging
             logging.getLogger(__name__).warning(
                 'kanban %s: worker pin %s skipped, live lane %r at max_workflow_agents=0',
@@ -113,7 +117,7 @@ def build_kanban_policy(connection, params, config):
         profile=task.assignee, workspaces_root=str(kb.workspaces_root(board=board).resolve()),
         skills=skills, goal_mode=task.goal_mode, goal_max_turns=task.goal_max_turns,
         goal_text='\n\n'.join(p for p in (task.title, task.body) if p), context=context,
-        max_runtime_seconds=task.max_runtime_seconds, accept_hooks=True)
+        max_runtime_seconds=task.max_runtime_seconds, accept_hooks=True, pin_skipped_lane=pin_skipped_lane)
     context['db'] = str(path)
     request = json.loads(policy.request_json)
     request.update(source='kanban', board=board, task_id=task.id, run_id=task.current_run_id)
@@ -326,10 +330,12 @@ def _run_worker_turns(agent, frame, history):
                                           **({'task_id': task_id} if task_id else {}),
                                           **({'turn_author': author} if author is not None else {}))
     from hermes_cli.turn_exit import credential_failure_flags, turn_exit_code
-    code, last_output = 1, ''
+    from hermes_cli.kanban_quota_hold import resets_at_from_exception, resets_at_from_result
+    code, last_output, resets_at = 1, '', None
     try:
         result = _run_task_turns(agent, frame, history, context)
         code = turn_exit_code(result, kanban_worker=True)
+        resets_at = resets_at_from_result(result)
         if isinstance(result, dict):
             # Redact before the tail cut: a cut through a PEM header or a token prefix
             # leaves a body the redactor no longer recognises.
@@ -338,9 +344,10 @@ def _run_worker_turns(agent, frame, history):
         return result
     except Exception as exc:
         code = turn_exit_code(None, kanban_worker=True, **credential_failure_flags(exc))
+        resets_at = resets_at_from_exception(exc)
         raise
     finally:
-        _record_worker_result(context, code, last_output)
+        _record_worker_result(context, code, last_output, resets_at=resets_at)
 
 
 def record_start_failure(frame, exc):
@@ -350,10 +357,14 @@ def record_start_failure(frame, exc):
     if context is None:
         return
     from hermes_cli.turn_exit import credential_failure_flags, turn_exit_code
-    _record_worker_result(context, turn_exit_code(None, kanban_worker=True, **credential_failure_flags(exc)), '')
+    from hermes_cli.kanban_quota_hold import resets_at_from_exception
+    _record_worker_result(context, turn_exit_code(None, kanban_worker=True, **credential_failure_flags(exc)), '',
+                          resets_at=resets_at_from_exception(exc))
 
 
-def _record_worker_result(context, code, last_output):
+def _record_worker_result(context, code, last_output, *, resets_at=None):
+    """``resets_at``: the provider's structured quota reset (epoch seconds), kept only on a
+    quota-wall exit so the dispatcher can hold the card until then (``kanban_quota_hold``)."""
     _TURNS_DONE.set()
     import os
     from hermes_cli.kanban_db_connect import connect_closing
@@ -362,9 +373,14 @@ def _record_worker_result(context, code, last_output):
         if _bound_worker_matches(conn, context):
             # Closing a run clears its claim/PID and replaces metadata; keep the
             # result in the immutable attempt event stream instead.
-            kb._append_event(conn, context['task_id'], 'worker_result',
-                {'pid': os.getpid(), 'claim_lock': context['claim_lock'], 'exit_code': code,
-                 'last_output': last_output}, run_id=context['run_id'])
+            payload = {'pid': os.getpid(), 'claim_lock': context['claim_lock'], 'exit_code': code,
+                       'last_output': last_output}
+            if code == kb.KANBAN_RATE_LIMIT_EXIT_CODE:
+                if resets_at is not None:
+                    payload['resets_at'] = resets_at
+                if isinstance(context.get('pin_skipped_lane'), str):
+                    payload['pin_skipped_lane'] = context['pin_skipped_lane']
+            kb._append_event(conn, context['task_id'], 'worker_result', payload, run_id=context['run_id'])
 
 
 def record_worker_loss(policy, reason, *, pid=None, bound=False):
