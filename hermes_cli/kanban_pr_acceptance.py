@@ -175,8 +175,22 @@ def _assignee_profile_home(assignee: str | None) -> str | None:
         raise _GateAuthError(f"assignee profile {assignee!r} cannot be resolved") from None
 
 
+def normalize_published_pr(value):
+    """``metadata.published_pr`` as a URL string. Workers sometimes pass a receipt-style
+    object (``{"url": ..., "merge_commit": ...}``); take its ``url``. Anything else that is
+    not a string is returned unchanged so the caller reports it as a bad value, never infra."""
+    if isinstance(value, dict) and isinstance(value.get("url"), str):
+        return value["url"]
+    return value
+
+
 def collect_acceptance(contract: str, published_pr: str | None,
                        assignee: str | None = None) -> dict:
+    published_pr = normalize_published_pr(published_pr)
+    if published_pr is not None and not isinstance(published_pr, str):
+        return {"ok": False, "classification": "missing", "head_sha": None, "pr_url": None, "checks": [],
+                "detail": "metadata.published_pr must be the PR URL string (https://github.com/OWNER/REPO/pull/N), not an object.",
+                "recovery": "Retry completion with metadata.published_pr set to the exact PR URL string."}
     receipt = {"ok": False, "classification": "missing", "head_sha": None,
                "pr_url": published_pr, "checks": [],
                "recovery": "Fix required failures, rerun infrastructure checks or wait, then retry completion. "
