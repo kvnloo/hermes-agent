@@ -46,9 +46,8 @@ def doc_name(raw: str) -> Optional[str]:
     if not isinstance(raw, str):
         return None
     name = raw.strip()
-    name = name[len(DOC_TARGET_PREFIX):] if name.startswith(DOC_TARGET_PREFIX) else name
-    if name.endswith(".md"):
-        name = name[:-3]
+    name = name.removeprefix(DOC_TARGET_PREFIX)
+    name = name.removesuffix(".md")
     return name if _DOC_NAME_RE.match(name) else None
 
 
