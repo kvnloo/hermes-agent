@@ -3,6 +3,7 @@ the Skill Safety Rule the compaction handoff carries whenever its transcript hol
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -45,11 +46,13 @@ def is_demoted_stub(content: str) -> bool:
     return len(content) < 1_000 and _DEMOTED_STUB_RE.match(content) is not None or has_archive_pointer(content)
 
 
-def _lean_recovery_stub(tool_name: str, content_len: int, session_id: str) -> str:
+def _lean_recovery_stub(tool_name: str, content_len: int, session_id: str, doc: str | None = None) -> str:
     """One-line replacement for a demoted tail tool result."""
     # Search defaults to user/assistant rows, so demoted tool output needs an explicit tool filter.
     hint = (f" Recover with session_search(query=..., session_id='{session_id}', role_filter='tool', detail='full')"
             if session_id else "")
+    if doc is not None:
+        hint = f' Re-read with memory(action="read", target="memory", doc={json.dumps(doc)})'
     return (
         f"[{tool_name or 'tool'} output demoted at compaction — {content_len:,} "
         f"chars preserved in session history.{hint}]"
@@ -70,6 +73,25 @@ def skill_view_names_by_call_id(messages: list[dict[str, Any]]) -> dict[str, str
             if isinstance(skill, str) and skill:
                 names[str(_tc_get(tc, "id") or "")] = skill
     return names
+
+
+def _memory_read_docs_by_call_id(messages: list[dict[str, Any]]) -> dict[str, str]:
+    from agent.context_compressor import _json_dict, _tc_get
+    from tools.memory_tool_store import doc_name
+
+    docs = {}
+    for msg in messages:
+        if msg.get("role") != "assistant":
+            continue
+        for tc in msg.get("tool_calls") or []:
+            fn = _tc_get(tc, "function", {})
+            if _tc_get(fn, "name") != "memory":
+                continue
+            args = _json_dict(_tc_get(fn, "arguments"))
+            if args.get("action") == "read" and args.get("target") == "memory" and args.get("operations") is None:
+                if doc := doc_name(args.get("doc")):
+                    docs[str(_tc_get(tc, "id") or "")] = doc
+    return docs
 
 
 def demote_stale_tail_tools(
@@ -96,6 +118,7 @@ def demote_stale_tail_tools(
     result = list(messages)
     demoted = 0
     skills: dict[str, str] | None = None
+    docs: dict[str, str] | None = None
     for i in range(tail_start, len(messages)):
         msg = messages[i]
         content = msg.get("content")
@@ -103,9 +126,14 @@ def demote_stale_tail_tools(
             continue
         if len(content) < _LEAN_TAIL_DEMOTE_MIN_CHARS or SKILL_PRUNED_MARKER_PREFIX in content or _is_summary_stub(content):
             continue
-        stub = _lean_recovery_stub(msg.get("tool_name") or "", len(content), session_id)
+        call_id = str(msg.get("tool_call_id") or "")
+        doc = None
+        if call_id and msg.get("tool_name") in (None, "memory") and not _result_failure_suffix(content):
+            docs = _memory_read_docs_by_call_id(messages) if docs is None else docs
+            doc = docs.get(call_id)
+        stub = _lean_recovery_stub(msg.get("tool_name") or "", len(content), session_id, doc)
         skills = skill_view_names_by_call_id(messages) if skills is None else skills
-        if (skill := skills.get(str(msg.get("tool_call_id") or ""))) and not _result_failure_suffix(content):
+        if (skill := skills.get(call_id)) and not _result_failure_suffix(content):
             stub += " " + _skill_pruned_marker(skill)
         result[i] = _rewritten(msg, stub)
         demoted += 1
