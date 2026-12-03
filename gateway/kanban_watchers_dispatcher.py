@@ -132,6 +132,8 @@ class _KanbanDispatcher:
         self.kb = kb
         self.settings = settings
         self.disabled_corrupt_boards: dict[str, tuple[tuple[str, int | None, int | None], float]] = {}
+        # Rotating start offset for ``tick_once`` (see there).
+        self._tick_offset = 0
 
     def _board_slugs(self) -> list:
         return _board_slugs(self.kb)
@@ -212,9 +214,26 @@ class _KanbanDispatcher:
                 with contextlib.suppress(Exception):
                     conn.close()
 
+    def _rotated_slugs(self) -> list:
+        """Board slugs with the start point advanced one place per tick.
+
+        ``max_in_progress`` is a HOST-wide budget shared by every board and the
+        boards tick one after another, so a fixed order lets the first board
+        with a backlog take each freed slot and starve every board after it
+        (z0live got no claim for 2 h while ``default`` kept spawning). Rotating
+        the start gives every board with spawnable work the first call on the
+        budget once per ``len(boards)`` ticks.
+        """
+        slugs = self._board_slugs()
+        if not slugs:
+            return slugs
+        start = self._tick_offset % len(slugs)
+        self._tick_offset = (start + 1) % len(slugs)
+        return slugs[start:] + slugs[:start]
+
     def tick_once(self) -> list[tuple[str, Optional[object]]]:
         """Run one dispatch_once per board. Returns (slug, result) pairs."""
-        return [(slug, self.tick_once_for_board(slug)) for slug in self._board_slugs()]
+        return [(slug, self.tick_once_for_board(slug)) for slug in self._rotated_slugs()]
 
     def ready_nonempty(self) -> bool:
         """Is there a ready+assigned+unclaimed task on ANY board the dispatcher would spawn for?
