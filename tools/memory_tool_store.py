@@ -283,7 +283,7 @@ class MemoryStore:
         entries = self._read_file(self._path_for(doc_target(name)))
         return {"name": name, "entries": len(entries), "chars": len(ENTRY_DELIMITER.join(entries))}
 
-    def orphan_doc_names(self) -> list[str]:
+    def orphan_doc_names(self, referenced: set[str]) -> list[str]:
         """Chain docs on disk that the anchor no longer references.
 
         Editing the anchor entry that named a doc leaves the file behind: nothing deletes
@@ -294,7 +294,6 @@ class MemoryStore:
         docs_dir = self._path_for("memory").parent / DOCS_SUBDIR
         if not docs_dir.is_dir():
             return []
-        referenced = set(chain_doc_names(self._read_file(self._path_for("memory"))))
         return sorted(name for p in docs_dir.glob("*.md")
                       if (name := doc_name(p.stem)) and name not in referenced)
 
@@ -485,9 +484,10 @@ class MemoryStore:
         if not host_feature_enabled("builtin_memory"):
             return {"success": False, "error": "Memory is not available to a hosted agent."}
         path = self._path_for(target)
-        if (gate := self._anchor_gate(target)) is not None:
-            return gate
-        with self._file_lock(path):
+        lock_path = self._path_for("memory") if self._doc(target) is not None else path
+        with self._file_lock(lock_path):
+            if (gate := self._anchor_gate(target)) is not None:
+                return gate
             raw, read_ok = self._read_raw_checked(path)
             if not read_ok:
                 return _read_failed_error(path)
@@ -564,7 +564,8 @@ class MemoryStore:
         if not host_feature_enabled("builtin_memory"):
             return _error("Memory is not available to a hosted agent.", "disabled")
         path = self._path_for(target)
-        with self._file_lock(path):
+        lock_path = self._path_for("memory") if self._doc(target) is not None else path
+        with self._file_lock(lock_path):
             raw, read_ok = self._read_raw_checked(path)
             if not read_ok:
                 return _read_action_failed_error(path)
@@ -575,11 +576,12 @@ class MemoryStore:
                 "entries": view,
                 "blocked": [i for i, (e, v) in enumerate(zip(entries, view)) if v != e],
                 "usage": self._usage_pct(target, len(ENTRY_DELIMITER.join(entries)))}
-        if target == "memory":
-            response["chain_docs"] = [self.doc_stats(n) for n in chain_doc_names(entries)]
-            if orphans := self.orphan_doc_names():
-                response["orphan_docs"] = [self.doc_stats(n) for n in orphans]
-        return response
+            if target == "memory":
+                names = chain_doc_names(entries)
+                response["chain_docs"] = [self.doc_stats(n) for n in names]
+                if orphans := self.orphan_doc_names(set(names)):
+                    response["orphan_docs"] = [self.doc_stats(n) for n in orphans]
+            return response
 
     def add(self, target: str, content: str) -> dict[str, Any]:
         """Append a new entry. Returns error if it would exceed the char limit."""
