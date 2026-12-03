@@ -51,8 +51,8 @@ class GatewayKanbanWatchersMixin:
         _release_singleton_lock(handle)
 
     def _kanban_spawns_held(self) -> bool:
-        """True while this gateway is on its way out: a restart-when-idle is pending, or it drains."""
-        return bool(getattr(self, "_restart_requested", False) or getattr(self, "_draining", False))
+        """Actual shutdown only. The spawn gate owns the bounded pre-restart hold."""
+        return bool(getattr(self, "_draining", False))
 
     def _kanban_spawn_gate(self):
         """The claim/idle synchronizer (``gateway.kanban_spawn_gate``), one per gateway process."""

@@ -60,6 +60,25 @@ def test_board_entering_after_close_cannot_claim():
     assert not gate.busy()
 
 
+def test_expired_hold_does_not_let_shutdown_overtake_a_new_claim():
+    clock = Clock()
+    gate = KanbanSpawnGate(clock=clock)
+    gate.hold_for(120.0)
+    with gate.board() as tick:
+        assert not tick.allowed
+    clock.t = 120.0
+    assert not gate.busy()
+    # A tick can start after the initial idle snapshot but before final close.
+    with gate.board() as tick:
+        assert tick.allowed
+        assert not gate.close_if_idle(lambda _: False)
+        tick.spawned = ["t_gap"]
+    assert not gate.close_if_idle(lambda _: False)
+    assert gate.close_if_idle(lambda task_id: task_id == "t_gap")
+    with gate.board() as tick:
+        assert not tick.allowed
+
+
 def test_held_predicate_is_read_under_the_lock_per_board():
     gate = KanbanSpawnGate()
     draining = {"on": False}

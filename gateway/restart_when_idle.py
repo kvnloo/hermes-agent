@@ -11,7 +11,8 @@ Now the restart is "restart when idle": nothing is refused while work is in flig
 happens at the first moment no work is (background delegations, notify-watched background
 processes and queued completion notices count, since each delivers a new turn later), and the cap
 only means "warn and name what is still running". Only an explicit force (``pause-for-update`` with
-``{"force": true}``) stops live work; SIGTERM keeps its immediate-stop meaning.
+``{"force": true}``) stops live work; SIGTERM keeps its immediate-stop meaning. New Kanban claims
+are held for at most two minutes while waiting; the restart stays pending after claims resume.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ logger = logging.getLogger("gateway.run")
 # How often the wait re-checks for idleness and refreshes the published ``active_work``.
 _POLL_S = 0.1
 _STATUS_EVERY_S = 30.0
+_KANBAN_HOLD_S = 120.0
 
 
 def delegation_units(now: float) -> list[dict]:
@@ -122,6 +124,16 @@ def _idle(runner) -> bool:
     return runner._awaitable_work_count() <= 0 and not background_units(runner)
 
 
+def _commit_idle(runner) -> bool:
+    if not _idle(runner):
+        return False
+    gate = getattr(runner, "_kanban_gate", None)
+    if gate is None:
+        return True
+    from gateway.kanban_spawn_gate import admitted_here
+    return gate.close_if_idle(lambda task_id: admitted_here(runner, task_id))
+
+
 async def await_idle(runner) -> bool:
     """Keep serving until the gateway is idle (True) or a force arrives (False).
 
@@ -136,7 +148,7 @@ async def await_idle(runner) -> bool:
         # Forced before any wait began: still name what it interrupts before stop() acts.
         log_forced_interrupt(runner._describe_active_work())
         return False
-    if _idle(runner):
+    if _commit_idle(runner):
         return True
     warn_every = float(getattr(runner, "_restart_after_turn_timeout", 0.0) or 0.0)
     logger.info("Restart requested; waiting for idle while serving normally (warn after %.0fs): %s",
@@ -145,7 +157,7 @@ async def await_idle(runner) -> bool:
     started = loop.time()
     next_warn = started + warn_every
     last_status = 0.0
-    while not _idle(runner):
+    while not _commit_idle(runner):
         now = loop.time()
         if now >= next_warn:
             logger.warning(
@@ -170,11 +182,10 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
     if runner._restart_task_started:
         return False
     runner._restart_requested = True
-    # Before the idle wait can start: no kanban board that begins after this can claim, and one
-    # already claiming is counted by the wait until its spawns are admitted (t_730c3f59).
+    # Give current workers a brief head start, but never make the board wait indefinitely.
     gate_of = getattr(runner, "_kanban_spawn_gate", None)
     if callable(gate_of):
-        gate_of().close()
+        gate_of().hold_for(_KANBAN_HOLD_S)
     runner._restart_detached = detached
     runner._restart_via_service = via_service
     runner._restart_task_started = True
@@ -187,6 +198,8 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
         # launch or the yield below would otherwise be interrupted by a drain-less stop().
         runner._draining = True
         if not idle:
+            if callable(gate_of):
+                gate_of().close()
             force_stop_budgets(runner)
         # Read the plan now, not at request time: a forced update pause replaces a /restart's relaunch.
         detached, via_service = runner._restart_detached, runner._restart_via_service
