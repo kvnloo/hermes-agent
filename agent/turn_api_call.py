@@ -11,6 +11,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import dataclass
 import logging
+import sys
 import time
 from typing import Any, Dict, Optional
 
@@ -63,8 +64,9 @@ def _should_stream(agent: Any) -> bool:
     if not agent._has_stream_consumers():
         if agent.provider == "moa":
             return False
-        from unittest.mock import Mock
-        if isinstance(getattr(agent, "client", None), Mock):
+        # A Mock client implies unittest.mock is loaded; don't import it in production.
+        mock = sys.modules.get("unittest.mock")
+        if mock is not None and isinstance(getattr(agent, "client", None), mock.Mock):
             return False
     return True
 
