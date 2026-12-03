@@ -360,3 +360,68 @@ def test_review_budget_still_bounded_by_shared_cap(
 
     # Budget 2 total across both lanes, reservation notwithstanding.
     assert len(res.spawned) == 2
+
+
+# ---------------------------------------------------------------------------
+# 4. Per-tick spawn cap (S6 restart herd)
+# ---------------------------------------------------------------------------
+
+
+def _cfg(monkeypatch, kanban: dict) -> None:
+    import hermes_cli.config as cfgmod
+    monkeypatch.setattr(cfgmod, "load_config_readonly", lambda *a, **k: {"kanban": kanban})
+
+
+def test_one_tick_spawns_at_most_the_per_tick_cap(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    """After a gateway restart the first tick used to spawn every ready card
+    (38-58 at once), stalling the gateway loop past the workers' 20 s owner
+    receipt and losing them (S6 worker_lost). The default cap spreads the
+    refill: 8 per tick, the rest stay ready for the next tick."""
+    _cfg(monkeypatch, {})
+    spawns: list = []
+    with kbc.connect() as conn:
+        for i in range(20):
+            kb.create_task(conn, title=f"ready-{i}", assignee="alice")
+        first = kbd.dispatch_once(
+            conn, spawn_fn=_fake_spawn_factory(spawns), max_in_progress=64,
+        )
+        assert len(first.spawned) == kbd.DEFAULT_MAX_SPAWN_PER_TICK == 8
+        ready = conn.execute("SELECT COUNT(*) FROM tasks WHERE status='ready'").fetchone()[0]
+        assert ready == 12
+        second = kbd.dispatch_once(
+            conn, spawn_fn=_fake_spawn_factory(spawns), max_in_progress=64,
+        )
+        assert len(second.spawned) == 8
+    assert len(set(spawns)) == 16
+
+
+def test_per_tick_cap_is_configurable_and_never_raises_other_caps(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+):
+    spawns: list = []
+    with kbc.connect() as conn:
+        for i in range(6):
+            kb.create_task(conn, title=f"ready-{i}", assignee="alice")
+        _cfg(monkeypatch, {"max_spawn_per_tick": 3})
+        res = kbd.dispatch_once(conn, spawn_fn=_fake_spawn_factory(spawns), max_in_progress=64)
+        assert len(res.spawned) == 3
+        # A tighter concurrency cap still wins over a looser per-tick cap.
+        _cfg(monkeypatch, {"max_spawn_per_tick": 50})
+        res = kbd.dispatch_once(conn, spawn_fn=_fake_spawn_factory(spawns), max_in_progress=4)
+        assert len(res.spawned) == 1
+
+
+def test_max_spawn_per_tick_parsing(monkeypatch):
+    cases = [
+        ({}, 8),
+        ({"max_spawn_per_tick": 4}, 4),
+        ({"max_spawn_per_tick": "5"}, 5),
+        ({"max_spawn_per_tick": 0}, None),  # 0 = no per-tick cap (old behaviour)
+        ({"max_spawn_per_tick": -1}, None),
+        ({"max_spawn_per_tick": "lots"}, 8),
+    ]
+    for kanban, expected in cases:
+        _cfg(monkeypatch, kanban)
+        assert kbd.configured_max_spawn_per_tick() == expected, kanban
