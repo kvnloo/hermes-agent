@@ -15,7 +15,7 @@ def test_every_board_gets_a_first_turn_within_one_cycle():
     kb = SimpleNamespace(DEFAULT_BOARD="default",
                          list_boards=lambda include_archived=False: [{"slug": s} for s in ("default", "gev", "z0live")])
     d = _KanbanDispatcher(kb, _settings())
-    d.tick_once_for_board = lambda slug: slug
+    d.tick_once_for_board = lambda slug, **_hold: slug
     firsts = [d.tick_once()[0][0] for _ in range(3)]
     assert sorted(firsts) == ["default", "gev", "z0live"]
     # every tick still visits every board exactly once
