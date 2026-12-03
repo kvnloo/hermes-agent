@@ -977,7 +977,16 @@ def _log_noise_prefixes() -> tuple[str, ...]:
     return ("session_id:", "Query:", t("cli.chat.initializing_agent"))
 
 
-def _worker_final_output(task_id: str, board: Optional[str] = None) -> str:
+_HANDOFF_SALVAGE_CHARS = 3500  # under read_worker_log's 4000-byte tail
+
+
+def _salvaged_handoff_summary(dead: "_DeadWorker") -> Optional[str]:
+    """Run summary for a clean exit: its final text is the hand-off the worker never filed."""
+    text = dead.event_payload.get("worker_output") if dead.protocol_violation else None
+    return f"[recovered from worker log, not filed via kanban_*] {text}" if text else None
+
+
+def _worker_final_output(task_id: str, board: Optional[str] = None, *, limit: int = 400) -> str:
     """Best-effort read of a dead worker's last printed text, for the board diagnostic.
 
     A ``chat -q`` worker's stdout/stderr are redirected to its per-task log
@@ -1007,7 +1016,7 @@ def _worker_final_output(task_id: str, board: Optional[str] = None) -> str:
         ln = _LOG_CHROME.sub("", ln).strip()
         if ln and not ln.startswith(_log_noise_prefixes()):
             lines.append(ln)
-    return " ".join(lines)[-400:]
+    return " ".join(lines)[-limit:]
 
 
 @dataclass
@@ -1044,9 +1053,12 @@ def _classify_dead_worker(
     """
     dead = _classify_dead_worker_exit(pid, claimer, exit_code, task_id=task_id, board=board)
     if task_id and not dead.rate_limited:
-        worker_output = _worker_final_output(task_id, board=board)
+        # A clean exit's final text is the hand-off the worker never filed; the 400-char
+        # tail cut it mid-sentence in 82 of 112 such runs (14d to 2026-12-03).
+        limit = _HANDOFF_SALVAGE_CHARS if dead.protocol_violation else 400
+        worker_output = _worker_final_output(task_id, board=board, limit=limit)
         if worker_output:
-            dead.error_text += f"{WORKER_OUTPUT_SEP}{worker_output!r}"
+            dead.error_text += f"{WORKER_OUTPUT_SEP}{worker_output[-400:]!r}"
             dead.event_payload["worker_output"] = worker_output
     return dead
 
@@ -1182,6 +1194,7 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             run_id = _kb._end_run(
                 conn, row["id"],
                 outcome=dead.run_outcome, status=dead.run_outcome,
+                summary=_salvaged_handoff_summary(dead),
                 error=dead.error_text,
                 metadata=dict(dead.event_payload),
             )
