@@ -244,7 +244,19 @@ def _launchd_harness(monkeypatch, tmp_path, pid):
     monkeypatch.setattr(
         "gateway.shutdown_watchdog._process_hermes_home", lambda: tmp_path
     )
+    _successor_after_drain(monkeypatch, pid)
     return events
+
+
+def _successor_after_drain(monkeypatch, pid):
+    """launchd_restart verifies a fresh gateway identity after the graceful exit (t_730c3f59)."""
+    identities = [(pid, 1.0), (pid + 1, 2.0)]
+    monkeypatch.setattr(gateway_cli, "_reload_stale_launchd_definition", lambda: ("not_needed", None))
+    monkeypatch.setattr(gateway_cli, "_gateway_identity",
+                        lambda: identities.pop(0) if len(identities) > 1 else identities[0])
+    monkeypatch.setattr(gateway_cli, "_launchctl_supervised_pid", lambda label: 77)
+    monkeypatch.setattr("hermes_cli.update_cmd_posix_pause.is_left_pending", lambda pid: False)
+    monkeypatch.setattr("hermes_cli.gateway_service_owner.refuse_foreign_launchd_plist", lambda _v: None)
 
 class TestProbeGatewayLoopLiveness:
     def test_fresh_heartbeat_is_alive(self, tmp_path):
@@ -444,14 +456,17 @@ class TestLaunchdRestartWedgedIntegration:
         monkeypatch.setattr(
             gateway_cli, "_clear_launchd_unsupported_marker", lambda: None
         )
+        _successor_after_drain(monkeypatch, 4242)
         return events
 
-    def test_wedged_gateway_skips_drain_and_escalates(self, monkeypatch):
+    def test_wedged_gateway_is_never_escalated_by_a_plain_restart(self, monkeypatch):
+        """t_730c3f59 reversed #81642 for the plain restart: a wedged probe used to skip the drain and
+        SIGTERM→SIGKILL the gateway, killing whatever workers and tool processes it still held. A
+        plain restart now only asks (SIGUSR1) and waits; it never probes its way to a stop."""
         events = self._setup(monkeypatch, gateway_cli.GATEWAY_LOOP_WEDGED)
         gateway_cli.launchd_restart()
-        assert "escalate" in events
-        # The 180s drain wait must never run for a wedged loop.
-        assert not any(isinstance(e, tuple) and e[0] == "drain" for e in events)
+        assert "escalate" not in events and "sigterm" not in events
+        assert ("drain", 4242, 195.0) in events
 
     def test_busy_gateway_keeps_full_drain_budget(self, monkeypatch):
         """A busy-but-alive gateway (fresh heartbeat) must NOT be escalated —

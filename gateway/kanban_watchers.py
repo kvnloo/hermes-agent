@@ -10,6 +10,7 @@ in ``kanban_watchers_common``.
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import time
 from pathlib import Path
@@ -48,6 +49,18 @@ class GatewayKanbanWatchersMixin:
         handle = getattr(self, "_kanban_dispatcher_lock_handle", None)
         self._kanban_dispatcher_lock_handle = None
         _release_singleton_lock(handle)
+
+    def _kanban_spawns_held(self) -> bool:
+        """Actual shutdown only. The spawn gate owns the bounded pre-restart hold."""
+        return bool(getattr(self, "_draining", False))
+
+    def _kanban_spawn_gate(self):
+        """The claim/idle synchronizer (``gateway.kanban_spawn_gate``), one per gateway process."""
+        gate = getattr(self, "_kanban_gate", None)
+        if gate is None:
+            from gateway.kanban_spawn_gate import KanbanSpawnGate
+            gate = self._kanban_gate = KanbanSpawnGate()
+        return gate
 
     async def _sleep_between_ticks(self, interval: float) -> None:
         """Sleep *interval* (floored to 1s) in 1s slices so stop() never waits a full interval."""
@@ -282,6 +295,7 @@ class GatewayKanbanWatchersMixin:
         dispatcher = _KanbanDispatcher(_kb, settings)
 
         logger.info("kanban dispatcher: embedded in gateway (interval=%.1fs)", interval)
+        holding = False
         while self._running:
             try:
                 # Reap zombies before per-board work so a board DB failure
@@ -305,10 +319,24 @@ class GatewayKanbanWatchersMixin:
                     # See #49638.
                     if _ad_enabled:
                         await _to_thread_process_service(dispatcher.auto_decompose_tick, _ad_per_tick)
-                    results = await _to_thread_process_service(dispatcher.tick_once)
+                    # A restart waiting for idle (or a drain) must not be fed new workers: each
+                    # spawn is live work the wait then has to outlast (t_0f0cc0e1: 1 -> 5 workers
+                    # in 30 min, never idle, then a kill). Ready cards stay ready for the next
+                    # gateway; reclaim and promotion keep running.
+                    # The snapshot below only drives logging and health telemetry. The hold that
+                    # matters is decided per board inside the thread, under the spawn gate's lock,
+                    # which a restart request closes before its idle wait starts (t_730c3f59).
+                    gate = self._kanban_spawn_gate()
+                    hold = gate.closed or self._kanban_spawns_held()
+                    if hold != holding:
+                        logger.info("kanban dispatcher: %s", "restart pending; holding new spawns "
+                                    "until the gateway restarts" if hold else "spawns resumed")
+                        holding = hold
+                    results = await _to_thread_process_service(
+                        functools.partial(dispatcher.tick_once, gate=gate, held=self._kanban_spawns_held))
                     any_spawned = _log_spawn_results(results)
                     ready_pending = await _to_thread_process_service(dispatcher.ready_nonempty)
-                    bad_ticks = bad_ticks + 1 if ready_pending and not any_spawned else 0
+                    bad_ticks = bad_ticks + 1 if ready_pending and not any_spawned and not hold else 0
                 now = int(time.time())
                 if bad_ticks >= _HEALTH_WINDOW and now - last_warn_at >= 300:
                     held = _kbd.describe_suppression(res for _slug, res in (results or []))
