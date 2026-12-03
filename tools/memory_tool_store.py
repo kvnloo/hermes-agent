@@ -43,7 +43,9 @@ def doc_name(raw: str) -> Optional[str]:
     """Bare chain-doc name for *raw* (a ``doc:`` prefix and a ``.md`` suffix are accepted),
     or None when unsafe. Bare filenames only — no separators — so a doc name can never
     escape ``memories/docs/``."""
-    name = (raw or "").strip()
+    if not isinstance(raw, str):
+        return None
+    name = raw.strip()
     name = name[len(DOC_TARGET_PREFIX):] if name.startswith(DOC_TARGET_PREFIX) else name
     if name.endswith(".md"):
         name = name[:-3]
@@ -72,7 +74,7 @@ def _sanitize_entry(entry: str, filename: str) -> str:
     removal call, so a poisoned entry can neither ride into the context nor hide. Live store
     lists keep the raw text (``load_from_disk``) so the entry stays addressable for removal.
     Strict scope, same as writes; empty / already-blocked entries pass through."""
-    from tools.threat_patterns import scan_for_threats
+    from approval.threat_patterns import scan_for_threats
 
     if not entry or entry.startswith("[BLOCKED:"):
         return entry
@@ -557,6 +559,10 @@ class MemoryStore:
         the system-prompt snapshot uses, and is also named in ``blocked`` so a poisoned entry
         stays addressable for removal without the model ever seeing its text. This is the one
         inventory accessor; failure responses no longer echo ``current_entries``."""
+        from tools.context import host_feature_enabled
+
+        if not host_feature_enabled("builtin_memory"):
+            return _error("Memory is not available to a hosted agent.", "disabled")
         path = self._path_for(target)
         with self._file_lock(path):
             raw, read_ok = self._read_raw_checked(path)

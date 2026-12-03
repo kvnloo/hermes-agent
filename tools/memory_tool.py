@@ -227,7 +227,9 @@ def _resolve_target(target: str, doc: Optional[str]) -> Tuple[str, Optional[str]
     anchor (#116564): chain docs live in ``memories/docs/<name>.md``, are reached ONLY through
     ``target='memory'`` + ``doc='<name>'``, and their name is a bare filename (no separators),
     so a doc can never escape the memories dir."""
-    if not doc:
+    if doc is None or doc == "":
+        if isinstance(target, str) and target.startswith(DOC_TARGET_PREFIX):
+            return target, "Use target='memory' with the doc argument to address a chain doc."
         return target, None
     if target != "memory":
         return target, ("Chain docs hang off the MEMORY.md anchor: pass target='memory' together "
@@ -241,7 +243,7 @@ def _resolve_target(target: str, doc: Optional[str]) -> Tuple[str, Optional[str]
 
 def memory_tool(action: str | None = None, target: str = "memory", content: str | None = None, old_text: str | None = None,
                 new_text: str | None = None, operations: Optional[list[dict[str, Any]]] = None,
-                doc: str | None = None, store: Optional[MemoryStore] = None) -> str:
+                store: Optional[MemoryStore] = None, *, doc: str | None = None) -> str:
     """Tool entry point; returns a JSON string. Single op (action + content/old_text)
     or batch (``operations``, atomic against the final budget). ``new_text``
     aliases ``content``. ``doc`` addresses a MEMORY.md chain document
@@ -280,6 +282,8 @@ def _memory_tool(action, target, content, old_text, new_text, operations, doc, s
     if target_error is not None:
         return "rejected", json.dumps(target_error)
     if action == "read":
+        if operations is not None:
+            return _invalid("Read and write operations must be separate calls.")
         return _applied(store.read(target))
     if operations:
         if not isinstance(operations, list):
@@ -354,13 +358,8 @@ def _memory_target_error(
             "Missing required target. Retry with target='memory' or target='user' at the top level. "
             "For a batch, remove target from every operation; use separate calls for different stores. "
             "Nothing was written or staged.")}
-    if isinstance(target, str) and target.startswith(DOC_TARGET_PREFIX):  # chain doc: gated with the anchor it hangs off
-        if store.target_enabled("memory"):
-            return None
-        FAILURE_CLASS.set("disabled")
-        return {"success": False, "error": "Built-in MEMORY.md writes are disabled in memory config.",
-                "target": target}
-    if not isinstance(target, str) or target not in {"memory", "user"}:
+    is_doc = isinstance(target, str) and target.startswith(DOC_TARGET_PREFIX) and doc_name(target) is not None
+    if not is_doc and (not isinstance(target, str) or target not in {"memory", "user"}):
         from tools.registry import _bound_error_text
         FAILURE_CLASS.set("invalid_args")
         return {"success": False,
@@ -369,7 +368,7 @@ def _memory_target_error(
         for index, op in enumerate(operations, 1):
             # A nested target equal to the call's (or null) is redundant, not wrong; only a
             # different one asks for two stores in one call, which a batch cannot do.
-            if isinstance(op, dict) and op.get("target") not in (None, target):
+            if isinstance(op, dict) and op.get("target") not in (None, "memory" if is_doc else target):
                 FAILURE_CLASS.set("invalid_args")
                 return {"success": False, "error": (
                     f"Operation {index} names a different target than the one at the top level. "
