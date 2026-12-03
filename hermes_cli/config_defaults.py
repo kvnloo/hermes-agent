@@ -1880,6 +1880,10 @@ DEFAULT_CONFIG = {
         # fan-out workflows that would otherwise saturate one profile's local model / API quota / browser
         # pool while leaving other profiles idle. See #21582.
         "max_in_progress_per_profile": None,
+        # Per-tick cap: at most N new workers per dispatch tick; the rest stay 'ready' for the next
+        # tick. Stops a gateway restart from spawning every ready card at once (S6 worker_lost
+        # herd). 0 = no per-tick cap. Only ever lowers the budget the caps above allow.
+        "max_spawn_per_tick": 8,
         # Per-home claim allowlist for boards shared across Hermes homes (#110995): profile names
         # this home's dispatcher may claim (list or comma-separated string). None = any existing
         # profile is claimable. Set = fail-closed (an empty list claims nothing). Every home has a
