@@ -347,3 +347,35 @@ def test_assigned_card_with_unresolvable_profile_is_auth_not_ambient(tmp_path, m
             "SELECT payload FROM task_events WHERE task_id=? AND kind='pr_acceptance'", (tid,)).fetchone()[0])
     assert receipt["classification"] == "auth"
     assert "'ghost'" in receipt["detail"] and "cannot be resolved" in receipt["detail"]
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize("provider_failure", [False, True])
+def test_dispatches_review_after_pr_acceptance_refusal(tmp_path, monkeypatch, provider_failure):
+    from hermes_cli import kanban_pr_acceptance_store
+    from hermes_cli.kanban_db_dispatch import check_respawn_guard
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    kb.init_db()
+    pr_url = "https://github.com/acme/repo/pull/7"
+    receipt = {
+        "ok": False,
+        "classification": "infra",
+        "pr_url": pr_url,
+        "detail": "GitHub acceptance evidence unavailable or incomplete; check gh authentication/API access and retry.",
+        "recovery": "Fix required failures, rerun infrastructure checks or wait, then retry completion.",
+    }
+    monkeypatch.setattr(kanban_pr_acceptance_store, "collect_acceptance", lambda *_a, **_kw: receipt)
+    with connect() as conn:
+        tid = kb.create_task(conn, title="Publish", assignee="builder", completion_contract="acme/repo")
+        assert kb.claim_task(conn, tid)
+        assert not kb.complete_task(conn, tid, result="done", metadata={"published_pr": pr_url})
+        assert kb.request_review(conn, tid, reviewer="reviewer", summary="Investigate acceptance")
+        stored = conn.execute(
+            "SELECT payload FROM task_events WHERE task_id=? AND kind='pr_acceptance'", (tid,)
+        ).fetchone()
+        assert json.loads(stored[0]) == receipt
+        assert kb.get_task(conn, tid).status == "review"
+        if provider_failure:
+            conn.execute("UPDATE tasks SET last_failure_error=? WHERE id=?", ("Provider: invalid API key", tid))
+        assert check_respawn_guard(conn, tid, lane="review") == ("blocker_auth" if provider_failure else None)

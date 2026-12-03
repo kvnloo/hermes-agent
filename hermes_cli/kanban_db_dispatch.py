@@ -1702,7 +1702,10 @@ def check_respawn_guard(
     latest_outcome = latest_run["outcome"] if latest_run is not None else None
     # The rate-limit requeue stamp is never a blocker: step 1 above already decided every case where
     # the rate-limited run is still the latest one, so here it is stale (#119070).
+    from hermes_cli.kanban_pr_acceptance_store import PR_ACCEPTANCE_ERROR_PREFIX
+
     if (err and latest_outcome != "crashed" and _RATE_LIMIT_REQUEUE_STAMP not in err
+            and not err.startswith(PR_ACCEPTANCE_ERROR_PREFIX)
             and _RESPAWN_BLOCKER_RE.search(err)):
         return "blocker_auth"
 
