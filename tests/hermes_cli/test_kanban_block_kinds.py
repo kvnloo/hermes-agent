@@ -84,6 +84,80 @@ def test_block_loop_detected_event_emitted(kanban_home: Path) -> None:
         payload = events[-1].payload or {}
         assert payload.get("recurrences") == 2
         assert payload.get("kind") == "capability"
+        assert payload.get("trigger") == "same_cause"
+
+
+def _reblock(conn, tid, reason, kind="needs_input"):
+    """Unblock, re-claim and block again; returns the resulting status."""
+    assert kb.unblock_task(conn, tid)
+    _make_running_again(conn, tid)
+    assert kb.block_task(conn, tid, reason=reason, kind=kind)
+    return kb.get_task(conn, tid).status
+
+
+def test_reblock_for_a_different_cause_is_progress_not_a_loop(kanban_home: Path) -> None:
+    """The kind has four values, so two ``needs_input`` blocks are not one cause: a card whose
+    first question was answered and which then asks a different one stays in ``blocked``."""
+    with kbc.connect_closing() as conn:
+        tid = _running_task(conn)
+        kb.block_task(conn, tid, kind="needs_input",
+                      reason="Which repo should own the installable plugin: the private companion or the public one?")
+        status = _reblock(conn, tid, "Can v1 accept only validated pure expressions, or must it run general source in a sandbox?")
+        task = kb.get_task(conn, tid)
+        assert (status, task.block_kind, task.block_recurrences) == ("blocked", "needs_input", 1)
+        assert not [e for e in kb.list_events(conn, tid) if e.kind == "block_loop_detected"]
+        blocked = [e for e in kb.list_events(conn, tid) if e.kind == "blocked"][-1].payload
+        assert (blocked["recurrences"], blocked["blocks"]) == (1, 2)
+
+
+def test_reworded_same_cause_still_trips_the_breaker(kanban_home: Path) -> None:
+    with kbc.connect_closing() as conn:
+        tid = _running_task(conn)
+        kb.block_task(conn, tid, kind="needs_input",
+                      reason="Studio Data verified at 16.56 GiB free (3.60%), 52.49 GiB short of the 15% floor; the rollout remains gated.")
+        status = _reblock(conn, tid, "Studio Data measured 15.86 GiB free (3.44%), 53.20 GiB short of 15%; the rollout remains gated.")
+        assert status == "triage"
+        loop = [e for e in kb.list_events(conn, tid) if e.kind == "block_loop_detected"][-1].payload
+        assert (loop["recurrences"], loop["limit"], loop["trigger"]) == (2, kb.BLOCK_RECURRENCE_LIMIT, "same_cause")
+
+
+def test_total_block_limit_bounds_a_card_that_changes_its_reason_every_cycle(kanban_home: Path) -> None:
+    """Rewording (or flipping the kind) cannot dodge the breaker forever: the
+    ``BLOCK_TOTAL_LIMIT``-th sticky block routes to ``triage`` whatever it says."""
+    reasons = [
+        "alpha bravo charlie delta", "echo foxtrot golf hotel", "india juliett kilo lima",
+        "mike november oscar papa", "quebec romeo sierra tango",
+    ]
+    with kbc.connect_closing() as conn:
+        tid = _running_task(conn)
+        kb.block_task(conn, tid, reason=reasons[0], kind="needs_input")
+        statuses = [
+            _reblock(conn, tid, reasons[i], kind=("capability" if i % 2 else "needs_input"))
+            for i in range(1, kb.BLOCK_TOTAL_LIMIT)
+        ]
+        assert statuses == ["blocked"] * (kb.BLOCK_TOTAL_LIMIT - 2) + ["triage"]
+        loop = [e for e in kb.list_events(conn, tid) if e.kind == "block_loop_detected"][-1].payload
+        assert (loop["recurrences"], loop["blocks"], loop["limit"], loop["trigger"]) == (
+            1, kb.BLOCK_TOTAL_LIMIT, kb.BLOCK_TOTAL_LIMIT, "total_blocks")
+
+
+def test_card_created_blocked_does_not_spend_a_block(kanban_home: Path) -> None:
+    """``initial_status="blocked"`` parks a card that never ran; it is not a cycle."""
+    with kbc.connect_closing() as conn:
+        tid = kb.create_task(conn, title="parked at birth", assignee="worker", initial_status="blocked")
+        assert kb._block_history(conn, tid) == (None, 0)
+        assert _reblock(conn, tid, "alpha bravo charlie delta") == "blocked"
+        assert kb._block_history(conn, tid) == ("alpha bravo charlie delta", 1)
+
+
+@pytest.mark.parametrize("prev,new,same", [
+    (None, "anything at all", True),          # no earlier reason: the kind decides, as before
+    ("x", "x", True),                         # too short to compare
+    ("waiting on the upstream fix", "waiting on the upstream fix", True),
+    ("Kevin must sign in to X himself", "Boat says the account is linked elsewhere", False),
+])
+def test_same_block_cause(prev, new, same) -> None:
+    assert kb._same_block_cause(prev, new) is same
 
 
 # ---------------------------------------------------------------------------

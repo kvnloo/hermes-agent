@@ -576,6 +576,30 @@ def test_kanban_notifier_isolates_per_subscription_failure(tmp_path, monkeypatch
     assert tid_good in adapter.sent[0]["text"]
 
 
+def test_total_blocks_triage_ping_does_not_claim_same_cause(tmp_path, monkeypatch):
+    """A card routed for its total number of blocks changed its reason between
+    them, so the ping must not say it was blocked "Nx for the same cause"."""
+    monkeypatch.setenv("HERMES_KANBAN_DB", str(tmp_path / "total-blocks.db"))
+    kb.init_db()
+    conn = kbc.connect()
+    try:
+        tid = kb.create_task(conn, title="keeps finding new gates", assignee="worker")
+        kbn.add_notify_sub(conn, task_id=tid, platform="telegram", chat_id="chat-1")
+        kb._append_event(
+            conn, tid, "block_loop_detected",
+            {"reason": "needs a fourth answer", "kind": "needs_input", "recurrences": 1,
+             "blocks": kb.BLOCK_TOTAL_LIMIT, "limit": kb.BLOCK_TOTAL_LIMIT, "trigger": "total_blocks"},
+        )
+    finally:
+        conn.close()
+    adapter = RecordingAdapter()
+    asyncio.run(_run_one_notifier_tick(monkeypatch, _make_runner(adapter)))
+    assert len(adapter.sent) == 1
+    text = adapter.sent[0]["text"]
+    assert "needs a fourth answer" in text
+    assert "same cause" not in text
+
+
 def test_notifier_delivers_block_loop_detected_triage_ping(tmp_path, monkeypatch):
     """A `block_loop_detected` event must reach the subscriber as a triage ping.
 
@@ -612,6 +636,7 @@ def test_notifier_delivers_block_loop_detected_triage_ping(tmp_path, monkeypatch
     text = adapter.sent[0]["text"]
     assert tid in text
     assert "needs credentials" in text
+    assert "2x for the same cause" in text
     # Cursor advanced: the event is claimed and not re-delivered.
     conn = kbc.connect()
     try:

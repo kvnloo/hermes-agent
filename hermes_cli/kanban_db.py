@@ -110,9 +110,16 @@ VALID_INITIAL_STATUSES = {"running", "blocked"}
 # Typed block reasons (routing in ``_route_block``); ``None`` = legacy un-typed.
 VALID_BLOCK_KINDS = {"dependency", "needs_input", "capability", "transient"}
 
-# Same-reason block -> unblock -> re-block cycles before routing to ``triage``.
+# Same-cause block -> unblock -> re-block cycles before routing to ``triage``.
 # Counts unblock recurrences, NOT dispatcher failures (``DEFAULT_FAILURE_LIMIT``).
 BLOCK_RECURRENCE_LIMIT = 2
+# Sticky blocks of ANY cause since the last completion before routing to ``triage``. A block
+# kind has four values, so kind alone cannot name a cause: a card that asks a second, different
+# question after its first was answered is progress, not a loop. This bounds a card whose
+# reasons never overlap enough to trip ``BLOCK_RECURRENCE_LIMIT``.
+BLOCK_TOTAL_LIMIT = 4
+# Token overlap (Jaccard) at or above which two block reasons name the same cause.
+BLOCK_SAME_CAUSE_OVERLAP = 0.3
 VALID_WORKSPACE_KINDS = {"scratch", "worktree", "dir"}
 
 
@@ -3180,9 +3187,13 @@ def block_task(
         if kind == "dependency" and _parents_satisfied(conn, task_id):
             kind = "needs_input"
             rekind_reason = "no_open_parent"
+        prev_reason, prior_blocks = _block_history(conn, task_id)
         new_status, event_kind, set_sql, params, payload = _route_block(
             kind, reason, source_status, prev_kind=_row_get(cur_row, "block_kind"),
             prev_recurrences=int(_row_get(cur_row, "block_recurrences") or 0),
+            # A wait on parents that are all done is one structural cause however it is worded.
+            same_cause=bool(rekind_reason) or _same_block_cause(prev_reason, reason),
+            prior_blocks=prior_blocks,
         )
         if rekind_reason:
             payload["requested_kind"] = requested_kind
@@ -3212,9 +3223,58 @@ def block_task(
     return True
 
 
+_STICKY_BLOCK_EVENT_KINDS = ("blocked", "block_loop_detected")
+_CAUSE_TOKEN_RE = re.compile(r"[^\W_]{3,}")
+
+
+def _block_history(conn: sqlite3.Connection, task_id: str) -> tuple[Optional[str], int]:
+    """``(reason of the latest sticky block, sticky blocks since the last completion)``.
+
+    Read from the event log, so it needs no column and covers cards blocked before the
+    loop breaker compared causes. ``completed`` is where :func:`complete_task` clears the
+    loop memory, so the count restarts there too.
+    """
+    since = conn.execute(
+        "SELECT COALESCE(MAX(id), 0) FROM task_events WHERE task_id = ? AND kind = 'completed'",
+        (task_id,),
+    ).fetchone()[0]
+    rows = conn.execute(
+        "SELECT payload FROM task_events WHERE task_id = ? AND id > ? AND kind IN (?, ?) ORDER BY id",
+        (task_id, since, *_STICKY_BLOCK_EVENT_KINDS),
+    ).fetchall()
+    reason, routed = None, 0
+    for row in rows:
+        try:
+            payload = json.loads(row["payload"] or "{}") or {}
+        except (TypeError, ValueError):
+            continue
+        # Only a block that went through ``_route_block`` is a cycle: a card created
+        # ``blocked`` or classified in place never left the work pool to get there.
+        if "source_status" in payload:
+            routed += 1
+        if "kind" in payload:
+            reason = payload.get("reason")
+    return (reason if isinstance(reason, str) else None), routed
+
+
+def _same_block_cause(prev_reason: Optional[str], reason: Optional[str]) -> bool:
+    """True when two block reasons name the same cause, by word overlap alone.
+
+    Deterministic on purpose (no model call inside a DB transition). A reason with no
+    comparable words -- missing, or too short to say anything -- cannot show the cause
+    changed, so the kind decides, as it did before reasons were compared.
+    """
+    a = set(_CAUSE_TOKEN_RE.findall((prev_reason or "").lower()))
+    b = set(_CAUSE_TOKEN_RE.findall((reason or "").lower()))
+    if not a or not b:
+        return True
+    return len(a & b) / len(a | b) >= BLOCK_SAME_CAUSE_OVERLAP
+
+
 def _route_block(
     kind: Optional[str], reason: Optional[str], source_status: str, *,
     prev_kind: Optional[str], prev_recurrences: int,
+    same_cause: bool = True, prior_blocks: int = 0,
 ) -> tuple[str, str, str, tuple, dict]:
     """``(new_status, event_kind, set_sql, params, payload)`` for :func:`block_task`.
 
@@ -3225,18 +3285,33 @@ def _route_block(
     (see :func:`block_task`). Every other kind counts unblock-loop
     recurrences: block_task only fires from running/ready (AFTER an unblock
     returned the task to the pool), so a stored ``block_kind`` equal to the
-    incoming one means blocked -> unblocked -> re-block for the same cause
-    (un-typed None compares equal to a prior un-typed block). At
+    incoming one AND a reason naming the same cause (*same_cause*, see
+    :func:`_same_block_cause`) means blocked -> unblocked -> re-block for the
+    same cause (un-typed None compares equal to a prior un-typed block). At
     ``BLOCK_RECURRENCE_LIMIT`` the task routes to ``triage`` for a human.
+
+    A re-block for a different cause restarts that count: the unblock did its
+    job and the worker reached the next gate. It still counts toward
+    ``BLOCK_TOTAL_LIMIT`` (*prior_blocks* + 1 sticky blocks since the last
+    completion), which bounds a worker that rewords one cause, or flips its
+    kind, on every cycle.
     """
     payload = {"reason": reason, "kind": kind, "source_status": source_status}
     if kind == "dependency":
         return "todo", "dependency_wait", "block_kind    = ?", (kind,), payload
-    recurrences = prev_recurrences + 1 if prev_kind == kind else 1
+    recurrences = prev_recurrences + 1 if prev_kind == kind and same_cause else 1
+    blocks = prior_blocks + 1
     set_sql = "block_kind    = ?,\n                       block_recurrences = ?"
-    payload = {"reason": reason, "kind": kind, "recurrences": recurrences, "source_status": source_status}
+    payload = {
+        "reason": reason, "kind": kind, "recurrences": recurrences, "blocks": blocks,
+        "source_status": source_status,
+    }
     if recurrences >= BLOCK_RECURRENCE_LIMIT:
-        payload["limit"] = BLOCK_RECURRENCE_LIMIT
+        payload.update(limit=BLOCK_RECURRENCE_LIMIT, trigger="same_cause")
+        return "triage", "block_loop_detected", set_sql, (kind, recurrences), payload
+    if blocks >= BLOCK_TOTAL_LIMIT:
+        # ``recurrences`` stays the same-cause count; ``blocks`` is what reached ``limit`` here.
+        payload.update(limit=BLOCK_TOTAL_LIMIT, trigger="total_blocks")
         return "triage", "block_loop_detected", set_sql, (kind, recurrences), payload
     return "blocked", "blocked", set_sql, (kind, recurrences), payload
 

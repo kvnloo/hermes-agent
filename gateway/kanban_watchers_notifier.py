@@ -459,10 +459,13 @@ def _fmt_block_loop_detected(ev, n) -> tuple:
     """
     kind = _payload(ev, "kind")
     decision = kind == "needs_input"
+    # The "Nx for the same cause" suffix is only true of the same-cause trigger; a card routed
+    # for its total number of blocks changed its reason between them.
+    same_cause = _payload(ev, "trigger") != "total_blocks"
     msg = t(
         "gateway.kanban.ping.triage", head=n.head,
         why=t("gateway.kanban.ping.triage_decision" if decision else "gateway.kanban.ping.triage_attention"),
-        recurrences=_clip(ev, "recurrences", "gateway.kanban.ping.triage_recurrences", 200),
+        recurrences=_clip(ev, "recurrences", "gateway.kanban.ping.triage_recurrences", 200) if same_cause else "",
         reason=_clip(ev, "reason", "gateway.kanban.ping.reason_suffix", 160),
     )
     return msg, None, None
