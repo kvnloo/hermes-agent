@@ -1702,7 +1702,10 @@ def check_respawn_guard(
     latest_outcome = latest_run["outcome"] if latest_run is not None else None
     # The rate-limit requeue stamp is never a blocker: step 1 above already decided every case where
     # the rate-limited run is still the latest one, so here it is stale (#119070).
+    from hermes_cli.kanban_pr_acceptance_store import PR_ACCEPTANCE_ERROR_PREFIX
+
     if (err and latest_outcome != "crashed" and _RATE_LIMIT_REQUEUE_STAMP not in err
+            and not err.startswith(PR_ACCEPTANCE_ERROR_PREFIX)
             and _RESPAWN_BLOCKER_RE.search(err)):
         return "blocker_auth"
 
@@ -1986,6 +1989,30 @@ def configured_max_in_progress() -> Optional[int]:
         ival = int(raw)
     except (TypeError, ValueError):
         return None
+    return ival if ival >= 1 else None
+
+
+# At most this many new workers per dispatch tick (``kanban.max_spawn_per_tick``).
+# After a gateway restart every ready card used to spawn in one tick (38-58);
+# the burst stalled the gateway loop past the workers' 20 s owner receipt and
+# the owner dropped them (S6 worker_lost). Cards over the cap stay ``ready``.
+DEFAULT_MAX_SPAWN_PER_TICK = 8
+
+
+def configured_max_spawn_per_tick() -> Optional[int]:
+    """``kanban.max_spawn_per_tick``: positive int = cap, ``0``/negative = no
+    per-tick cap, unset/invalid = :data:`DEFAULT_MAX_SPAWN_PER_TICK`."""
+    try:
+        from hermes_cli.config import load_config_readonly
+        raw = (load_config_readonly() or {}).get("kanban", {}).get("max_spawn_per_tick")
+    except Exception:
+        return DEFAULT_MAX_SPAWN_PER_TICK
+    if raw is None:
+        return DEFAULT_MAX_SPAWN_PER_TICK
+    try:
+        ival = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_SPAWN_PER_TICK
     return ival if ival >= 1 else None
 
 
@@ -2514,6 +2541,12 @@ def _tick_spawn_budget(
         remaining = max_in_progress - total_running
         if spawn_budget is None or spawn_budget > remaining:
             spawn_budget = remaining
+
+    # Per-tick cap: refill a large backlog over several ticks, never in one
+    # burst (S6). Only ever lowers the budget set by the caps above.
+    per_tick = configured_max_spawn_per_tick()
+    if per_tick is not None and (spawn_budget is None or spawn_budget > per_tick):
+        spawn_budget = per_tick
 
     # Memory-pressure guard: a static cap can't see the host's actual state.
     # critical -> spawn nothing this tick; elevated -> at most one new worker.
