@@ -347,3 +347,27 @@ def test_assigned_card_with_unresolvable_profile_is_auth_not_ambient(tmp_path, m
             "SELECT payload FROM task_events WHERE task_id=? AND kind='pr_acceptance'", (tid,)).fetchone()[0])
     assert receipt["classification"] == "auth"
     assert "'ghost'" in receipt["detail"] and "cannot be resolved" in receipt["detail"]
+
+
+def test_published_pr_object_is_read_by_url_not_infra(monkeypatch):
+    """Workers passed {"url": ..., "merge_commit": ...} as published_pr: re.fullmatch raised
+    TypeError, which the gate reported as "infra" on a merged green PR."""
+    from hermes_cli import kanban_pr_acceptance as acc
+    seen = []
+    monkeypatch.setattr(acc, "_assignee_profile_home", lambda a: None)
+
+    def fake_api(endpoint, **kw):
+        seen.append(endpoint)
+        raise acc._GateAuthError("stop here")  # past URL parsing is all this test needs
+    monkeypatch.setattr(acc, "_api", fake_api)
+    obj = {"url": "https://github.com/acme/repo/pull/7", "merge_commit": "a" * 40}
+    receipt = acc.collect_acceptance("acme/repo", obj)
+    assert seen == ["graphql"] and receipt["classification"] == "auth"
+
+
+@pytest.mark.parametrize("bad", [{"merge_commit": "a" * 40}, 7, ["https://github.com/acme/repo/pull/7"]])
+def test_non_string_published_pr_is_missing_with_actionable_detail(bad):
+    from hermes_cli import kanban_pr_acceptance as acc
+    receipt = acc.collect_acceptance("acme/repo", bad)
+    assert receipt["classification"] == "missing" and not receipt["ok"]
+    assert "URL string" in receipt["detail"]
