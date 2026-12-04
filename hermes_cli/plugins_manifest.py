@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple, Union
 
-from utils import fast_safe_load
+from utils import cached_safe_load_text, fast_safe_load
 from hermes_cli.plugin_capabilities import parse_declared_capabilities as _parse_declared_capabilities
 from hermes_cli.plugin_identity import tree_key
 
@@ -596,7 +596,7 @@ def parse_manifest_file(
             logger.warning("ruamel.yaml not installed – cannot load %s", manifest_file)
             return None
         text = manifest_file.read_text(encoding="utf-8-sig")
-        data = fast_safe_load(text) or {}
+        data = cached_safe_load_text(text) or {}
         if not isinstance(data, Mapping):
             logger.warning("Failed to parse %s: top level must be a mapping, got %s (#14066)",
                            manifest_file, type(data).__name__)
