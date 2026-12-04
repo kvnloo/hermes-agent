@@ -864,7 +864,8 @@ DEFAULT_CONFIG = {
                                       # floored at 0.75 (raise-only) so compaction
                                       # doesn't fire with half the window still free;
                                       # set this above 0.75 to override the floor.
-        "threshold_tokens": None,     # absolute token cap — when set, compression
+        "threshold_tokens": None,     # None = auto: 140000 on windows >= 512K, ratio
+                                      # only below. Absolute token cap — when set, compression
                                       # triggers at the lower of the ratio-based
                                       # threshold and this token count. Clamped to
                                       # the model's context length at apply-time.
@@ -894,7 +895,8 @@ DEFAULT_CONFIG = {
                                       # (e.g. 6) for tool-schema-heavy sessions where 3
                                       # rounds cannot clear the request estimate.
                                       # Validated >= 1, hard-capped at 10.
-        "proactive_prune_tokens": 0,  # opt-in trigger (tokens) for the deterministic,
+        "proactive_prune_tokens": None,  # None = auto: 80000 on windows >= 512K, off
+                                      # below; 0 = explicitly off. Trigger (tokens) for the deterministic,
                                       # no-LLM tool-result prune, run independently of
                                       # `threshold` above. On large-window models
                                       # `threshold` (≈50% of the window) rarely fires,

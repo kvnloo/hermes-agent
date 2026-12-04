@@ -2224,7 +2224,8 @@ class TestThresholdTokensCap:
                 "model-a", threshold_percent=0.50, quiet_mode=True,
             )
             _ = comp.context_length
-        assert comp.threshold_tokens == 500_000
+        # 1M window: the ratio gives 500K, the unset-cap default (140K) is lower.
+        assert comp.threshold_tokens == 140_000
         assert comp.threshold_tokens_cap is None
 
 
@@ -2240,7 +2241,7 @@ class TestThresholdTokensCap:
                 threshold_tokens_cap=0,
             )
             assert comp0.threshold_tokens_cap is None
-            assert comp0.threshold_tokens == 500_000
+            assert comp0.threshold_tokens == 140_000  # falls back to the 1M default
 
             comp_neg = ContextCompressor(
                 "model-a", threshold_percent=0.50, quiet_mode=True,
