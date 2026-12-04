@@ -2377,6 +2377,11 @@ def cmd_dashboard(args):
     _headless_backend = getattr(args, "headless_backend", False)
     _ssh_owner_nonce = _dashboard_validate_serve_args(args, _headless_backend, _token_file)
     _dashboard_sanitize_desktop_env(_headless_backend)
+    # Before routing (its re-exec inherits os.environ): a dashboard started from a Kanban worker's
+    # terminal must not fence the main sessions it hosts.
+    from agent.delegation_context import drop_worker_lineage_env
+    if _dropped := drop_worker_lineage_env(os.environ):
+        print(f"hermes dashboard: ignoring inherited Kanban worker env ({', '.join(_dropped)})", file=sys.stderr)
 
     _attach_to_host_backend(args, _headless_backend)
     _route_named_profile_dashboard(args, _headless_backend, _ssh_owner_nonce, _token_file)
