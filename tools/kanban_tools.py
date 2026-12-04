@@ -23,7 +23,7 @@ from tools.kanban_tools_schemas import (
     KANBAN_ATTACH_SCHEMA,
     KANBAN_ATTACH_URL_SCHEMA, KANBAN_ATTACHMENTS_SCHEMA, KANBAN_BLOCK_SCHEMA, KANBAN_COMMENT_SCHEMA,
     KANBAN_COMPLETE_SCHEMA, KANBAN_CREATE_SCHEMA, KANBAN_HEARTBEAT_SCHEMA, KANBAN_LINK_SCHEMA,
-    KANBAN_LIST_SCHEMA, KANBAN_REQUEST_CHANGES_SCHEMA, KANBAN_REQUEST_REVIEW_SCHEMA,
+    KANBAN_LIST_SCHEMA, KANBAN_QUESTION_SCHEMA, KANBAN_REQUEST_CHANGES_SCHEMA, KANBAN_REQUEST_REVIEW_SCHEMA,
     KANBAN_SCHEDULE_SCHEMA, KANBAN_SHOW_SCHEMA, KANBAN_UNBLOCK_SCHEMA)
 
 logger = logging.getLogger(__name__)
@@ -148,6 +148,9 @@ def _persisted_identity() -> str:
     from hermes_cli.profiles import current_profile_name
 
     return current_profile_name("worker") or "worker"
+
+
+from tools import kanban_reflect as kr  # noqa: E402
 
 
 def _kanban_handler(tool_name: str) -> Callable:
@@ -815,9 +818,17 @@ def _handle_block(args: dict, **kw) -> str:
     reason = _redact(
         _require_text(args, "reason", "reason is required — explain what input you need"))
     kind = args.get("kind")
+    gate = args.get("gate")
+    _check(gate is None or gate in kr.GATES, f"gate must be one of {list(kr.GATES)} (or omit it)")
     with _board(args.get("board")) as (kb, conn):
         _check(kind is None or kind in kb.VALID_BLOCK_KINDS,
                f"kind must be one of {sorted(kb.VALID_BLOCK_KINDS)} (or omit it)")
+        if kind in kr.ENV_BLOCK_KINDS and gate is None:
+            repeats = kr.prior_occurrences(conn, tid, kr.signature(reason))
+            _check(not repeats,
+                   f"this failure already hit {', '.join(repeats[:5])}. Read their threads for the "
+                   f"recorded fix, then call kanban_question to keep working. Block only for one "
+                   f"of the owner's gates (pass gate=...).")
         # The goal loop treats ANY blocked status as terminal, so kanban_block
         # would be an escape hatch around the completion judge: goal_mode tasks
         # may only block on genuine external blockers.
@@ -847,6 +858,27 @@ def _handle_block(args: dict, **kw) -> str:
                 "instead of parking in todo where the dispatcher would respawn it."
             )
         return _ok_landed(kb, conn, tid, "blocked", **extra)
+
+
+@_kanban_handler("kanban_question")
+def _handle_question(args: dict, **kw) -> str:
+    """Record a failure reflection on the card and its orchestrator. The run continues."""
+    tid = _worker_guard("kanban_question", args)
+    fired = _redact(_require_text(args, "fired"))
+    question = _redact(_require_text(args, "question"))
+    next_step = _redact(_require_text(args, "next_step"))
+    owner = _redact_opt(args.get("owner") or None)
+    with _board(args.get("board")) as (kb, conn):
+        sig = kr.signature(fired)
+        seen_on = kr.prior_occurrences(conn, tid, sig)
+        body = kr.format_question(
+            sig=sig, fired=fired, question=question, next_step=next_step,
+            owner=owner, gate=None, seen_on=seen_on)
+        author = _persisted_identity()
+        targets = [tid, *kr.orchestrator_ids(conn, tid)]
+        for target in targets:
+            kb.add_comment(conn, target, author=author, body=body)
+        return _ok(task_id=tid, signature=sig, seen_before=seen_on, asked=targets[1:], status="running")
 
 
 @_kanban_handler("kanban_schedule")
@@ -1297,6 +1329,7 @@ _TOOLS = (
     ("kanban_list", KANBAN_LIST_SCHEMA, _handle_list, "📋"),
     ("kanban_complete", KANBAN_COMPLETE_SCHEMA, _handle_complete, "✔"),
     ("kanban_block", KANBAN_BLOCK_SCHEMA, _handle_block, "⏸"),
+    ("kanban_question", KANBAN_QUESTION_SCHEMA, _handle_question, "❓"),
     ("kanban_schedule", KANBAN_SCHEDULE_SCHEMA, _handle_schedule, "⏰"),
     ("kanban_request_review", KANBAN_REQUEST_REVIEW_SCHEMA, _handle_request_review, "👀"),
     ("kanban_request_changes", KANBAN_REQUEST_CHANGES_SCHEMA, _handle_request_changes, "↩"),

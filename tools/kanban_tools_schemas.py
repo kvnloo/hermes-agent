@@ -195,8 +195,44 @@ KANBAN_BLOCK_SCHEMA = _schema(
                 "The others surface to a human. Omit only if none apply."
             ),
         },
+        "gate": {
+            "type": "string",
+            "enum": [
+                "money", "secrets", "sudo", "delete_outside_sandbox",
+                "push_to_main", "post_as_owner", "copy_over_5gb",
+            ],
+            "description": (
+                "Set when the next step is one of the owner's gates. Without "
+                "it, a capability/transient block that repeats an earlier "
+                "card's failure is refused: use kanban_question instead."
+            ),
+        },
     },
     ["reason"],
+)
+
+KANBAN_QUESTION_SCHEMA = _schema(
+    "kanban_question",
+    (
+        "Hit a wall? Reflect and keep working. Records what fired, who owns "
+        "it, whether another card already hit it, and your question, on this "
+        "card and on the orchestrator that created it. The run continues; "
+        "nothing pages a human. Use this instead of kanban_block unless the "
+        "next step is one of the owner's gates (money, secrets, sudo, delete "
+        "outside the sandbox, push to main, post as the owner, copy over "
+        "5 GB). The result lists other cards that hit the same failure: "
+        "read their threads for the recorded fix before you try another."
+    ),
+    {
+        "task_id": _prop("string", _DESC_TASK_ID_DEFAULT),
+        "fired": _prop("string", "The exact error or refusal you saw."),
+        "owner": _prop("string", (
+            "The component that owns it: hook, sandbox profile, policy file "
+            "and line, or host.")),
+        "question": _prop("string", "What the orchestrator should decide or fix."),
+        "next_step": _prop("string", "What you do meanwhile on the nearest allowed path."),
+    },
+    ["fired", "question", "next_step"],
 )
 
 KANBAN_SCHEDULE_SCHEMA = _schema(
