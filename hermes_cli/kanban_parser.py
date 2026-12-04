@@ -9,6 +9,7 @@ records and arguments is the order argparse renders in ``--help``.
 from __future__ import annotations
 
 import argparse
+import re
 
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_dispatch as kbd
@@ -74,8 +75,28 @@ def _triage_sweep_args(verb: str, Verb: str, noun: str):
     )
 
 
+_TASK_ID_SHAPE = re.compile(r"t_[0-9a-f]{4,}")
+
+
+class _BulkIdsAction(argparse.Action):
+    """``--ids`` is greedy, so ``schedule t_a --ids t_b t_c "why"`` used to file the reason as one more
+    id: every card was parked with ``reason: null`` (12-02: 229 cards). Tokens from the first one that is
+    not a task id onward are appended to the positional ``reason`` (merged in ``kanban_command``)."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        values = list(values or [])
+        cut = next((i for i, v in enumerate(values) if not _TASK_ID_SHAPE.fullmatch(v)), len(values))
+        ids, tail = values[:cut], values[cut:]
+        if not ids:
+            parser.error(f"{option_string} needs at least one task id (t_xxxxxxxx); got {tail[0]!r}")
+        setattr(namespace, self.dest, (getattr(namespace, self.dest, None) or []) + ids)
+        if tail:  # argparse fills the positional ``reason`` after this runs; kanban_command merges it
+            namespace._bulk_reason_tail = list(getattr(namespace, "_bulk_reason_tail", None) or []) + tail
+
+
 def _bulk_ids(verb: str):
-    return _arg("--ids", nargs="+", help=f"Additional task ids to {verb} with the same reason (bulk mode)")
+    return _arg("--ids", nargs="+", action=_BulkIdsAction,
+                help=f"Additional task ids to {verb} with the same reason (bulk mode)")
 
 
 _TASK_ID = _arg("task_id")
