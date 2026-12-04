@@ -347,3 +347,61 @@ def test_assigned_card_with_unresolvable_profile_is_auth_not_ambient(tmp_path, m
             "SELECT payload FROM task_events WHERE task_id=? AND kind='pr_acceptance'", (tid,)).fetchone()[0])
     assert receipt["classification"] == "auth"
     assert "'ghost'" in receipt["detail"] and "cannot be resolved" in receipt["detail"]
+
+
+def test_published_pr_object_is_read_by_url_not_infra(monkeypatch):
+    """Workers passed {"url": ..., "merge_commit": ...} as published_pr: re.fullmatch raised
+    TypeError, which the gate reported as "infra" on a merged green PR."""
+    from hermes_cli import kanban_pr_acceptance as acc
+    seen = []
+    monkeypatch.setattr(acc, "_assignee_profile_home", lambda a: None)
+
+    def fake_api(endpoint, **kw):
+        seen.append(endpoint)
+        raise acc._GateAuthError("stop here")  # past URL parsing is all this test needs
+    monkeypatch.setattr(acc, "_api", fake_api)
+    obj = {"url": "https://github.com/acme/repo/pull/7", "merge_commit": "a" * 40}
+    receipt = acc.collect_acceptance("acme/repo", obj)
+    assert seen == ["graphql"] and receipt["classification"] == "auth"
+
+
+def test_complete_task_binds_a_published_pr_object_by_url(tmp_path, monkeypatch):
+    """Through complete_task: an object-shaped published_pr completes the card and binds
+    the contract to the PR URL string, as the URL form does."""
+    from hermes_cli import kanban_pr_acceptance as acc
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    kb.init_db()
+    sha = "a" * 40
+    run = {"id": 42, "name": "required", "head_sha": sha, "app": {"id": 1},
+           "status": "completed", "conclusion": "success", "html_url": "https://github.com/acme/repo/actions/runs/42"}
+
+    def fake_api(endpoint, **kw):
+        if endpoint == "graphql":
+            return {"data": {"repository": {"pullRequest": {
+                "headRefOid": sha, "baseRefName": "main", "state": "MERGED",
+                "baseRef": {"branchProtectionRule": {"requiredStatusChecks": [
+                    {"context": "required", "app": {"databaseId": 1}}]}}}}}}
+        if "/check-runs" in endpoint:
+            return [{"total_count": 1, "check_runs": [run]}]
+        if "/pulls/" in endpoint:
+            return {"head": {"sha": sha}, "base": {"ref": "main"}, "state": "closed", "merged": True}
+        return [[]]  # rules/branches and statuses
+    monkeypatch.setattr(acc, "_api", fake_api)
+    url = "https://github.com/acme/repo/pull/7"
+    with connect() as conn:
+        tid = kb.create_task(conn, title="Publish", completion_contract="acme/repo")
+        assert kb.complete_task(conn, tid, result="done",
+                                metadata={"published_pr": {"url": url, "merge_commit": "b" * 40}})
+        task = kb.get_task(conn, tid)
+        assert task.status == "done" and task.completion_contract == url
+        receipt = json.loads(conn.execute(
+            "SELECT payload FROM task_events WHERE task_id=? AND kind='pr_acceptance'", (tid,)).fetchone()[0])
+        assert receipt["classification"] == "success" and receipt["pr_url"] == url
+
+
+@pytest.mark.parametrize("bad", [{"merge_commit": "a" * 40}, 7, ["https://github.com/acme/repo/pull/7"]])
+def test_non_string_published_pr_is_missing_with_actionable_detail(bad):
+    from hermes_cli import kanban_pr_acceptance as acc
+    receipt = acc.collect_acceptance("acme/repo", bad)
+    assert receipt["classification"] == "missing" and not receipt["ok"]
+    assert "URL string" in receipt["detail"]
