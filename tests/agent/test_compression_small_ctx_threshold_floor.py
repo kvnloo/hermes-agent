@@ -45,7 +45,8 @@ class TestSmallContextThresholdFloor:
         # small -> large: back to the configured 50%
         comp.update_model("big", 1_000_000)
         assert comp.threshold_percent == 0.50
-        assert comp.threshold_tokens == 500_000
+        # ratio gives 500K; the >=512K absolute default (140K) is lower and wins
+        assert comp.threshold_tokens == 140_000
         # large -> small: floor re-applies
         comp.update_model("small", 200_000)
         assert comp.threshold_percent == 0.75

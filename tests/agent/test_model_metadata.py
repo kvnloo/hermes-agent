@@ -1759,6 +1759,7 @@ class TestMoAContextLength:
                 provider="moa",
                 threshold_percent=0.50,
                 quiet_mode=True,
+                threshold_tokens_cap=configured_context,  # opt out of the >=512K default
             )
 
         assert compressor.context_length == configured_context

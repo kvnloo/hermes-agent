@@ -1343,6 +1343,10 @@ _MAX_KEEP_TOOL_IMAGES = 3
 # eats most of the reclaimed headroom, so compaction re-fires every 1-2
 # turns and the session spends most of its wall-clock summarizing.
 _SMALL_CTX_WINDOW_LIMIT = 512_000
+# Windows >= the limit rarely reach the ratio threshold (50% of 1M = 500K), so
+# unset compression keys get absolute defaults there.
+_LARGE_CTX_DEFAULT_THRESHOLD_TOKENS = 140_000
+_LARGE_CTX_DEFAULT_PROACTIVE_PRUNE_TOKENS = 80_000
 _SMALL_CTX_THRESHOLD_PERCENT = 0.75
 
 
@@ -3260,6 +3264,13 @@ class ContextCompressor(ContextEngine):
             return None
         return ivalue if ivalue > 0 else None
 
+    def _effective_proactive_prune_tokens(self) -> int:
+        if self.proactive_prune_tokens is None:
+            if self.context_length >= _SMALL_CTX_WINDOW_LIMIT:
+                return _LARGE_CTX_DEFAULT_PROACTIVE_PRUNE_TOKENS
+            return 0
+        return max(0, self.proactive_prune_tokens)
+
     @staticmethod
     def _coerce_threshold_tokens_cap(value: Any) -> int | None:
         """Normalize a threshold_tokens cap to a positive int or None.
@@ -3285,8 +3296,11 @@ class ContextCompressor(ContextEngine):
         is clamped to the current context length so a cap larger than
         the model's window is a no-op (the ratio-based threshold wins).
         """
-        if self.threshold_tokens_cap is not None and self.threshold_tokens_cap > 0:
-            _effective_cap = min(self.threshold_tokens_cap, self.context_length)
+        _cap = self.threshold_tokens_cap
+        if _cap is None and self.context_length >= _SMALL_CTX_WINDOW_LIMIT:
+            _cap = _LARGE_CTX_DEFAULT_THRESHOLD_TOKENS
+        if _cap is not None and _cap > 0:
+            _effective_cap = min(_cap, self.context_length)
             if _effective_cap < self.threshold_tokens:
                 self.threshold_tokens = _effective_cap
 
@@ -3380,7 +3394,7 @@ class ContextCompressor(ContextEngine):
         max_tokens: int | None = None,
         model_thresholds: dict[str, float] | None = None,
         threshold_tokens_cap: Any = None,
-        proactive_prune_tokens: int = 0,
+        proactive_prune_tokens: int | None = 0,
         proactive_prune_min_result_chars: int = 8000,
         proactive_prune_min_reclaim_tokens: int = 4096,
         min_tail_user_messages: int = 1,
@@ -3420,7 +3434,10 @@ class ContextCompressor(ContextEngine):
         self.protect_last_n = protect_last_n
         # Proactive tool-result pruning (cost-oriented; runs INDEPENDENTLY of the
         # full-compression trigger, via prune_tool_results_only()). 0 = disabled.
-        self.proactive_prune_tokens = int(proactive_prune_tokens or 0)
+        # None = auto (80K on windows >= 512K, off elsewhere); 0 = explicitly off.
+        self.proactive_prune_tokens = (
+            None if proactive_prune_tokens is None else int(proactive_prune_tokens)
+        )
         # Floor the summarize threshold at 200 chars (matching
         # _prune_old_tool_results' dedup floor). Below ~200 a generated summary
         # can be longer than the floor it replaces, so Pass 2 would re-summarize
@@ -4363,9 +4380,10 @@ class ContextCompressor(ContextEngine):
         Returns ``(messages, 0)`` — the input object — when disabled, below
         the trigger, or when the reclaim gate rejects the commit.
         """
-        if self.proactive_prune_tokens <= 0:
+        prune_tokens = self._effective_proactive_prune_tokens()
+        if prune_tokens <= 0:
             return messages, 0
-        if current_tokens is not None and current_tokens < self.proactive_prune_tokens:
+        if current_tokens is not None and current_tokens < prune_tokens:
             return messages, 0
         # Nothing to reclaim until there are messages outside the protected tail.
         if len(messages) <= self.protect_last_n + self._protect_head_size(messages) + 1:
@@ -4408,7 +4426,7 @@ class ContextCompressor(ContextEngine):
         # interval before another cache-breaking rewrite.
         runway = max(
             reclaimed,
-            self.proactive_prune_tokens,
+            prune_tokens,
             self.proactive_prune_min_reclaim_tokens,
         )
         next_rearm_tokens = after + runway

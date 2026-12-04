@@ -2244,8 +2244,10 @@ def init_agent(
     # Opt-in proactive tool-result prune trigger (0 = disabled — the
     # default, so an unset key is behavior-neutral).  Negative values are
     # treated as disabled rather than erroring.
-    compression_proactive_prune_tokens = max(
-        0, _parse_prune_int(_compression_cfg.get("proactive_prune_tokens", 0), 0)
+    # Unset/None = auto (80K on windows >= 512K); 0 = explicitly off.
+    _prune_raw = _compression_cfg.get("proactive_prune_tokens")
+    compression_proactive_prune_tokens = (
+        None if _prune_raw is None else max(0, _parse_prune_int(_prune_raw, 0))
     )
     compression_proactive_prune_min_chars = _parse_prune_int(
         _compression_cfg.get("proactive_prune_min_result_chars", 8000), 8000
