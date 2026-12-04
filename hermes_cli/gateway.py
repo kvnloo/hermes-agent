@@ -4471,7 +4471,11 @@ def run_gateway(verbose: int = 0, quiet: bool = False, replace: bool = False, fo
     )
     _atexit.register(lambda: _exit_diag("atexit.hook", sys_exc=repr(sys.exc_info())))
 
-    _respawn_storm_backoff()
+    # A client-started --idle-exit gateway is a fresh on-demand start (one per CLI run that found
+    # no gateway), not a supervisor respawn: scripted ``hermes chat -q`` bursts must not trip the
+    # breaker and sleep 10-320 s before serving, nor inflate the count a real supervisor storm uses.
+    if not idle_exit:
+        _respawn_storm_backoff()
 
     def _hard_exit_after_gateway_teardown(code: int) -> None:
         # gateway.run.main()'s wedge-proof exit: finalization would join non-daemon threads (cron jobs).
