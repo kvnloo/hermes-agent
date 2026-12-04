@@ -142,6 +142,10 @@ async def standalone_lifespan(app: "FastAPI"):
     pty_reaper_task = asyncio.create_task(run_reaper(PTY_REGISTRY))
     # Periodic authenticated self-test feeding the ``dashboard`` component on /api/status.
     selftest_task = asyncio.create_task(_dashboard_selftest_loop())
+    from hermes_cli.dashboard_memprobe import maybe_start as _memprobe_start
+    _memprobe_start()
+    from hermes_cli.dashboard_memory_guard import maybe_start as _memguard_start
+    _memguard_start()
     # Live auto-archive timer, independent of list requests.
     auto_archive_task = asyncio.create_task(_auto_archive_ticker_loop())
 
