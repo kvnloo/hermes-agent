@@ -3227,6 +3227,7 @@ def request_review(
     conn: sqlite3.Connection, task_id: str, *, summary: Optional[str] = None,
     metadata: Optional[dict] = None, reviewer: Optional[str] = None,
     expected_run_id: Optional[int] = None, force: bool = False, with_reason: bool = False,
+    ready_snapshot: Optional[tuple[Optional[str], Optional[int]]] = None,
 ):
     """``running``/``ready`` -> ``review``; never touches block recurrence accounting.
 
@@ -3244,6 +3245,14 @@ def request_review(
     upload. A declared artifact that cannot be preserved raises
     :class:`ArtifactPreservationError`, rolling the whole transition back: the
     task stays ``running`` and retryable, with no attachments and no event.
+
+    ``ready_snapshot=(assignee, current_run_id)`` is a compare-and-swap for an
+    out-of-run caller that read a ``ready`` card (and possibly assigned it):
+    the handoff is refused unless the card is still ``ready`` with exactly that
+    assignee and run. It closes the claim-before-spawn window, where the
+    dispatcher has claimed the card but not yet recorded ``worker_pid``, so
+    ``_claim_is_live`` is False and the live-claim fence would let the caller
+    steal the run the dispatcher is about to spawn a worker on.
     """
 
     def _ret(ok: bool, reason: Optional[str] = None):
@@ -3269,6 +3278,11 @@ def request_review(
             ).fetchone()
             if trow is None:
                 return _ret(False, "task not found")
+            if ready_snapshot is not None and not (
+                trow["status"] == "ready"
+                and (trow["assignee"], trow["current_run_id"]) == tuple(ready_snapshot)
+            ):
+                return _ret(False, "card changed since submit read it (claimed or reassigned)")
             # Refuse to clear a live worker's claim without proof of ownership
             # (expected_run_id) or an explicit human override (force=True);
             # the same fence as complete_task (_claim_is_live).
