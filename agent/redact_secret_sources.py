@@ -152,6 +152,28 @@ def publish_secret_source_values(hermes_home: str | Path, values: dict[str, str]
             _VALUES_BY_HOME.pop(key, None)
 
 
+OWNER_ORIGIN = "owner"
+
+
+def adopt_registered_values(hermes_home: str | Path, values: list[str]) -> None:
+    """Register exact values another process already classified (``secret_source_values`` there).
+
+    A managed worker never resolves secret sources itself (``load_hermes_dotenv`` and
+    ``hydrate_profile_secret_sources`` return early under a bound worker config), so without this its
+    tool results are scrubbed against an empty registry while the env it inherited carries the values.
+    The owner hands its registered set over the private bootstrap pipe; nothing is re-classified.
+    """
+    from hermes_constants import hermes_home_key
+
+    exact = tuple(sorted({v for v in values if isinstance(v, str) and v}, key=len, reverse=True))
+    key = (hermes_home_key(hermes_home), OWNER_ORIGIN)
+    with _LOCK:
+        if exact:
+            _VALUES_BY_HOME[key] = exact
+        else:
+            _VALUES_BY_HOME.pop(key, None)
+
+
 def _registered(key: tuple[str, str]) -> tuple[str, ...]:
     entry = _VALUES_BY_HOME.get(key, ())
     while isinstance(entry, _Applied):

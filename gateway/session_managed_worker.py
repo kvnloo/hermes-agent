@@ -95,9 +95,25 @@ def _bootstrap(authority, ref, row, policy, scope, text=None):
             'policy': asdict(hydrated), 'api_key': route_launch_key(authority, policy, config),
             'text': row['payload']['text'] if text is None else text, 'route': live.route,
             **({'attachments_v1': row['payload']['attachments_v1']} if 'attachments_v1' in row['payload'] else {}),
+            **({'redact_v1': redact} if (redact := _registered_secret_values(authority.profile_id)) else {}),
             'user_id': live.source.user_id, 'chat_id': live.source.chat_id,
             'turn_author': row_turn_author(policy, row),
             'safe_mode': policy.safe_mode, 'ignore_user_config': policy.ignore_user_config}
+
+
+def _registered_secret_values(home):
+    """The owning profile's exact-value redaction set, for the worker to adopt.
+
+    The worker resolves no secret source of its own (its config is the frozen snapshot), yet its
+    environment carries what this owner's sources applied; without the set every tool result it
+    builds is scrubbed against an empty registry. Hydrating first also covers a source added to the
+    profile after this gateway started (once per home on success, fail-open like every other path).
+    """
+    from agent.redact_secret_sources import secret_source_values
+    from hermes_cli.env_loader import hydrate_profile_secret_sources
+    from hermes_constants import hermes_home_key
+    hydrate_profile_secret_sources(home)
+    return secret_source_values(hermes_home_key(home))
 
 
 def _worker_config(authority, policy):

@@ -115,7 +115,10 @@ def encode_frame(frame):
 
 
 def validate_bootstrap(frame):
-    if set(frame) - {'attachments_v1'} != BOOTSTRAP_FIELDS or frame['version'] != 1:
+    if set(frame) - {'attachments_v1', 'redact_v1'} != BOOTSTRAP_FIELDS or frame['version'] != 1:
+        raise ValueError('invalid_managed_worker_bootstrap')
+    redact = frame.get('redact_v1', [])
+    if not isinstance(redact, list) or not all(isinstance(v, str) and v for v in redact):
         raise ValueError('invalid_managed_worker_bootstrap')
     scope = frame['scope']
     fields = {'profile_id', 'session_id', 'execution_id', 'generation', 'pid', 'birth', 'secret', 'epoch'}
@@ -409,6 +412,10 @@ def execute(frame, channel, controls_in=None):
     # The owner RPC below imports gateway/config modules (hermes_cli.config, providers,
     # hermes_cli.plugins) transitively; the policy must already be frozen when they load.
     bind_worker_policy(frame)
+    # Before any tool can run: this process resolves no secret source, so the owner's exact-value
+    # set is the only registry its tool results are scrubbed against.
+    from agent.redact_secret_sources import adopt_registered_values
+    adopt_registered_values(frame['home'], frame.get('redact_v1', []))
     from agent.runtime_session_store import RuntimeSessionStore, WorkerRPC
     scope = dict(frame['scope'])
     # This process serves exactly one turn of one profile: bind it as the runtime scope. The
