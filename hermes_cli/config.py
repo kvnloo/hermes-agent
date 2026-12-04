@@ -3529,8 +3529,9 @@ def _platform_plugin_manifests(home: Optional[Path] = None, source: PlatformMani
                 skipped.append(dir_name)
             continue
         try:
+            from utils import cached_safe_load_text
             with open(manifest_path, "r", encoding="utf-8-sig") as f:
-                manifest = fast_safe_load(f) or {}
+                manifest = cached_safe_load_text(f.read()) or {}
         except OSError as exc:
             if strict and not require_kind:
                 raise

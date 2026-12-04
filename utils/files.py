@@ -916,6 +916,96 @@ def fast_safe_load(stream: Any) -> Any:
     return yaml.safe_load(stream)
 
 
+# Plugin manifests are parsed at import by every process that loads the tool registry (55 plugin.yaml
+# files, most of them twice by different readers: ~75 ms of ruamel per `import run_agent`). Parses of
+# small documents are memoized by the document text itself, in process and in one JSON file under
+# HERMES_HOME/cache shared by every process: a key is the text's digest plus the parser's identity, so
+# an edited manifest is a different key and nothing can go stale. Only JSON-exact results are kept;
+# every call returns a fresh copy, and a parse error is never cached (it re-raises on the next call).
+_TEXT_PARSE_MAX_DOC = 64 * 1024
+_TEXT_PARSE_MAX_ENTRIES = 2048
+_TEXT_PARSE_FORMAT = 1
+_TEXT_PARSES: dict[str, Any] = {}
+_TEXT_PARSE_STATE: dict[str, Any] = {"loaded": False, "dirty": 0, "path": None, "atexit": False}
+_TEXT_PARSE_LOCK = threading.Lock()
+
+
+def _text_parse_cache_path() -> Path | None:
+    try:
+        from ruamel.yaml import __version__ as ruamel_version
+        from hermes_constants import get_hermes_home
+        parser = hashlib.sha256(Path(yaml.__file__).read_bytes() + str(ruamel_version).encode()).hexdigest()[:12]
+        return get_hermes_home() / "cache" / f"yaml-text-parses-v{_TEXT_PARSE_FORMAT}-{parser}.json"
+    except Exception:  # no resolvable HERMES_HOME or parser source: memo in process only
+        return None
+
+
+def _text_parse_load_locked() -> None:
+    _TEXT_PARSE_STATE["loaded"] = True
+    path = _TEXT_PARSE_STATE["path"] = _text_parse_cache_path()
+    if path is None:
+        return
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(stored, dict):
+        for key, value in stored.items():
+            _TEXT_PARSES.setdefault(key, value)
+
+
+def flush_text_parse_cache() -> None:
+    """Persist new memoized parses (merged with what other processes stored). Safe to call any time."""
+    with _TEXT_PARSE_LOCK:
+        path = _TEXT_PARSE_STATE["path"]
+        if not _TEXT_PARSE_STATE["dirty"] or path is None:
+            return
+        merged: dict[str, Any] = {}
+        try:
+            on_disk = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(on_disk, dict):
+                merged.update(on_disk)
+        except (OSError, ValueError):
+            pass
+        merged.update(_TEXT_PARSES)
+        if len(merged) > _TEXT_PARSE_MAX_ENTRIES:
+            merged = dict(_TEXT_PARSES)
+        _TEXT_PARSE_STATE["dirty"] = 0
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_json_write(path, merged, indent=None)
+    except Exception as exc:
+        logger.debug("yaml text-parse cache write failed: %s", exc)
+
+
+def cached_safe_load_text(text: str) -> Any:
+    """``fast_safe_load(text)``, parsed once per distinct small *text* across processes (a fresh copy)."""
+    if not isinstance(text, str) or len(text) > _TEXT_PARSE_MAX_DOC:
+        return fast_safe_load(text)
+    key = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    with _TEXT_PARSE_LOCK:
+        if not _TEXT_PARSE_STATE["loaded"]:
+            _text_parse_load_locked()
+        if key in _TEXT_PARSES:
+            return json.loads(json.dumps(_TEXT_PARSES[key]))
+    data = fast_safe_load(text)
+    try:
+        exact = json.loads(json.dumps(data)) == data
+    except (TypeError, ValueError, RecursionError):
+        exact = False
+    if exact:
+        with _TEXT_PARSE_LOCK:
+            if len(_TEXT_PARSES) >= _TEXT_PARSE_MAX_ENTRIES:
+                _TEXT_PARSES.clear()
+            _TEXT_PARSES[key] = json.loads(json.dumps(data))
+            _TEXT_PARSE_STATE["dirty"] += 1
+            if _TEXT_PARSE_STATE["path"] is not None and not _TEXT_PARSE_STATE["atexit"]:
+                import atexit
+                atexit.register(flush_text_parse_cache)
+                _TEXT_PARSE_STATE["atexit"] = True
+    return data
+
+
 _YAML_FILE_CACHE: dict = {}
 _YAML_FILE_CACHE_LOCK = threading.Lock()
 
