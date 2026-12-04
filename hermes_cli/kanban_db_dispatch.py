@@ -87,6 +87,10 @@ class DispatchResult:
     """Unassigned task ids that had ``kanban.default_assignee`` applied this
     tick before spawning, so telemetry/CLI/dashboard can show the dispatcher
     acting on the fallback rule rather than explicit assignments."""
+    skipped_heavy_memory: list[str] = field(default_factory=list)
+    """Heavy/local-tagged ready cards deferred because macOS memory
+    pressure is yellow (light/io cards still spawn)."""
+    heavy_paused: bool = False
     skipped_nonspawnable: list[str] = field(default_factory=list)
     """Ready task ids whose assignee names a control-plane lane (e.g. a Claude
     Code terminal like ``orion-cc``), not a Hermes profile. Expected steady-state
@@ -2040,6 +2044,7 @@ def _tick_spawn_budget(
     max_spawn: Optional[int],
     max_in_progress: Optional[int],
     board: Optional[str],
+    dry_run: bool = False,
 ) -> tuple[bool, Optional[int]]:
     """``(may_spawn, spawn_budget)`` for this tick; ``budget None`` = uncapped.
 
@@ -2091,7 +2096,61 @@ def _tick_spawn_budget(
                 "limiting to at most 1 new worker this tick"
             )
             spawn_budget = 1
+
+    # macOS memory-pressure admission (AIMD + hysteresis); no-op elsewhere.
+    # Red holds every new spawn (running work is never touched); yellow
+    # pauses heavy-tagged cards and shrinks the dynamic limit.
+    if not dry_run:
+        total_running = (running_count if running_count else count_running_tasks(conn)) \
+            + count_running_tasks_other_boards(board)
+        adm = _mem_admission(total_running, max_in_progress)
+        if adm is not None:
+            if not adm.allow_any:
+                result.memory_pressure = "critical"
+                _kb._log.warning(
+                    "kanban dispatch: macOS memory pressure RED; holding new "
+                    "spawns (deferred, not dropped)"
+                )
+                return False, None
+            room = adm.limit - total_running
+            if room <= 0:
+                if adm.level == "yellow":
+                    result.memory_pressure = "elevated"
+                return False, None
+            if spawn_budget is None or spawn_budget > room:
+                spawn_budget = room
+            if adm.level == "yellow":
+                result.memory_pressure = "elevated"
+            result.heavy_paused = not adm.allow_heavy
     return True, spawn_budget
+
+
+def _mem_admission(running_total: int, ceiling: Optional[int]):
+    """macOS memory admission decision, or None (no-op). Test seam."""
+    try:
+        from hermes_cli.kanban_mem_guard import admission
+        return admission(running_total, ceiling)
+    except Exception:
+        return None
+
+
+def _row_is_heavy(conn: sqlite3.Connection, task_id: str) -> bool:
+    """True when the card is tagged heavy/local (see kanban_mem_guard)."""
+    try:
+        import json
+        from hermes_cli.kanban_mem_guard import is_heavy_task
+        r = conn.execute(
+            "SELECT title, body, skills FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        if r is None:
+            return False
+        try:
+            skills = json.loads(r["skills"]) if r["skills"] else []
+        except (TypeError, ValueError):
+            skills = []
+        return is_heavy_task(r["title"] or "", r["body"] or "", skills)
+    except Exception:
+        return False
 
 
 def _lane_rows(conn: sqlite3.Connection, status: str) -> list[sqlite3.Row]:
@@ -2180,6 +2239,7 @@ def _dispatch_once_locked(
     )
     may_spawn, spawn_budget = _tick_spawn_budget(
         conn, result, max_spawn=max_spawn, max_in_progress=max_in_progress, board=board,
+        dry_run=dry_run,
     )
     if not may_spawn:
         return result
@@ -2228,6 +2288,9 @@ def _dispatch_once_locked(
     for row in ready_rows:
         if ready_budget is not None and spawned >= ready_budget:
             break
+        if result.heavy_paused and _row_is_heavy(conn, row["id"]):
+            result.skipped_heavy_memory.append(row["id"])
+            continue
         row_assignee = row["assignee"]
         if not row_assignee:
             row_assignee = _kbda.fill_default_assignee(conn, row["id"], default_assignee, result, dry_run=dry_run)

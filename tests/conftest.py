@@ -562,6 +562,20 @@ def _close_leaked_session_dbs():
 
 
 @pytest.fixture(autouse=True)
+def _neutralize_kanban_macos_admission(monkeypatch):
+    """Keep the macOS memory-admission guard a no-op in every test.
+
+    It probes the real host (vm_stat/sysctl/memory_pressure), so results
+    would depend on the dev machine's load. Applies even to tests marked
+    ``real_memory_guard`` (those exercise the Linux /proc guard); tests of
+    the macOS guard patch ``_mem_admission`` or use a fake probe.
+    """
+    # Env kill switch survives fixtures that importlib.reload / purge
+    # hermes_cli.* modules (a patched attribute would not).
+    monkeypatch.setenv("HERMES_KANBAN_MEM_GUARD", "off")
+
+
+@pytest.fixture(autouse=True)
 def _neutralize_webbrowser(monkeypatch):
     """Record browser-open attempts instead of opening real browser windows."""
     import webbrowser as _webbrowser
