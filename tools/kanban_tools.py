@@ -691,9 +691,10 @@ def _handle_show(args: dict, **kw) -> str:
                 "task to show by default. Call kanban_list to see task ids on "
                 "the board, then kanban_show(task_id=<id>) for full state."),
         })
+    full = _parse_bool_arg(args, "full")
     with _board(args.get("board")) as (kb, conn):
         task = _existing_task(kb, conn, tid)
-        return json.dumps({
+        payload = {
             "task": _fields(task, _TASK_FIELDS),
             "parents": kb.parent_ids(conn, tid),
             # Non-terminal parents; on a running card this means the dependency
@@ -706,7 +707,42 @@ def _handle_show(args: dict, **kw) -> str:
             "events": [_fields(e, _EVENT_FIELDS) for e in kb.list_events(conn, tid)[-50:]],
             "runs": [_fields(r, _RUN_FIELDS) for r in kb.list_runs(conn, tid)],
             # Same string build_worker_context hands the dispatcher at spawn time.
-            "worker_context": kb.build_worker_context(conn, tid)})
+            "worker_context": kb.build_worker_context(conn, tid)}
+    return json.dumps(payload) if full else _cap_show_payload(payload)
+
+
+_SHOW_CHAR_CAP = 6000
+
+
+def _clip(text: Any, n: int) -> Any:
+    if not isinstance(text, str) or len(text) <= n:
+        return text
+    return text[:n] + f"... [+{len(text) - n} chars]"
+
+
+def _cap_show_payload(payload: dict, limit: int = _SHOW_CHAR_CAP) -> str:
+    """Valid JSON of at most ``limit`` chars: bulky free text shrinks (never cut
+    mid-JSON) and ``truncated`` tells the caller to pass full=true."""
+    text = json.dumps(payload)
+    if len(text) <= limit:
+        return text
+    p = dict(payload, task=dict(payload["task"]))
+    p["events"] = p["events"][-5:]
+    p["comments"] = [dict(c, body=_clip(c["body"], 400)) for c in p["comments"][-5:]]
+    p["runs"] = [dict(r, summary=_clip(r["summary"], 300), error=_clip(r["error"], 300), metadata=None)
+                 for r in p["runs"][-5:]]
+    task = p["task"]
+    task["body"] = _clip(task["body"], 1500)
+    task["result"] = _clip(task["result"], 500)
+    task["last_failure_error"] = _clip(task.get("last_failure_error"), 300)
+    p["truncated"] = {"full_chars": len(text), "hint": "call kanban_show with full=true"}
+    # worker_context repeats the fields above, so it absorbs whatever budget is left.
+    ctx, p["worker_context"] = p.get("worker_context") or "", ""
+    p["worker_context"] = _clip(ctx, max(limit - len(json.dumps(p)) - 40, 0))
+    for holder, key in ((p, "worker_context"), (task, "body"), (task, "result")):
+        while len(json.dumps(p)) > limit and holder[key]:
+            holder[key] = holder[key][: len(holder[key]) // 2]
+    return json.dumps(p)
 
 
 @_kanban_handler("kanban_list")

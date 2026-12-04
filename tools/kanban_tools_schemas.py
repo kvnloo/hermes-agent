@@ -56,10 +56,13 @@ KANBAN_SHOW_SCHEMA = _schema(
         "pre-formatted ``worker_context`` string suitable for inclusion "
         "verbatim in your reasoning. Outside a dispatcher-spawned worker "
         "there is no default task: a bare call returns a pointer to "
-        "``kanban_list`` instead of task state."
+        "``kanban_list`` instead of task state. Capped at 6,000 chars unless full=true."
     ),
     {
         "task_id": _prop("string", _DESC_TASK_ID_DEFAULT),
+        "full": _prop("boolean", (
+            "Return the uncapped state. Default false: the response is capped at 6,000 chars "
+            "(bulky text is shrunk and 'truncated' is set).")),
     },
     [],
 )

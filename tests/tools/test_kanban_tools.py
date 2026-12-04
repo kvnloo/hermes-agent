@@ -97,6 +97,36 @@ def test_show_bare_call_outside_worker_returns_orientation_not_error(monkeypatch
     assert "kanban_list" in out["hint"]
 
 
+def test_show_is_capped_by_default_and_full_opts_out(worker_env):
+    from hermes_cli import kanban_db as kb
+    from hermes_cli import kanban_db_connect as kbc
+    from tools import kanban_tools as kt
+
+    conn = kbc.connect()
+    try:
+        for i in range(30):
+            kb.add_comment(conn, worker_env, "tester", f"c{i} " + "x" * 800)
+    finally:
+        conn.close()
+
+    capped = kt._handle_show({})
+    assert len(capped) <= 6000
+    d = json.loads(capped)
+    assert d["task"]["id"] == worker_env
+    assert d["truncated"]["full_chars"] > 6000
+
+    full = json.loads(kt._handle_show({"full": True}))
+    assert "truncated" not in full
+    assert len(full["comments"]) == 30
+
+
+def test_show_small_task_is_untouched(worker_env):
+    from tools import kanban_tools as kt
+
+    d = json.loads(kt._handle_show({}))
+    assert "truncated" not in d
+
+
 def test_comment_bare_call_outside_worker_names_kanban_list(monkeypatch, worker_env):
     """#91431 sibling: a comment cannot post without a target task, so a bare call
     stays an error — but the error must point at kanban_list instead of the env."""
