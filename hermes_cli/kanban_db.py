@@ -8214,6 +8214,9 @@ class DispatchResult:
     Surfaces the auto-assignment to telemetry / CLI / dashboard so the
     operator can see when the dispatcher is acting on the fallback rule
     rather than on explicit per-task assignments."""
+    skipped_heavy_memory: list[str] = field(default_factory=list)
+    """Heavy/local-tagged ready cards deferred because macOS memory
+    pressure is yellow (light/io cards still spawn)."""
     skipped_nonspawnable: list[str] = field(default_factory=list)
     """Ready task ids skipped because their assignee names a control-plane
     lane (a Claude Code terminal like ``orion-cc``) rather than a Hermes
@@ -9985,6 +9988,33 @@ def _memory_pressure_level(sample: Optional[Mapping[str, Any]] = None) -> str:
         return "unknown"
 
 
+def _mem_admission(running_total: int, ceiling: Optional[int]):
+    """macOS memory admission decision, or None (no-op). Test seam."""
+    try:
+        from hermes_cli.kanban_mem_guard import admission
+        return admission(running_total, ceiling)
+    except Exception:
+        return None
+
+
+def _row_is_heavy(conn: sqlite3.Connection, task_id: str) -> bool:
+    """True when the card is tagged heavy/local (see kanban_mem_guard)."""
+    try:
+        from hermes_cli.kanban_mem_guard import is_heavy_task
+        r = conn.execute(
+            "SELECT title, body, skills FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        if r is None:
+            return False
+        try:
+            skills = json.loads(r["skills"]) if r["skills"] else []
+        except (TypeError, ValueError):
+            skills = []
+        return is_heavy_task(r["title"] or "", r["body"] or "", skills)
+    except Exception:
+        return False
+
+
 def dispatch_once(
     conn: sqlite3.Connection,
     *,
@@ -10213,6 +10243,34 @@ def _dispatch_once_locked(
             )
             spawn_budget = 1
 
+    # macOS memory-pressure admission guard (AIMD + hysteresis). No-op off
+    # macOS / when probes fail. Red holds every new spawn (running work is
+    # never touched); yellow pauses heavy-tagged cards and shrinks the
+    # dynamic limit; green admits up to the configured ceiling.
+    _heavy_paused = False
+    if not dry_run:
+        _tr = running_count if (max_spawn is not None or max_in_progress is not None) \
+            else count_running_tasks(conn)
+        _tr += count_running_tasks_other_boards(board)
+        _adm = _mem_admission(_tr, max_in_progress)
+        if _adm is not None:
+            if not _adm.allow_any:
+                result.memory_pressure = "critical"
+                _log.warning(
+                    "kanban dispatch: macOS memory pressure RED; holding new "
+                    "spawns (deferred, not dropped)"
+                )
+                return result
+            _room = _adm.limit - _tr
+            if _room <= 0:
+                result.memory_pressure = "elevated" if _adm.level == "yellow" else None
+                return result
+            if spawn_budget is None or spawn_budget > _room:
+                spawn_budget = _room
+            if _adm.level == "yellow":
+                result.memory_pressure = "elevated"
+            _heavy_paused = not _adm.allow_heavy
+
     ready_rows = conn.execute(
         "SELECT id, assignee FROM tasks "
         "WHERE status = 'ready' AND claim_lock IS NULL "
@@ -10294,6 +10352,9 @@ def _dispatch_once_locked(
     for row in ready_rows:
         if ready_budget is not None and spawned >= ready_budget:
             break
+        if _heavy_paused and _row_is_heavy(conn, row["id"]):
+            result.skipped_heavy_memory.append(row["id"])
+            continue
         row_assignee = row["assignee"]
         if not row_assignee:
             # Honour kanban.default_assignee: when the dispatcher hits an
