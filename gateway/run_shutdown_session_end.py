@@ -64,8 +64,16 @@ class GatewaySessionEndMixin:
 
         def _call() -> None:
             from hermes_cli.lifecycle import finalize_session, session_end_messages
-            messages.extend(session_end_messages(
-                finalize_session(session_id=session_id, platform=platform, reason=reason, **extra)))
+            try:
+                messages.extend(session_end_messages(
+                    finalize_session(session_id=session_id, platform=platform, reason=reason, **extra)))
+            finally:
+                # The session's turns ran in managed workers (every kanban card), which keep their
+                # background jobs for the next turn and hand them on only through the checkpoint:
+                # no agent close here ever matched them. Kill what an ended session left running
+                # (never a persist_on_release job, never one whose row is still open).
+                from terminal_backends.process_registry import process_registry
+                process_registry.reap_ended_session_jobs()
 
         try:
             await asyncio.wait_for(
