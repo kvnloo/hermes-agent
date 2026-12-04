@@ -1134,3 +1134,32 @@ def test_attach_url_happy_path_public_host(worker_env, default_url_guard, monkey
         assert Path(atts[0].stored_path).read_bytes() == payload
     finally:
         conn.close()
+
+
+def test_show_is_capped_by_default_and_full_opts_out(worker_env):
+    from hermes_cli import kanban_db as kb
+    from tools import kanban_tools as kt
+
+    conn = kb.connect()
+    try:
+        for i in range(30):
+            kb.add_comment(conn, worker_env, "tester", f"c{i} " + "x" * 800)
+    finally:
+        conn.close()
+
+    capped = kt._handle_show({})
+    assert len(capped) <= 6000
+    d = json.loads(capped)  # still valid JSON
+    assert d["task"]["id"] == worker_env
+    assert d["truncated"]["full_chars"] > 6000
+
+    full = json.loads(kt._handle_show({"full": True}))
+    assert "truncated" not in full
+    assert len(full["comments"]) == 30
+
+
+def test_show_small_task_is_untouched(worker_env):
+    from tools import kanban_tools as kt
+
+    d = json.loads(kt._handle_show({}))
+    assert "truncated" not in d

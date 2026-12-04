@@ -514,6 +514,45 @@ def _task_summary_dict(kb, conn, task) -> dict[str, Any]:
 # Handlers
 # ---------------------------------------------------------------------------
 
+_SHOW_CHAR_CAP = 6000
+
+
+def _clip(text, n):
+    if not isinstance(text, str) or len(text) <= n:
+        return text
+    return text[:n] + f"... [+{len(text) - n} chars]"
+
+
+def _cap_show_payload(payload: dict, limit: int = _SHOW_CHAR_CAP) -> str:
+    # Serialize to valid JSON of at most ``limit`` chars. Bulky free-text fields
+    # shrink (never cut mid-JSON); ``truncated`` tells the caller to use full=true.
+    text = json.dumps(payload)
+    if len(text) <= limit:
+        return text
+    p = dict(payload)
+    p["task"] = dict(p["task"])
+    p["events"] = p["events"][-5:]
+    p["comments"] = [dict(c, body=_clip(c["body"], 400)) for c in p["comments"][-5:]]
+    p["runs"] = [
+        dict(r, summary=_clip(r["summary"], 300), error=_clip(r["error"], 300), metadata=None)
+        for r in p["runs"][-5:]
+    ]
+    p["task"]["body"] = _clip(p["task"]["body"], 1500)
+    p["task"]["result"] = _clip(p["task"]["result"], 500)
+    p["truncated"] = {"full_chars": len(text), "hint": "call kanban_show with full=true"}
+    ctx = p.get("worker_context") or ""
+    # worker_context duplicates the fields above, so it absorbs the remaining budget.
+    p["worker_context"] = ""
+    budget = limit - len(json.dumps(p)) - 40
+    p["worker_context"] = _clip(ctx, max(budget, 0))
+    while len(json.dumps(p)) > limit and p["worker_context"]:
+        p["worker_context"] = p["worker_context"][: len(p["worker_context"]) // 2]
+    for key in ("body", "result"):
+        while len(json.dumps(p)) > limit and p["task"][key]:
+            p["task"][key] = p["task"][key][: len(p["task"][key]) // 2]
+    return json.dumps(p)
+
+
 def _handle_show(args: dict, **kw) -> str:
     """Read a task's full state: task row, parents, children, comments,
     runs (attempt history), and the last N events."""
@@ -560,7 +599,7 @@ def _handle_show(args: dict, **kw) -> str:
                     "started_at": r.started_at, "ended_at": r.ended_at,
                 }
 
-            return json.dumps({
+            payload = {
                 "task": _task_dict(task),
                 "parents": parents,
                 "children": children,
@@ -580,7 +619,10 @@ def _handle_show(args: dict, **kw) -> str:
                 # the same string build_worker_context returns to the
                 # dispatcher at spawn time.
                 "worker_context": kb.build_worker_context(conn, tid),
-            })
+            }
+            if args.get("full"):
+                return json.dumps(payload)
+            return _cap_show_payload(payload)
         finally:
             conn.close()
     except ValueError as e:
@@ -1701,7 +1743,7 @@ KANBAN_SHOW_SCHEMA = {
         "and recent events. Use this to (re)orient yourself before "
         "starting work, especially on retries. The response includes a "
         "pre-formatted ``worker_context`` string suitable for inclusion "
-        "verbatim in your reasoning."
+        "verbatim in your reasoning. Capped at 6,000 chars unless full=true."
     ),
     "parameters": {
         "type": "object",
@@ -1711,6 +1753,14 @@ KANBAN_SHOW_SCHEMA = {
                 "description": _DESC_TASK_ID_DEFAULT,
             },
             "board": _board_schema_prop(),
+            "full": {
+                "type": "boolean",
+                "description": (
+                    "Return the uncapped state. Default false: the response "
+                    "is capped at 6,000 chars (bulky text is shrunk and "
+                    "'truncated' is set)."
+                ),
+            },
         },
         "required": [],
     },
