@@ -1426,7 +1426,9 @@ def collect_fleet_versions(
     expected_root = _updater_code_root()
     try:
         from gateway.status import (
+            _read_process_cmdline,
             live_gateway_pid_for_home,
+            looks_like_gateway_runtime_command_line,
             read_runtime_status,
             runtime_status_pid_is_live,
         )
@@ -1453,7 +1455,8 @@ def collect_fleet_versions(
             # A state file is only a fallback claim. Its SHA is evidence about
             # its own PID only when the profile's canonical identity resolver
             # verifies that same live gateway.
-            if live_gateway_pid_for_home(home) == pid:
+            verified_pid = live_gateway_pid_for_home(home)
+            if verified_pid == pid:
                 results.append(
                     _fleet_row(
                         profile, pid, record.get("code_sha"), record.get("code_version"), expected_sha,
@@ -1468,7 +1471,17 @@ def collect_fleet_versions(
             # let that file's self-reported SHA or version classify or label
             # the process — both claims have the same trust problem.
             if runtime_status_pid_is_live(record):
-                results.append(_fleet_row(profile, pid, None, None, None))
+                # The home has no verified gateway and the status writer's LIVE command line is
+                # readable and is not a gateway runtime (e.g. an API-only host that embeds
+                # ``APIServerAdapter``, z0live ``hermes_host.py``): no gateway any update restarts,
+                # so an ``external``/``not_gateway`` row that can never hold the fleet-restart
+                # warning open — and never vouches for the profile's gateway either
+                # (``update_cmd_fleet._fleet_covered_gateways``). Unreadable stays ``unknown``.
+                cmdline = _read_process_cmdline(pid) if verified_pid is None else None
+                if cmdline and not looks_like_gateway_runtime_command_line(cmdline):
+                    results.append({**_fleet_row(profile, pid, None, None, None, state=EXTERNAL_STATE), "not_gateway": True})
+                else:
+                    results.append(_fleet_row(profile, pid, None, None, None))
                 continue
             # Dead PID (or a live PID recycled by an unrelated process during the update's own
             # churn): a DOWN row only when this exact pid was alive at update start AND the record
@@ -1496,6 +1509,7 @@ _FLEET_ROW_LINES = {
         " is done, or once this update exits when the update runs inside it)"
     ),
 }
+_FLEET_ROW_NOT_GATEWAY = "  ◆ {profile} (pid {pid}) — not a gateway (another process writes this profile's status); not restarted by updates"
 _FLEET_ROW_UNKNOWN = "  ? {profile} (pid {pid}) — version unknown (gateway predates version stamping; restart to enable)"
 # A gateway pid the pre-update snapshot did not know that had not published its code identity when
 # the settle window closed (#112634): most likely the successor this update relaunched, still
@@ -1529,7 +1543,8 @@ def print_fleet_version_matrix(fleet: list[dict[str, Any]]) -> bool:
         if row_is_external(entry) and entry.get("code_root"):
             external_roots.append(f"{entry.get('profile')}: {entry.get('code_root')}")
         fallback = _FLEET_ROW_IDENTITY_PENDING if entry.get("identity_pending") else _FLEET_ROW_UNKNOWN
-        print(_FLEET_ROW_LINES.get(entry.get("state"), fallback).format(
+        line = _FLEET_ROW_NOT_GATEWAY if entry.get("not_gateway") else _FLEET_ROW_LINES.get(entry.get("state"), fallback)
+        print(line.format(
             profile=entry.get("profile"), pid=entry.get("pid"), short=sha[:8] if isinstance(sha, str) and sha else "?",
         ))
     if external_roots:
