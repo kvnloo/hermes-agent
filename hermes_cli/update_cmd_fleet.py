@@ -230,7 +230,10 @@ def _receipt_owed_gateways(receipt: dict, pending_manual: list[dict]) -> set[tup
     entries: list[tuple[object, str | None]] = [(entry, None) for entry in plan.get("runtimes") or []]
     entries.extend((entry, None) for entry in receipt.get("pending_manual_serves") or [])
     entries.extend((entry, None) for entry in receipt.get("carried_manual_serves") or [])
-    entries.extend((entry, "gateway") for entry in receipt.get("fleet") or [])
+    # A ``not_gateway`` fleet row (a non-gateway process writing a profile's status) is no gateway
+    # the update could owe a restart to.
+    entries.extend((entry, "gateway") for entry in receipt.get("fleet") or []
+                   if not (isinstance(entry, dict) and entry.get("not_gateway")))
     owed: set[tuple[str, str]] = set()
     unverified = False
     for entry, default_kind in entries:
@@ -262,6 +265,8 @@ def _fleet_covered_gateways(fleet: list) -> set[tuple[str, str]] | None:
     """
     covered: set[tuple[str, str]] = set()
     for row in fleet:
+        if isinstance(row, dict) and row.get("not_gateway"):
+            continue  # a non-gateway status writer is identified, but proves no gateway for its profile
         profile = row.get("profile") if isinstance(row, dict) else None
         if not profile or profile == "unknown":
             return None  # unidentified runtime: the matrix cannot vouch for it

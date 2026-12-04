@@ -335,7 +335,7 @@ class TestFleetClassification:
         )
         return ur.collect_fleet_versions()
 
-    def test_live_non_gateway_state_writer_is_unknown(self, monkeypatch, tmp_path):
+    def test_live_non_gateway_state_writer_is_external(self, monkeypatch, tmp_path):
         """A state file written by this non-gateway pytest process proves no gateway is current."""
         from gateway.status import write_runtime_status
 
@@ -361,7 +361,9 @@ class TestFleetClassification:
 
         assert len(fleet) == 1
         assert fleet[0]["pid"] == os.getpid()
-        assert fleet[0]["state"] == "unknown"
+        # pytest's live command line is no gateway runtime: never current, never owed.
+        assert fleet[0]["state"] == "external"
+        assert fleet[0]["not_gateway"] is True
         assert fleet[0]["code_sha"] is None
         assert fleet[0]["code_version"] is None
 
@@ -448,6 +450,7 @@ class TestFleetClassification:
         monkeypatch.setattr("gateway.status.read_runtime_status", lambda path: record)
         monkeypatch.setattr("gateway.status.runtime_status_pid_is_live", lambda record: True)
         monkeypatch.setattr("gateway.status.live_gateway_pid_for_home", lambda home: None)
+        monkeypatch.setattr("gateway.status._read_process_cmdline", lambda pid: None)
 
         fleet = ur.collect_fleet_versions()
 
@@ -455,6 +458,52 @@ class TestFleetClassification:
         assert fleet[0]["state"] == "unknown"
         assert fleet[0]["code_sha"] is None
         assert fleet[0]["code_version"] is None
+
+    @pytest.mark.parametrize(
+        ("cmdline", "state"),
+        [
+            # An API-only host (z0live hermes_host.py) that stamps the profile's status file.
+            ("python3 -I /x/z0live/desktop/hermes_host.py --native --port 18644 --profile tek", "external"),
+            # A live gateway that failed home verification stays fail-closed.
+            ("python3 -m hermes_cli.main -p tek gateway run --replace", "unknown"),
+        ],
+    )
+    def test_live_non_gateway_status_writer_is_external(self, monkeypatch, tmp_path, cmdline, state):
+        """A readable non-gateway command line can never owe a fleet restart."""
+        home = tmp_path / "tek"
+        home.mkdir()
+        monkeypatch.setattr(ur, "_code_identity", lambda refresh=False: {"sha": "a" * 40})
+        record = {
+            "pid": 4243, "gateway_state": "starting", "kind": "hermes-gateway",
+            "argv": cmdline.split()[2:], "code_sha": "a" * 40, "code_version": "1.0",
+        }
+        monkeypatch.setattr(ur, "_profile_homes", lambda: [("tek", home)])
+        monkeypatch.setattr(ur, "_socket_identity", lambda home: None)
+        monkeypatch.setattr("gateway.status.read_runtime_status", lambda path: record)
+        monkeypatch.setattr("gateway.status.runtime_status_pid_is_live", lambda record: True)
+        monkeypatch.setattr("gateway.status.live_gateway_pid_for_home", lambda home: None)
+        monkeypatch.setattr("gateway.status._read_process_cmdline", lambda pid: cmdline)
+
+        fleet = ur.collect_fleet_versions()
+
+        assert [(row["profile"], row["state"], row["code_sha"]) for row in fleet] == [("tek", state, None)]
+        assert ur.row_is_external(fleet[0]) is (state == "external")
+        assert ur.print_fleet_version_matrix(fleet) is False
+
+    def test_non_gateway_writer_beside_a_verified_gateway_stays_unknown(self, monkeypatch, tmp_path):
+        """When the home has a verified gateway at ANOTHER pid, the foreign row stays fail-closed."""
+        home = tmp_path / "tek"
+        home.mkdir()
+        monkeypatch.setattr(ur, "_code_identity", lambda refresh=False: {"sha": "a" * 40})
+        record = {"pid": 4243, "gateway_state": "running", "kind": "hermes-gateway", "argv": ["x"]}
+        monkeypatch.setattr(ur, "_profile_homes", lambda: [("tek", home)])
+        monkeypatch.setattr(ur, "_socket_identity", lambda home: None)
+        monkeypatch.setattr("gateway.status.read_runtime_status", lambda path: record)
+        monkeypatch.setattr("gateway.status.runtime_status_pid_is_live", lambda record: True)
+        monkeypatch.setattr("gateway.status.live_gateway_pid_for_home", lambda home: 5555)
+        monkeypatch.setattr("gateway.status._read_process_cmdline", lambda pid: "python3 hermes_host.py")
+
+        assert [row["state"] for row in ur.collect_fleet_versions()] == ["unknown"]
 
     def test_matrix_returns_true_only_on_stale(self):
         assert ur.print_fleet_version_matrix([]) is False
