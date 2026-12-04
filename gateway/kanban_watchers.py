@@ -170,6 +170,9 @@ def _release_singleton_lock(handle) -> None:
         pass
 
 
+from gateway.kanban_wake_policy import wake_kinds
+
+
 def _wake_scope_id(adapter: Any, sub: dict) -> Optional[str]:
     """Return the tenant scope (Slack workspace) a subscription's wake keys to.
 
@@ -831,23 +834,20 @@ class GatewayKanbanWatchersMixin:
                         #   claim exactly like a failed send() above, so the
                         #   next tick retries.
                         task_terminal = task and task.status == "archived"
-                        # Kinds that hand a decision back to the origin, so the
-                        # origin has to take a turn. ``review_requested`` (the
+                        # Which kinds earn an agent turn is decided by
+                        # gateway.kanban_wake_policy: completion, give-up,
+                        # triage, review handoffs, and blocks that are a true
+                        # Kevin gate. Crashes, timeouts and routine blocks
+                        # stay in the board feed. Rationale for the handoff
+                        # kinds: ``review_requested`` (the
                         # implementation is done and waits for a reviewer),
                         # ``changes_requested`` (a reviewer BLOCKed and work
                         # returns to the implementer) and ``block_loop_detected``
                         # (routed to triage) belong here for the same reason
                         # ``blocked`` does. ``status`` / ``archived`` /
                         # ``unblocked`` stay out: bookkeeping.
-                        _WAKE_KINDS = (
-                            "completed", "gave_up", "crashed", "timed_out",
-                            "blocked", "review_requested", "changes_requested",
-                            "block_loop_detected",
-                        )
                         _wake_kinds = (
-                            {ev.kind for ev in d["events"] if ev.kind in _WAKE_KINDS}
-                            if wake_agent
-                            else set()
+                            wake_kinds(d["events"]) if wake_agent else set()
                         )
                         from gateway.wake import adapter_supports_push as _adapter_push_ok
 
