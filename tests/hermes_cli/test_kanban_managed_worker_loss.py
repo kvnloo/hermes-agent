@@ -8,8 +8,10 @@ lost attempt:
   A1  a killed worker under a live claim is booked ``crashed`` within one tick;
   A2  an elapsed ``claim_expires`` never leaves the card ``running`` after one tick, even
       with no heartbeat and no pid (and even behind a settled owner receipt);
-  A3  every such booking increments ``consecutive_failures``, so ``kanban.failure_limit``
-      covers this outcome class and the card blocks at the limit.
+  A3  a loss the OWNER recorded (``worker_lost``) is an infrastructure crash (t_0f0cc0e1): it is
+      requeued without moving ``consecutive_failures``, up to ``INFRA_REQUEUE_LIMIT`` in
+      ``INFRA_WINDOW_SECONDS``; past that the breaker covers the class again and the card
+      blocks at the limit. Losses nothing attributes to the host still count every time.
 """
 
 from __future__ import annotations
@@ -106,6 +108,16 @@ class _Board:
         self.conn.commit()
         return run_id
 
+    def prior_infra_crashes(self, tid: str, n: int) -> None:
+        """``n`` earlier infrastructure crashes of ``tid`` inside the window."""
+        for i in range(n):
+            self.conn.execute(
+                "INSERT INTO task_runs (task_id, profile, status, outcome, metadata, started_at, "
+                "ended_at) VALUES (?, 'fan', 'crashed', 'crashed', ?, ?, ?)",
+                (tid, json.dumps({"infrastructure": True}), NOW - 3600 - i, NOW - 3000 - i),
+            )
+        self.conn.commit()
+
     def event(self, tid: str, run: int, kind: str, payload: dict, ts: int) -> None:
         self.conn.execute(
             "INSERT INTO task_events (task_id, run_id, kind, payload, created_at) "
@@ -136,18 +148,21 @@ def test_a_killed_managed_worker_is_disposed_of_within_one_tick(board):
     assert run["outcome"] == "crashed"
     assert "managed worker lost: managed_worker_failed" in run["error"]
     assert json.loads(run["metadata"])["attempt_note"] == "managed worker lost: managed_worker_failed"
-    assert row["consecutive_failures"] == 1               # A3: the breaker sees it
+    assert json.loads(run["metadata"])["infrastructure"] is True
+    assert row["consecutive_failures"] == 0               # A3: an owner-recorded loss is the host's
     assert row["last_failure_error"]
 
 
 def test_a_killed_managed_worker_blocks_the_card_at_the_failure_limit(board):
-    """The breaker covers this class: one loss short of the limit, the next loss blocks.
+    """The breaker covers this class once the infrastructure allowance is spent: with
+    ``INFRA_REQUEUE_LIMIT`` losses already in the window, one loss short of the limit blocks.
 
     ``_account_crashes`` books a plain crash against ``DEFAULT_FAILURE_LIMIT`` (the sweep
     resolves the threshold there rather than against the dispatcher's ``failure_limit``),
     so the card is seeded one failure short of that limit instead of pinning a threshold
     this path never reads.
     """
+    board.prior_infra_crashes("t_killed", kbd.INFRA_REQUEUE_LIMIT)
     board.running("t_killed", claim_expires_in=900, heartbeat_age=30,
                   worker_lost="managed_worker_failed")
     board.conn.execute("UPDATE tasks SET consecutive_failures = ? WHERE id = 't_killed'",
@@ -162,7 +177,7 @@ def test_a_killed_managed_worker_blocks_the_card_at_the_failure_limit(board):
     assert "gave_up" in kinds
 
 
-def test_a_lost_worker_that_exited_cleanly_still_charges_the_breaker(board):
+def test_a_lost_worker_that_exited_cleanly_is_an_infrastructure_crash(board):
     """rc=0 after a lost managed execution is not a protocol violation: the turn never ran."""
     run_id = board.running("t_clean", claim_expires_in=900, heartbeat_age=30,
                            worker_lost="managed_worker_failed")
@@ -180,7 +195,8 @@ def test_a_lost_worker_that_exited_cleanly_still_charges_the_breaker(board):
     assert "I fixed the protocol violation" in run["error"]  # the worker's own output is kept
     assert run["error"].index("[managed worker lost") < run["error"].index("Worker's last output")
     assert "without kanban_complete" not in run["error"]
-    assert board.state("t_clean")["consecutive_failures"] == 1
+    assert board.state("t_clean")["consecutive_failures"] == 0  # the host's loss, not the card's
+    assert json.loads(run["metadata"])["infrastructure"] is True
     # Not a protocol violation as well: one loss is charged to one budget.
     assert "protocol_violation" not in json.loads(run["metadata"] or "{}")
     kinds = [r[0] for r in board.conn.execute(
@@ -288,7 +304,7 @@ async def test_the_owner_records_the_loss_on_the_board_and_one_tick_disposes_of_
     run = board.run(run_id)
     assert run["outcome"] == "crashed"
     assert "managed worker lost: managed_worker_failed" in run["error"]
-    assert board.state("t_owner")["consecutive_failures"] == 1
+    assert board.state("t_owner")["consecutive_failures"] == 0  # infrastructure, uncounted
 
 
 def test_a_loss_recorded_against_a_superseded_run_is_dropped(board):

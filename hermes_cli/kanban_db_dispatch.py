@@ -1040,6 +1040,62 @@ class _DeadWorker:
         # doesn't show a phantom crash for a quota wall.
         return "rate_limited" if self.rate_limited else "crashed"
 
+    infrastructure: bool = False
+    """The HOST failed the attempt, not the card (``_infrastructure_cause``): booked ``crashed``
+    with ``infrastructure: true``, requeued uncounted and spaced by ``check_respawn_guard``."""
+
+    def mark_infrastructure(self, cause: str) -> None:
+        self.infrastructure = True
+        self.event_payload["infrastructure"] = True
+        self.event_payload["infrastructure_cause"] = cause
+        head, sep, output = self.error_text.partition(WORKER_OUTPUT_SEP)
+        self.error_text = (f"{head}: infrastructure failure ({cause}); requeued without counting a "
+                           f"failure{sep}{output}")
+
+
+# Infrastructure crashes (t_0f0cc0e1): the owner/host lost the attempt, so the card never got to
+# fail. Bounded: past this many in the window the ordinary breaker applies again (a card whose own
+# work kills its managed worker every time).
+INFRA_REQUEUE_LIMIT = 3
+INFRA_WINDOW_SECONDS = 6 * 3600
+INFRA_BACKOFF_CAP_SECONDS = 6 * 3600
+# Lines only Hermes itself prints when the HOST, not the card, ended the attempt: the submitter
+# giving up on its owner (``kanban_worker_client``: owner silent / gateway draining for
+# ``update_paused`` / ``Gateway starting: deadline`` / execution retained unknown), and the launcher
+# refusing to start on an unfinished source update (``venv_sync``). Our own messages, never model text.
+_OWNER_REFUSED_MARKER = "Kanban owner refused: "
+_HOST_MARKERS = ("hermes: a source update ", "hermes: source-update completion failed")
+
+
+def _infrastructure_cause(dead: "_DeadWorker") -> str:
+    """Why the host, not the card, ended this attempt; ``""`` when nothing says so.
+
+    Evidence, in order: the owner recorded ``worker_lost`` (its managed interpreter died or its
+    link broke), the submitter's own ``Kanban owner refused:`` line, or the launcher's own
+    unfinished-source-update line.
+    """
+    lost = dead.event_payload.get("worker_lost")
+    if isinstance(lost, dict) and lost.get("reason"):
+        return f"managed worker lost: {str(lost['reason'])[:80]}"
+    output = str(dead.event_payload.get("worker_output") or "")
+    at = output.rfind(_OWNER_REFUSED_MARKER)
+    if at != -1:
+        return "owner refused: " + output[at + len(_OWNER_REFUSED_MARKER):].strip()[:120]
+    for marker in _HOST_MARKERS:
+        at = output.rfind(marker)
+        if at != -1:
+            return "host: " + output[at:].strip()[:120]
+    return ""
+
+
+def _infra_crashes(conn: sqlite3.Connection, task_id: str) -> int:
+    """Infrastructure crashes this card already had inside ``INFRA_WINDOW_SECONDS``."""
+    rows = conn.execute(
+        "SELECT metadata FROM task_runs WHERE task_id = ? AND outcome = 'crashed' AND ended_at >= ?",
+        (task_id, int(time.time()) - INFRA_WINDOW_SECONDS),
+    ).fetchall()
+    return sum(1 for row in rows if _kb._json_dict(row["metadata"]).get("infrastructure"))
+
 
 def _classify_dead_worker(
     pid: int, claimer: Optional[str], exit_code=None, *, task_id: Optional[str] = None,
@@ -1180,6 +1236,11 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             exit_code = managed_run_exit_code(conn, row["id"], pid, row["claim_lock"])
             dead = _classify_dead_worker(pid, row["claim_lock"], exit_code, task_id=row["id"], board=board)
             apply_attempt_note(conn, row["id"], pid, dead)
+            if (not dead.rate_limited and not dead.terminal_provider and not dead.protocol_violation
+                    and _infra_crashes(conn, row["id"]) < INFRA_REQUEUE_LIMIT):
+                cause = _infrastructure_cause(dead)
+                if cause:
+                    dead.mark_infrastructure(cause)
             retry_status = _kb._retry_status_for_run(conn, row["id"])
             dead.event_payload["retry_status"] = retry_status
             cur = conn.execute(
@@ -1239,10 +1300,19 @@ def _account_crashes(conn: sqlite3.Connection, crash_details: list) -> list[str]
     auto_blocked: list[str] = []
     fp_counts: dict[str, int] = {}
     for _, _, _, dead in crash_details:
+        if dead.infrastructure:
+            continue  # one host failure killing many workers is not N cards failing the same way
         fp = _error_fingerprint(dead.error_text)
         fp_counts[fp] = fp_counts.get(fp, 0) + 1
     for tid, pid, claimer, dead in crash_details:
         error_text = dead.error_text
+        if dead.infrastructure:
+            # Stamps the error, never moves ``consecutive_failures``, never trips (t_0f0cc0e1).
+            _record_task_failure(
+                conn, tid, error=error_text, outcome="crashed", release_claim=False, end_run=False,
+                infrastructure=True, event_payload_extra={"pid": pid, "claimer": claimer},
+            )
+            continue
         if dead.protocol_violation:
             streak = _protocol_violation_streak(conn, tid)
             trow = conn.execute("SELECT max_retries FROM tasks WHERE id = ?", (tid,)).fetchone()
