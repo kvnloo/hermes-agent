@@ -135,6 +135,7 @@ EXPOSED_TOOLS: tuple[str, ...] = (
     # the env var and write to ~/.hermes/kanban.db.
     "kanban_complete",
     "kanban_block",
+    "kanban_question",
     "kanban_request_review",
     "kanban_request_changes",
     "kanban_comment",

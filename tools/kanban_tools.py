@@ -814,6 +814,54 @@ def _handle_complete(args: dict, **kw) -> str:
         return tool_error(f"kanban_complete: {e}")
 
 
+def _handle_question(args: dict, **kw) -> str:
+    """Record a failure reflection and keep working. Never ends the run."""
+    from tools import kanban_reflect as kr
+
+    delegated_err = _reject_delegated_child_mutation("kanban_question")
+    if delegated_err:
+        return delegated_err
+    tid = _default_task_id(args.get("task_id"))
+    if not tid:
+        return tool_error(
+            "task_id is required (or set HERMES_KANBAN_TASK in the env)"
+        )
+    ownership_err = _enforce_worker_task_ownership(tid)
+    if ownership_err:
+        return ownership_err
+    fields = {}
+    for key in ("fired", "question", "next_step"):
+        val = args.get(key)
+        if not val or not str(val).strip():
+            return tool_error(f"{key} is required")
+        fields[key] = redact_sensitive_text(str(val), force=True)
+    owner = args.get("owner")
+    owner = redact_sensitive_text(str(owner), force=True) if owner else None
+    try:
+        kb, conn = _connect(board=args.get("board"))
+        try:
+            sig = kr.signature(fields["fired"])
+            seen_on = kr.prior_occurrences(conn, tid, sig)
+            body = kr.format_question(
+                sig=sig, owner=owner, gate=None, seen_on=seen_on, **fields
+            )
+            author = os.environ.get("HERMES_PROFILE") or "worker"
+            targets = [tid] + kr.orchestrator_ids(conn, tid)
+            for target in targets:
+                kb.add_comment(conn, target, author=author, body=body)
+            return _ok(
+                task_id=tid, signature=sig, seen_before=seen_on,
+                asked=targets[1:], status="running",
+            )
+        finally:
+            conn.close()
+    except ValueError as e:
+        return tool_error(f"kanban_question: {e}")
+    except Exception as e:
+        logger.exception("kanban_question failed")
+        return tool_error(f"kanban_question: {e}")
+
+
 def _handle_block(args: dict, **kw) -> str:
     """Transition the task to blocked with a reason a human will read."""
     delegated_err = _reject_delegated_child_mutation("kanban_block")
@@ -832,14 +880,29 @@ def _handle_block(args: dict, **kw) -> str:
         return tool_error("reason is required — explain what input you need")
     reason = redact_sensitive_text(str(reason), force=True)
     kind = args.get("kind")
+    gate = args.get("gate")
     board = args.get("board")
     try:
+        from tools import kanban_reflect as kr
+
+        if gate is not None and gate not in kr.GATES:
+            return tool_error(f"gate must be one of {list(kr.GATES)} (or omit it)")
         kb, conn = _connect(board=board)
         if kind is not None and kind not in kb.VALID_BLOCK_KINDS:
             conn.close()
             return tool_error(
                 f"kind must be one of {sorted(kb.VALID_BLOCK_KINDS)} (or omit it)"
             )
+        if kind in kr.ENV_BLOCK_KINDS and gate is None:
+            repeats = kr.prior_occurrences(conn, tid, kr.signature(reason))
+            if repeats:
+                conn.close()
+                return tool_error(
+                    f"this failure already hit {', '.join(repeats[:5])}. Read "
+                    f"their threads for the recorded fix, then call "
+                    f"kanban_question to keep working. Block only for one "
+                    f"of Kevin's gates (pass gate=...)."
+                )
         # Goal-mode block gate (Issue #38696, sibling of the kanban_complete
         # judge gate in #38367). kanban_block is a second exit path out of
         # the goal loop — run_kanban_goal_loop() treats ANY `blocked` status
@@ -1894,9 +1957,62 @@ KANBAN_BLOCK_SCHEMA = {
                     "Omit only if none apply."
                 ),
             },
+            "gate": {
+                "type": "string",
+                "enum": [
+                    "money", "secrets", "sudo", "delete_outside_sandbox",
+                    "push_to_main", "post_as_owner", "copy_over_5gb",
+                ],
+                "description": (
+                    "Set when the next step is one of Kevin's gates. Without "
+                    "it, a capability/transient block that repeats an "
+                    "earlier card's failure is refused: use kanban_question."
+                ),
+            },
             "board": _board_schema_prop(),
         },
         "required": ["reason"],
+    },
+}
+
+KANBAN_QUESTION_SCHEMA = {
+    "name": "kanban_question",
+    "description": (
+        "Hit a wall? Reflect and keep working. Records what fired, who owns "
+        "it, whether another card already hit it, and your question, on this "
+        "card and on the orchestrator that created it. The run continues; "
+        "nothing pages a human. Use this instead of kanban_block unless the "
+        "next step is one of Kevin's gates (money, secrets, sudo, delete "
+        "outside the sandbox, push to main, post as the owner, copy over "
+        "5 GB). The result lists other cards that hit the same failure: "
+        "read their threads for the recorded fix before you try another."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "task_id": {"type": "string", "description": _DESC_TASK_ID_DEFAULT},
+            "fired": {
+                "type": "string",
+                "description": "The exact error or refusal you saw.",
+            },
+            "owner": {
+                "type": "string",
+                "description": (
+                    "The component that owns it: hook, sandbox profile, "
+                    "policy file and line, or host."
+                ),
+            },
+            "question": {
+                "type": "string",
+                "description": "What the orchestrator should decide or fix.",
+            },
+            "next_step": {
+                "type": "string",
+                "description": "What you do meanwhile on the nearest allowed path.",
+            },
+            "board": _board_schema_prop(),
+        },
+        "required": ["fired", "question", "next_step"],
     },
 }
 
@@ -2387,6 +2503,15 @@ registry.register(
     handler=_handle_block,
     check_fn=_check_kanban_mode,
     emoji="⏸",
+)
+
+registry.register(
+    name="kanban_question",
+    toolset="kanban",
+    schema=KANBAN_QUESTION_SCHEMA,
+    handler=_handle_question,
+    check_fn=_check_kanban_mode,
+    emoji="❓",
 )
 
 registry.register(
