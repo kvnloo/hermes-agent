@@ -1,0 +1,39 @@
+name: memory-atlas
+title: Memory Atlas
+repo: https://github.com/kvnloo/hermes-memory-atlas
+sha: "65db3ab0b0d419bf1b67fa655f27304770d30da8"
+description: >-
+  Skills and memories, sessions, tool calls and event traces on one zoomable radial map in the
+  desktop app. A short setup flow on first open decides which data sets show, how each is arranged
+  (ring order, opening sort, what colour means), how far back to read, and motion and theme;
+  Customize brings it back. Adds a sidebar page, two palette commands and a Settings page; a
+  read-only backend (dashboard/plugin_api.py) serves it. Disclosure: reads the active profile's
+  session store (state.db, opened read-only) for session metadata, tool names and counts and the
+  order of events, plus skills (SKILL.md) and memory files, only while the page is open. Message
+  and tool-argument text is not requested unless the user turns previews on in setup, and then
+  only as short truncated previews; session titles and skill and memory text are always shown.
+  Writes nothing to the Hermes home; setup choices are kept in the plugin's desktop storage. No
+  network calls, no telemetry, no secrets or config read, no agent tools, hooks or middleware.
+  Tool-call failure rates are inferred from result text and labelled as estimates. One private
+  core import behind a feature check (agent.learning_graph.build_learning_graph, to match the star
+  map), with a file-scan fallback. GPL-3.0-only; bundles the atlas-engine renderer and four OFL
+  fonts.
+maintainer: kvnloo
+tier: community
+category: desktop
+requires_hermes: ">=0.23.0"
+docs_url: https://github.com/kvnloo/hermes-memory-atlas#readme
+version: "0.2.0"
+screenshots:
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/skills.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/onboarding-2-arrange.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/sessions-size.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/traces-timeline.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/tools.png
+  - https://raw.githubusercontent.com/kvnloo/hermes-memory-atlas/65db3ab0b0d419bf1b67fa655f27304770d30da8/docs/media/onboarding-4-privacy.png
+platforms: []
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
