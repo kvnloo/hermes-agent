@@ -108,6 +108,7 @@ def _run(argv: Sequence[str]) -> Optional[str]:
     try:
         cp = subprocess.run(
             list(argv), capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
             timeout=PROBE_TIMEOUT_S, check=False,
         )
     except Exception:
