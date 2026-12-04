@@ -330,15 +330,98 @@ def load_catalog(catalog_dir: Optional[Path] = None) -> list[PluginCatalogEntry]
     root = catalog_dir or get_catalog_dir()
     if not root.is_dir():
         return []
+    paths = [path for path in sorted(root.glob("*.yaml")) if path.name != "removed.yaml"]
+    stored = _seed_from_tree_cache(root, paths)
     entries = []
-    for path in sorted(root.glob("*.yaml")):
-        if path.name == "removed.yaml":
-            continue
+    for path in paths:
         data = _read_yaml(path)
         entry = entry_from_mapping(data, str(path)) if data is not None else None
         if entry is not None:
             entries.append(entry)
+    if stored is not None:
+        _persist_tree_cache(root, paths, stored)
     return entries
+
+
+# The in-tree catalog is thousands of files: a fresh process parsing them all spends ~0.7 s, on the critical
+# path of every gateway boot (left-core recovery reads the catalog before the gateway is ready). The parsed
+# mappings persist per checkout under HERMES_HOME/cache and seed _YAML_CACHE once per process, keyed by the
+# same ``utils.file_cache_version`` signature; a changed or new file misses and is parsed (with its warning).
+# Only settled signatures (no racy content digest) of JSON-exact mappings are stored.
+_TREE_CACHE_FORMAT = 1
+_TREE_SEEDED: set[Path] = set()
+_TREE_SEED_LOCK = threading.Lock()
+
+
+def _tree_cache_path(root: Path) -> Path:
+    import hashlib
+    from hermes_constants import get_hermes_home
+    key = hashlib.sha256(str(root.resolve()).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return get_hermes_home() / "cache" / f"plugin-catalog-tree-{key}.json"
+
+
+def _seed_from_tree_cache(root: Path, paths: list[Path]) -> Optional[dict]:
+    """Seed ``_YAML_CACHE`` from the on-disk tree cache, first call per *root* per process only. Returns the
+    stored ``{name: [signature, data]}`` map to diff against (``None`` once already seeded)."""
+    from utils import file_cache_version
+    # Its own lock: a concurrent reader skips straight to _read_yaml and waits there on the seeding.
+    with _TREE_SEED_LOCK:
+        if root in _TREE_SEEDED:
+            return None
+        _TREE_SEEDED.add(root)
+    files: Any = None
+    try:
+        raw = json.loads(_tree_cache_path(root).read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and raw.get("v") == _TREE_CACHE_FORMAT:
+            files = raw.get("files")
+    except (OSError, ValueError):
+        pass
+    except Exception as exc:  # no resolvable HERMES_HOME: plain parsing, nothing persisted
+        logger.debug("Plugin catalog: tree cache unavailable: %s", exc)
+        return None
+    if not isinstance(files, dict):
+        return {}
+    with _YAML_CACHE_LOCK:
+        for path in paths:
+            hit = files.get(path.name)
+            if path in _YAML_CACHE or not (isinstance(hit, list) and len(hit) == 2):
+                continue
+            try:
+                signature = file_cache_version(path)
+            except OSError:
+                continue
+            if list(signature) == hit[0]:
+                _YAML_CACHE[path] = (signature, hit[1])
+    return files
+
+
+def _persist_tree_cache(root: Path, paths: list[Path], stored: dict) -> None:
+    """Rewrite the tree cache when the settled entries now in ``_YAML_CACHE`` differ from *stored*."""
+    fresh: dict[str, list] = {}
+    with _YAML_CACHE_LOCK:
+        for path in paths:
+            cached = _YAML_CACHE.get(path)
+            if cached is None or not cached[0] or cached[0][-1] != "":
+                continue
+            signature, data = list(cached[0]), cached[1]
+            hit = stored.get(path.name)
+            if isinstance(hit, list) and len(hit) == 2 and hit[0] == signature:
+                fresh[path.name] = hit
+                continue
+            try:
+                if json.loads(json.dumps(data)) == data:
+                    fresh[path.name] = [signature, copy.deepcopy(data)]
+            except (TypeError, ValueError):
+                pass
+    if fresh.keys() == stored.keys() and all(fresh[k] is stored[k] for k in fresh):
+        return
+    try:
+        from utils import atomic_json_write
+        cache_path = _tree_cache_path(root)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_json_write(cache_path, {"v": _TREE_CACHE_FORMAT, "files": fresh}, indent=None)
+    except Exception as exc:
+        logger.debug("Plugin catalog: tree cache write failed: %s", exc)
 
 
 def load_removed_list(catalog_dir: Optional[Path] = None) -> list[RemovedEntry]:
