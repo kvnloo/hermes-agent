@@ -96,6 +96,16 @@ def check_respawn_guard(
     ended_at = _kb._to_epoch(latest_run["ended_at"]) if infrastructure else None
     if rl_cooldown > 0 and ended_at is not None and (now - ended_at) < rl_cooldown:
         return "infrastructure_cooldown"
+    # An infrastructure crash (t_0f0cc0e1) backs off exponentially: the cooldown doubles with each
+    # one in the window, so a sick owner is not hammered, and the card still comes back by itself.
+    if (latest_run is not None and latest_run["outcome"] == "crashed" and rl_cooldown > 0
+            and _kb._json_dict(latest_run["metadata"]).get("infrastructure")):
+        from hermes_cli import kanban_db_dispatch as _kbd
+        crashed_at = _kb._to_epoch(latest_run["ended_at"])
+        streak = max(1, _kbd._infra_crashes(conn, task_id))
+        backoff = min(rl_cooldown * 2 ** (streak - 1), _kbd.INFRA_BACKOFF_CAP_SECONDS)
+        if crashed_at is not None and (now - crashed_at) < backoff:
+            return "infrastructure_cooldown"
     if latest_run is not None and latest_run["outcome"] == "rate_limited":
         if rl_cooldown <= 0:
             # Cooldown disabled — respawn immediately, skipping blocker_auth so
