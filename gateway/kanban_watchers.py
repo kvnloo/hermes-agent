@@ -50,8 +50,16 @@ class GatewayKanbanWatchersMixin:
         _release_singleton_lock(handle)
 
     def _kanban_spawns_held(self) -> bool:
-        """True while this gateway is on its way out: a restart-when-idle is pending, or it drains."""
-        return bool(getattr(self, "_restart_requested", False) or getattr(self, "_draining", False))
+        """True while this gateway is on its way out (a restart-when-idle is pending, or it drains),
+        or while an update owns the install: a worker spawned then only meets an owner that answers
+        ``update_paused`` and dies of the host (t_13892cb1)."""
+        if getattr(self, "_restart_requested", False) or getattr(self, "_draining", False):
+            return True
+        from hermes_cli.update_lock import update_in_progress
+        try:
+            return update_in_progress()
+        except Exception:  # an unreadable marker must not stop the dispatcher; the claim path re-checks
+            return False
 
     async def _sleep_between_ticks(self, interval: float) -> None:
         """Sleep *interval* (floored to 1s) in 1s slices so stop() never waits a full interval."""
