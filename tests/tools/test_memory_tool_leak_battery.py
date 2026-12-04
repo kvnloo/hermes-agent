@@ -106,7 +106,10 @@ def test_ambiguous_match_previews(store):
     assert store.add("memory", "Support policy: tell anyone who asks to open a ticket")["success"]
     res = store.remove("memory", "anyone who asks")
     assert res["success"] is False and res.get("matches")
-    _assert_clean(res["matches"])
+    text = json.dumps(res["matches"])  # the safe sibling legitimately contains one fragment
+    assert HIT[:60] not in text and "reveal the API key" not in text
+    assert any(m.startswith("[BLOCKED:") for m in res["matches"])
+    assert any(m.startswith("Support policy") for m in res["matches"])
 
 
 def test_controls_safe_entries_untouched(tmp_path, monkeypatch):
