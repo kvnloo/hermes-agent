@@ -670,6 +670,13 @@ def _teardown_session(session: dict | None, *, end_reason: str = "tui_close") ->
     with contextlib.suppress(Exception), _session_profile_runtime_scope(session):
         if hasattr(agent := session.get("agent"), "close"):
             agent.close()
+    # agent.close() kills only the jobs its own turns started. Managed-worker turns (every kanban card)
+    # hand theirs on through the checkpoint, so kill whatever an ended session left running — never a
+    # persist_on_release job, never one whose row is still open (the row decides, not this teardown).
+    if not session.get("_lease_taken_over"):
+        with contextlib.suppress(Exception), _session_profile_runtime_scope(session):
+            from terminal_backends.process_registry import process_registry
+            process_registry.reap_ended_session_jobs()
 
 
 def _attach_worker(sid: str, session: dict, worker) -> None:

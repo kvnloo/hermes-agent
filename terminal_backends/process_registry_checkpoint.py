@@ -85,26 +85,74 @@ class ProcessCheckpointMixin:
 
     def recover_from_checkpoint(self) -> int:
         """On gateway startup, probe PIDs from the checkpoint file; returns how many
-        were recovered as detached sessions."""
+        were recovered as detached sessions. A job whose owning session has ended is
+        killed instead (``reap_ended_session_jobs``), never adopted."""
+        # This host adopts what a crashed predecessor left running, so the jobs it starts must
+        # survive its own crash for the next one: they stay out of the owner-death supervisor.
+        self._jobs_outlive_host = True
+        adopted = self._adopt_checkpoint()
+        return len(adopted) - self._kill_ended_session_jobs(adopted)
+
+    def reap_ended_session_jobs(self) -> int:
+        """Kill every running job whose owning session has ended, unless it was started with
+        ``persist_on_release`` (#41225); returns how many were killed.
+
+        ``AIAgent.close`` kills the jobs of the turns its own agent ran. A kanban card's turns run
+        in managed workers that keep their jobs for the next turn (``retire_agent``) and hand them
+        on only through the checkpoint, so the owner's close never matched them and they outlived
+        the card. The owner calls this once the session's row is ended; it adopts just the ended
+        sessions' entries from the checkpoint so the kill is recorded (``agent_close``) like any
+        other. A session with no state row here (another profile's, or none) is never reaped."""
+        from terminal_backends.process_registry import _checkpoint_path
+        try:
+            entries = json.loads(_checkpoint_path().read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            entries = []
+        candidates = {str(e.get("parent_session_id") or "") for e in entries
+                      if isinstance(e, dict) and not e.get("persist_on_release")} - {""}
+        ended = _ended_sessions(candidates)
+        if ended:
+            self._adopt_checkpoint(lambda entry: entry.get("parent_session_id") in ended
+                                   and not entry.get("persist_on_release"))
+        return self._kill_ended_session_jobs()
+
+    def _kill_ended_session_jobs(self, only: Optional[list[str]] = None) -> int:
+        with self._lock:
+            jobs = [s for s in self._running.values()
+                    if not s.exited and not s.persist_on_release and not s.sandbox_key and s.parent_session_id
+                    and (only is None or s.id in only)]
+        ended = _ended_sessions({s.parent_session_id for s in jobs})
+        killed = 0
+        for job in jobs:
+            if job.parent_session_id not in ended:
+                continue
+            logger.info("Killing %s (pid=%s): its session %s has ended and it was not persisted",
+                        job.id, job.pid, job.parent_session_id)
+            result = self.kill_process(job.id, source="agent_close", consume_output=True)
+            killed += result.get("status") == "killed"
+        return killed
+
+    def _adopt_checkpoint(self, wanted=None) -> list[str]:
+        """Adopt the checkpoint's live entries (those ``wanted`` accepts) as detached sessions;
+        returns the adopted ids."""
         from terminal_backends.process_registry import (
             ProcessSession, _CHECKPOINT_FIELDS, _checkpoint_path,
             _CHECKPOINT_DEFAULTS, _WATCHER_ROUTE_KEYS,
         )
         from terminal_backends.process_registry_output_log import adoptable_log
 
-        # This host adopts what a crashed predecessor left running, so the jobs it starts must
-        # survive its own crash for the next one: they stay out of the owner-death supervisor.
-        self._jobs_outlive_host = True
         checkpoint_path = _checkpoint_path()
         if not checkpoint_path.exists():
-            return 0
+            return []
         try:
             entries = json.loads(checkpoint_path.read_text(encoding="utf-8-sig"))
         except Exception:
-            return 0
-        recovered = 0
+            return []
+        adopted: list[str] = []
         unresolved_scope_entries: list[dict[str, Any]] = []
         for entry in entries:
+            if wanted is not None and not wanted(entry):
+                continue
             pid, pid_scope = entry.get("pid"), entry.get("pid_scope", "host")
             if not pid:
                 continue
@@ -160,7 +208,7 @@ class ProcessCheckpointMixin:
             else:
                 with self._lock:
                     self._running[session.id] = session
-            recovered += 1
+            adopted.append(session.id)
             logger.info("Recovered detached process: %s (pid=%d)", session.command[:60], pid)
             # Re-enqueue watcher so gateway can resume notifications
             if session.watcher_interval > 0:
@@ -173,4 +221,37 @@ class ProcessCheckpointMixin:
                     "parent_session_id": session.parent_session_id,
                 })
         self._write_checkpoint(extra_entries=unresolved_scope_entries)
-        return recovered
+        return adopted
+
+
+def _ended_sessions(session_ids) -> set:
+    """The ids among ``session_ids`` whose state row (this profile's state.db) has ended. A session
+    ended by compression is live while its continuation is; an unknown id or an unreadable store
+    is never ended (nothing proves the owner is gone)."""
+    session_ids = {sid for sid in session_ids if sid}
+    if not session_ids:
+        return set()
+    try:
+        from hermes_constants import get_hermes_home
+        if not (get_hermes_home() / "state.db").exists():
+            return set()
+        from persistence_assembly import open_persistence_reader
+        with open_persistence_reader(get_hermes_home()) as store:
+            return {sid for sid in session_ids if _session_ended(store, sid)}
+    except Exception:
+        logger.debug("Could not read session state for job reaping", exc_info=True)
+        return set()
+
+
+def _session_ended(store, session_id: str) -> bool:
+    for _ in range(32):
+        row = store.sessions.get(session_id)
+        if row is None or row.ended_at is None:
+            return False
+        if row.end_reason != "compression":
+            return True
+        tip = store.lineage.resolve_resume_target(session_id)
+        if not tip or tip == session_id:
+            return False
+        session_id = tip
+    return False
