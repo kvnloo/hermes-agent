@@ -27,6 +27,11 @@ logger = logging.getLogger("gateway.run")
 # How often the wait re-checks for idleness and refreshes the published ``active_work``.
 _POLL_S = 0.1
 _STATUS_EVERY_S = 30.0
+# A restart wait holds every new kanban spawn (``_kanban_spawns_held``), so an unbounded wait starves
+# the board: 12-04 00:54-02:56 one chat turn and a cron run held it 2 h while ready cards sat. Past
+# this cap the wait escalates to a forced restart; the interrupted work recovers (kanban attempts
+# requeue uncounted as infrastructure crashes, t_0f0cc0e1).
+_FORCE_AFTER_S = 600.0
 
 
 def delegation_units(now: float) -> list[dict]:
@@ -119,6 +124,12 @@ async def await_idle(runner) -> bool:
     last_status = 0.0
     while not _idle(runner):
         now = loop.time()
+        if now - started >= _FORCE_AFTER_S:
+            logger.warning("Restart waited %.0fs (cap %.0fs) holding new kanban spawns; forcing it now and "
+                           "interrupting: %s", now - started, _FORCE_AFTER_S,
+                           _log_view(runner._describe_active_work()))
+            force.set()
+            return False
         if now >= next_warn:
             logger.warning(
                 "Restart still waiting after %.0fs; live work is NOT interrupted (only a forced "

@@ -148,3 +148,46 @@ def test_restart_fires_once_the_live_worker_exits(board, monkeypatch):
     monkeypatch.setattr(rwi, "background_units", lambda _r: [])
     assert asyncio.run(asyncio.wait_for(rwi.await_idle(runner), timeout=2.0)) is True
     assert set(_statuses(ready).values()) == {"ready"}
+
+
+def test_no_spawn_while_an_update_owns_the_install(board, monkeypatch):
+    """12-04 01:48-02:57 CST (t_13892cb1): workers spawned while ``hermes update`` held the install
+    met an owner answering ``Gateway draining: update_paused`` and died of it. The hold covers it."""
+    import hermes_cli.update_lock as ul
+
+    _live, ready = board
+    runner = _Runner()
+    monkeypatch.setattr(ul, "update_in_progress", lambda *a, **k: True)
+    assert _run_watcher(runner, monkeypatch, ticks=3) == []
+    assert set(_statuses(ready).values()) == {"ready"}
+
+
+def test_unreadable_update_marker_does_not_stop_the_dispatcher(board, monkeypatch):
+    import hermes_cli.update_lock as ul
+
+    _live, ready = board
+    runner = _Runner()
+
+    def _boom(*a, **k):
+        raise OSError("marker unreadable")
+
+    monkeypatch.setattr(ul, "update_in_progress", _boom)
+    assert sorted(_run_watcher(runner, monkeypatch, ticks=1)) == sorted(ready)
+
+
+def test_restart_wait_is_bounded_and_escalates_to_a_forced_restart(monkeypatch):
+    """12-04 00:54-02:56 CST: one chat turn and a cron run held a restart-when-idle (and with it
+    every kanban spawn) for 2 h. Past ``_FORCE_AFTER_S`` the wait forces (returns False with the
+    force event set) instead of waiting forever; work that never goes idle no longer pins it."""
+    from gateway import restart_when_idle as rwi
+
+    runner = _Runner()
+    runner._awaitable_work_count = lambda: 1  # never idle
+    runner._describe_active_work = lambda: []
+    runner._scale_to_zero_status = lambda *a, **k: None
+    runner._restart_after_turn_timeout = 0.0
+    runner._restart_force_event = None
+    monkeypatch.setattr(rwi, "background_units", lambda _r: [])
+    monkeypatch.setattr(rwi, "_FORCE_AFTER_S", 0.3)
+    assert asyncio.run(asyncio.wait_for(rwi.await_idle(runner), timeout=5.0)) is False
+    assert runner._restart_force_event.is_set()
