@@ -183,6 +183,59 @@ def test_request_review_expected_run_id_mismatch_is_noop(kanban_home: Path) -> N
         assert _events(conn, tid, kind="review_requested") == []
 
 
+def test_request_review_ready_snapshot_refuses_card_claimed_before_spawn(
+    kanban_home: Path,
+) -> None:
+    """An out-of-run submitter read a ``ready`` card, then the dispatcher
+    claimed it (claim_lock set, worker_pid still NULL, so ``_claim_is_live``
+    is False). ``ready_snapshot`` must refuse instead of stealing the run."""
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="ask", assignee="submitter")
+        t = kb.get_task(conn, tid)
+        assert t.status == "ready"
+        snapshot = (t.assignee, t.current_run_id)
+        claimed = kb.claim_task(conn, tid)
+        assert claimed is not None
+        ok, reason = kb.request_review(
+            conn, tid, summary="s", reviewer="rv", with_reason=True,
+            ready_snapshot=snapshot,
+        )
+        assert ok is False
+        assert "changed since submit" in reason
+        row = conn.execute(
+            "SELECT status, assignee, claim_lock, current_run_id FROM tasks WHERE id = ?",
+            (tid,),
+        ).fetchone()
+        assert row["status"] == "running"
+        assert row["assignee"] == "submitter"
+        assert row["claim_lock"] is not None
+        assert row["current_run_id"] == claimed.current_run_id
+        assert _events(conn, tid, kind="review_requested") == []
+
+        # Reassigned (still ready) is refused too.
+        tid2 = kb.create_task(conn, title="ask2", assignee="submitter")
+        snap2 = (kb.get_task(conn, tid2).assignee, None)
+        kb.assign_task(conn, tid2, "someone-else")
+        assert kb.request_review(conn, tid2, ready_snapshot=snap2) is False
+        assert kb.get_task(conn, tid2).status == "ready"
+
+
+def test_request_review_ready_snapshot_passes_untouched_card(kanban_home: Path) -> None:
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="ask", assignee="submitter")
+        t = kb.get_task(conn, tid)
+        ok, reason = kb.request_review(
+            conn, tid, summary="all done", reviewer="rv", with_reason=True,
+            ready_snapshot=(t.assignee, t.current_run_id),
+        )
+        assert (ok, reason) == (True, None)
+        t = kb.get_task(conn, tid)
+        assert t.status == "review"
+        assert t.assignee == "rv"
+        evs = _events(conn, tid, kind="review_requested")
+        assert len(evs) == 1 and evs[0][1]["implementer"] == "submitter"
+
+
 def test_request_review_unknown_task_returns_false(kanban_home: Path) -> None:
     with kbc.connect() as conn:
         assert kb.request_review(conn, "t_deadbeefcafe") is False
