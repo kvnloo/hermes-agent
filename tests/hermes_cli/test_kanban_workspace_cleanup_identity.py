@@ -63,6 +63,22 @@ def test_cleanup_ignores_empty_db_in_archived_dir_and_stub(board):
     assert not (ws / "note.txt").exists()
 
 
+def test_cleanup_ignores_zero_byte_db_with_board_json(board):
+    """A zero-byte db holds no tasks, even when ``board.json`` sits beside it."""
+    kb.create_board("stub")
+    db_path = kb.board_dir("stub") / "kanban.db"
+    assert (db_path.parent / "board.json").is_file()
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(db_path) + suffix).unlink(missing_ok=True)
+    _empty_db(db_path)
+
+    with kbc.connect_closing() as conn:
+        tid, ws = _archived_scratch(conn)
+        kbw._cleanup_workspace(conn, tid)
+        assert _deferred_reasons(conn, tid) == []
+    assert not (ws / "note.txt").exists()
+
+
 def test_cleanup_defers_when_active_board_db_is_unreadable(board):
     """A canonical board (``board.json`` present) with an unreadable db still defers."""
     kb.create_board("live")
@@ -70,7 +86,7 @@ def test_cleanup_defers_when_active_board_db_is_unreadable(board):
     assert (db_path.parent / "board.json").is_file()
     for suffix in ("", "-wal", "-shm"):
         Path(str(db_path) + suffix).unlink(missing_ok=True)
-    _empty_db(db_path)
+    db_path.write_bytes(b"not a sqlite database" * 20)
 
     with kbc.connect_closing() as conn:
         tid, ws = _archived_scratch(conn)

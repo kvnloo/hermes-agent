@@ -137,6 +137,23 @@ def _canonical_board_dir(child: Path) -> bool:
     return bool(normed) and _kb._dir_holds_board(child)
 
 
+def _is_empty_db_file(path: Path) -> bool:
+    """True for a zero-byte ``kanban.db`` with no WAL content beside it.
+
+    A file with no bytes holds no tasks, so it cannot own a workspace. Opening
+    it read-only raises ``no such table: tasks``, which used to defer every
+    cleanup (a board dir with ``board.json`` next to a truncated db). A
+    non-empty db that cannot be read is not matched here and still fails closed.
+    """
+    try:
+        if path.stat().st_size:
+            return False
+        wal = Path(str(path) + "-wal")
+        return not (wal.is_file() and wal.stat().st_size)
+    except OSError:
+        return False
+
+
 def _sibling_board_db_files(conn: sqlite3.Connection) -> list[Path]:
     """Every other canonical board's ``kanban.db``.
 
@@ -162,7 +179,7 @@ def _sibling_board_db_files(conn: sqlite3.Connection) -> list[Path]:
     found: list[Path] = []
     seen: set[Path] = set()
     for path in candidates:
-        if not path.is_file():
+        if not path.is_file() or _is_empty_db_file(path):
             continue
         resolved = path.resolve()
         if current is not None and resolved == current:
