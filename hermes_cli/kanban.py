@@ -148,6 +148,10 @@ def kanban_command(args: argparse.Namespace) -> int:
                   "Run 'hermes kanban --help' for the full list of actions.", file=sys.stderr)
         return 0
 
+    tail = getattr(args, "_bulk_reason_tail", None)
+    if tail:  # see kanban_parser._BulkIdsAction: reason words that followed ``--ids``
+        args.reason = list(getattr(args, "reason", None) or []) + tail
+
     # Fast-fail for UX only; the durable trust boundary is in kanban_db, since children can
     # import DB mutators directly.
     if _is_delegated_child_cli_mutation(args):

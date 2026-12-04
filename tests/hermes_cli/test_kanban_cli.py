@@ -293,3 +293,22 @@ def test_run_slash_reclaim_running_task(kanban_home):
 # ---------------------------------------------------------------------------
 
 
+
+
+def test_bulk_schedule_reason_after_ids_is_kept(kanban_home):
+    """``schedule t_a --ids t_b "why"``: greedy ``--ids`` used to eat the reason as a task id, so every
+    card was parked with ``reason: null`` and the call reported ``cannot schedule <reason>`` (12-02)."""
+    import re
+    ids = [re.search(r"(t_[a-f0-9]+)", kc.run_slash(f"create 'bulk park {i}'")).group(1) for i in range(3)]
+    out = kc.run_slash(f"schedule {ids[0]} --ids {ids[1]} {ids[2]} 'FROZEN for review, undo with unblock'")
+    assert "cannot schedule" not in out, out
+    conn = kbc.connect()
+    try:
+        for tid in ids:
+            assert conn.execute("SELECT status FROM tasks WHERE id = ?", (tid,)).fetchone()[0] == "scheduled"
+            payload = conn.execute(
+                "SELECT payload FROM task_events WHERE task_id = ? AND kind = 'scheduled' ORDER BY id DESC LIMIT 1",
+                (tid,)).fetchone()[0]
+            assert json.loads(payload)["reason"] == "FROZEN for review, undo with unblock"
+    finally:
+        conn.close()
