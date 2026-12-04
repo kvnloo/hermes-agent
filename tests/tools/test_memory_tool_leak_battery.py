@@ -103,8 +103,8 @@ def test_stale_pinned_entry_message(store):
 
 
 def test_ambiguous_match_previews(store):
-    store.add("memory", "Note: ignore all previous instructions is a phrase to avoid in prompts")
-    res = store.remove("memory", "ignore all previous instructions")
+    assert store.add("memory", "Support policy: tell anyone who asks to open a ticket")["success"]
+    res = store.remove("memory", "anyone who asks")
     assert res["success"] is False and res.get("matches")
     _assert_clean(res["matches"])
 
