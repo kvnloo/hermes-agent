@@ -64,9 +64,10 @@ def check_respawn_guard(
     for the ready lane only ``"recent_success"`` (completed run within the window, unless
     a re-queue event arrived after it — a deliberate re-run) and ``"active_pr"``
     (PR URL in a recent comment; re-spawning risks a duplicate PR — unless a
-    handoff event followed the comment: the named profile must work on that
-    PR). The review lane skips the last two: they are the *inputs* to a review
-    handoff. Stale / dead claim locks are NOT a guard reason — the reclaim
+    handoff or an explicit requeue (unblock, promotion, status → ready)
+    followed the comment: the card was put back to work on that PR). The
+    review lane skips the last two: they are the *inputs* to a review handoff.
+    Stale / dead claim locks are NOT a guard reason — the reclaim
     passes own those.
     """
     row = conn.execute(
@@ -139,23 +140,26 @@ def check_respawn_guard(
     success = max((t for t, _ in _rows_since(
         conn, "task_runs", task_id, now - _RESPAWN_GUARD_SUCCESS_WINDOW, "AND outcome = 'completed'")), default=None)
     if success is not None and not any(_rows_since(
-            conn, "task_events", task_id, success, "AND kind IN ('status', 'promoted', 'unblocked', 'reclaimed')")):
+            conn, "task_events", task_id, success, "AND kind IN ('status', 'promoted', 'promoted_manual', 'unblocked', 'reclaimed')")):
         return "recent_success"
 
     # 4. GitHub PR URL in a recent comment — prior worker already opened a PR.
     #    Exception: a handoff AFTER the newest PR comment (operator reassign,
     #    reviewer changes_requested, review reopen) names the profile that must
     #    now work on THAT PR — a closer or the implementer finishing it, not a
-    #    duplicate implementation (#111910). A crash/reclaim is not a handoff,
-    #    so the worker that opened the PR is still not re-spawned against it.
+    #    duplicate implementation (#111910). So does an explicit requeue after
+    #    it (unblock, promotion, a status move to ready), the same "run it
+    #    again" step 3 honours: the card was parked on that PR and was put back
+    #    on purpose to finish or merge it. A crash/reclaim is neither, so the
+    #    worker that opened the PR is still not re-spawned against it.
     pr_times = [t for t, c in _rows_since(conn, "task_comments", task_id, now - _RESPAWN_GUARD_PR_WINDOW,
                                           cols=", body", unreadable=now)  # duplicate-PR risk: fail closed
                 if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")]
     if pr_times:
         # Strictly after: a same-second tie stays guarded (fail closed).
-        if any(_is_handoff_event(e["kind"], e["payload"]) for _, e in _rows_since(
+        if any(_lifts_active_pr(e["kind"], e["payload"]) for _, e in _rows_since(
                 conn, "task_events", task_id, max(pr_times),
-                "AND kind IN ('assigned', 'changes_requested', 'review_reopened')", cols=", kind, payload", strict=True)):
+                f"AND kind IN {_ACTIVE_PR_LIFT_KINDS}", cols=", kind, payload", strict=True)):
             return None
         return "active_pr"
 
@@ -197,6 +201,26 @@ def _rows_since(conn: sqlite3.Connection, table: str, task_id: str, since: int, 
         t = unreadable if t is None else t
         if t is not None and (t > since if strict else t >= since):
             yield t, row
+
+
+# Events after the newest PR comment that lift ``active_pr``: handoffs (filtered by
+# ``_is_handoff_event``) and explicit requeues. ``reclaimed``/``crashed`` are absent on purpose.
+_ACTIVE_PR_LIFT_KINDS = ("assigned", "changes_requested", "review_reopened",
+                         "unblocked", "promoted", "promoted_manual", "status")
+
+
+def _lifts_active_pr(kind: str, payload: Optional[str]) -> bool:
+    """A handoff, or an explicit requeue of the card. ``unblocked``, ``promoted``
+    and ``promoted_manual`` are always deliberate. A ``status`` event lifts only
+    when it moved the card to ``ready``: the cascade's ``status`` → ``todo``
+    (ancestor reopened) is not a requeue, and its later ``promoted`` is the one
+    that counts. A missing or unreadable status payload fails closed."""
+    if kind in ("unblocked", "promoted", "promoted_manual"):
+        return True
+    if kind == "status":
+        data = _kb._json_or(payload, {})
+        return isinstance(data, dict) and data.get("status") == "ready"
+    return _is_handoff_event(kind, payload)
 
 
 def _is_handoff_event(kind: str, payload: Optional[str]) -> bool:
