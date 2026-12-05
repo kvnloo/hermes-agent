@@ -139,6 +139,34 @@ def scrub_kanban_env(env: Mapping[str, str] | MutableMapping[str, str]) -> dict[
     return cleaned
 
 
+# Everything a Kanban worker (or anything it launches) carries that names ITS run, workspace or
+# board. A session host keeps none of it: see :func:`drop_worker_lineage_env`.
+WORKER_LINEAGE_ENV_KEYS: tuple[str, ...] = (
+    DELEGATED_CHILD_ENV_MARKER,
+    *KANBAN_ENV_KEYS,
+    "HERMES_KANBAN_BRANCH",
+    "HERMES_KANBAN_CLAIM_TTL_SECONDS",
+)
+
+
+def drop_worker_lineage_env(env: MutableMapping[str, str]) -> list[str]:
+    """Remove a Kanban worker lineage from *env* in place; return the names dropped.
+
+    For a session host (``hermes dashboard`` / ``hermes serve``): it serves top-level sessions
+    and outlives whoever launched it, so it is a grant boundary like the dispatcher's worker
+    spawn. Started from a worker's terminal it inherits the delegated-child marker and the
+    worker's ``HERMES_KANBAN_*`` pins, and every main session it hosts (plus every process it
+    spawns) is then refused Kanban writes as a "delegate_task child".
+
+    Only applies with lineage evidence (the marker or a worker task id): an operator's own
+    board pins (``HERMES_KANBAN_BOARD`` / ``HERMES_KANBAN_DB`` with no worker) stay. The fence
+    is cooperative, so dropping it grants nothing ``env -u`` could not.
+    """
+    if not (env.get(DELEGATED_CHILD_ENV_MARKER) or env.get("HERMES_KANBAN_TASK")):
+        return []
+    return [key for key in WORKER_LINEAGE_ENV_KEYS if env.pop(key, None) is not None]
+
+
 def delegated_child_subprocess_env(
     env: Mapping[str, str] | MutableMapping[str, str] | None = None,
 ) -> dict[str, str] | None:
