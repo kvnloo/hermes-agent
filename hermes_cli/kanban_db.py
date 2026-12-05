@@ -1194,6 +1194,9 @@ def create_task(
             return row["id"]
 
     now = int(time.time())
+    # Board invariant: an unassigned card never sits in ``ready`` (the
+    # dispatcher never claims it). Read the config once, outside the txn.
+    unassigned_ok = True if assignee else _unassigned_ready_allowed()
 
     # Only persistent kinds inherit the board ``default_workdir``: a scratch
     # task inheriting it would point cleanup at the user's source tree.
@@ -1210,6 +1213,9 @@ def create_task(
             # commit so the dispatcher never sees a half-built graph.
             with write_txn(conn, allow_nested=True):
                 task_status, tenant = initial_task_state(conn, parents, initial_status, triage, tenant)
+                unassigned_routed = task_status == "ready" and not unassigned_ok
+                if unassigned_routed:
+                    task_status = "triage"
                 # Project worktree: fresh dir under the repo + deterministic
                 # branch, instead of the random ``wt/<id>`` worker fallback.
                 if project_obj is not None and workspace_kind == "worktree":
@@ -1269,6 +1275,8 @@ def create_task(
                         "blocked",
                         {"reason": "initial_status", "status": "blocked", "actor": created_by or "user"},
                     )
+                if unassigned_routed:
+                    _append_event(conn, task_id, UNASSIGNED_TRIAGE_EVENT, {"from": "ready", "source": "create"})
                 if task_status == "todo":
                     # Parked behind an open parent: record why, exactly as
                     # link_tasks does, so the board never shows an unexplained todo.
@@ -1413,8 +1421,13 @@ def list_tasks(
 
 
 def assign_task(conn: sqlite3.Connection, task_id: str, profile: Optional[str]) -> bool:
-    """Assign/reassign; raises RuntimeError while the task is running under a claim."""
+    """Assign/reassign; raises RuntimeError while the task is running under a claim.
+
+    Board invariant (no unassigned ``ready``): unassigning a ``ready`` card
+    moves it to ``triage``; assigning a card that landed in ``triage`` only for
+    lacking an assignee moves it back through the parent gate."""
     profile = _canonical_assignee(profile)
+    unassigned_ok = True if profile else _unassigned_ready_allowed()
     with write_txn(conn):
         row = conn.execute(
             "SELECT status, claim_lock, assignee FROM tasks WHERE id = ?", (task_id,)
@@ -1439,6 +1452,12 @@ def assign_task(conn: sqlite3.Connection, task_id: str, profile: Optional[str]) 
         _append_event(
             conn, task_id, "assigned", {"assignee": profile, "from": row["assignee"]},
         )
+        if not profile and row["status"] == "ready" and not unassigned_ok:
+            _route_unassigned_to_triage(conn, task_id, source="assign")
+        elif profile and row["status"] == "triage" and _triaged_for_no_assignee(conn, task_id):
+            landing = "ready" if _parents_satisfied(conn, task_id) else "todo"
+            conn.execute("UPDATE tasks SET status = ? WHERE id = ? AND status = 'triage'", (landing, task_id))
+            _append_event(conn, task_id, "promoted", {"status": landing, "source": "assigned"})
     # Observer fires AFTER commit so subscribers see durable state.
     notify_task_updated(conn, task_id, ("assignee",))
     return True
@@ -2053,7 +2072,79 @@ def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) 
                 )
                 promoted += 1
     promoted += release_due_scheduled(conn)
+    route_unassigned_ready(conn)
     return promoted
+
+
+UNASSIGNED_TRIAGE_EVENT = "unassigned_to_triage"
+# Event kinds that move a card INTO triage; the newest decides why it is there.
+_TRIAGE_ENTRY_KINDS = (UNASSIGNED_TRIAGE_EVENT, "created", "block_loop_detected", "status")
+
+
+def _kanban_config() -> dict:
+    try:
+        from hermes_cli.config import load_config_readonly
+
+        return (load_config_readonly() or {}).get("kanban") or {}
+    except Exception:  # health: allow BLE001 -- unreadable config reads as defaults
+        return {}
+
+
+def board_invariants_enforced() -> bool:
+    """``kanban.enforce_board_invariants`` (default off): when on, the kernel
+    refuses writes that strand a card -- an unassigned card in ``ready`` goes to
+    ``triage``, and ``schedule_task`` needs a typed ``until`` or an unfinished
+    parent."""
+    return bool(_kanban_config().get("enforce_board_invariants"))
+
+
+def _unassigned_ready_allowed() -> bool:
+    """True unless the no-unassigned-``ready`` guard applies: guard off, or a
+    ``kanban.default_assignee`` the dispatcher stamps on such cards."""
+    cfg = _kanban_config()
+    if not cfg.get("enforce_board_invariants"):
+        return True
+    return bool(str(cfg.get("default_assignee") or "").strip())
+
+
+def _route_unassigned_to_triage(conn: sqlite3.Connection, task_id: str, *, source: str) -> bool:
+    """``ready`` + no assignee -> ``triage`` (caller holds the write txn)."""
+    moved = conn.execute(
+        "UPDATE tasks SET status = 'triage' WHERE id = ? AND status = 'ready' "
+        "AND (assignee IS NULL OR assignee = '')", (task_id,),
+    ).rowcount == 1
+    if moved:
+        _append_event(conn, task_id, UNASSIGNED_TRIAGE_EVENT, {"from": "ready", "source": source})
+    return moved
+
+
+def _triaged_for_no_assignee(conn: sqlite3.Connection, task_id: str) -> bool:
+    """True when the newest triage-entry event is :data:`UNASSIGNED_TRIAGE_EVENT`."""
+    row = conn.execute(
+        "SELECT kind FROM task_events WHERE task_id = ? AND kind IN ("
+        + ",".join("?" * len(_TRIAGE_ENTRY_KINDS)) + ") ORDER BY id DESC LIMIT 1",
+        (task_id, *_TRIAGE_ENTRY_KINDS),
+    ).fetchone()
+    return bool(row) and row["kind"] == UNASSIGNED_TRIAGE_EVENT
+
+
+def route_unassigned_ready(conn: sqlite3.Connection) -> int:
+    """Reconciler step for the no-unassigned-``ready`` invariant: a promotion,
+    unblock or release that lands an unassigned card in ``ready`` sends it to
+    ``triage`` (where the specifier owns it) instead of leaving it unclaimable
+    forever. Off unless :func:`board_invariants_enforced`; a configured
+    ``kanban.default_assignee`` also disables it (the dispatcher stamps it).
+    Call OUTSIDE any write txn; returns the count."""
+    rows = conn.execute(
+        "SELECT id FROM tasks WHERE status = 'ready' AND (assignee IS NULL OR assignee = '')"
+    ).fetchall()
+    if not rows or _unassigned_ready_allowed():
+        return 0
+    moved = 0
+    with write_txn(conn):
+        for row in rows:
+            moved += _route_unassigned_to_triage(conn, row["id"], source="reconciler")
+    return moved
 
 
 _SCHEDULED_WAIT_LOG_EVERY = 600.0
@@ -2062,11 +2153,19 @@ _scheduled_wait_logged_at = 0.0
 
 def _scheduled_waits(conn: sqlite3.Connection) -> list[tuple[str, Optional[int]]]:
     """``(task_id, until_epoch_or_None)`` for every ``scheduled`` card; ``until``
-    comes from its newest ``scheduled`` event (typed exit), ``None`` = untyped."""
+    comes from its newest ``scheduled`` event (typed exit), ``None`` = untyped.
+    A legacy ``SCHEDULED_UNTIL=<ISO>`` marker in the reason reads as ``until``;
+    a ``parents`` wait whose parents have all finished reads as due (``until=0``)."""
     out: list[tuple[str, Optional[int]]] = []
     for row in conn.execute("SELECT id FROM tasks WHERE status = 'scheduled'").fetchall():
         ev = _latest_event(conn, row["id"], "scheduled")
-        until = _json_dict(_row_get(ev, "payload")).get("until") if ev is not None else None
+        payload = _json_dict(_row_get(ev, "payload")) if ev is not None else {}
+        until = payload.get("until")
+        if until is None:  # legacy text marker from before typed waits
+            until = until_from_reason(payload.get("reason"))
+        if until is None and payload.get("wait") == "parents":
+            out.append((row["id"], 0 if _parents_satisfied(conn, row["id"]) else None))
+            continue
         try:
             out.append((row["id"], int(until) if until is not None else None))
         except (TypeError, ValueError):
@@ -3910,6 +4009,46 @@ def parse_until(value: Any, *, now: Optional[int] = None) -> Optional[int]:
     return int(parsed.timestamp())
 
 
+_SCHEDULED_UNTIL_MARKER = re.compile(r"SCHEDULED_UNTIL=(\S+)")
+
+
+def until_from_reason(reason: Optional[str]) -> Optional[int]:
+    """Epoch from a legacy ``SCHEDULED_UNTIL=<ISO>`` text marker, or ``None``
+    (no marker, or one that does not parse: the caller then requires another wake)."""
+    match = _SCHEDULED_UNTIL_MARKER.search(reason or "")
+    if not match:
+        return None
+    text = match.group(1).strip().rstrip(".,;)").replace("Z", "+00:00")
+    try:
+        return parse_until(text)
+    except ValueError:
+        return None
+
+
+def schedule_wake_parents(conn: sqlite3.Connection, task_id: str) -> list[str]:
+    """Unfinished parents a ``scheduled`` card with no ``until`` would wait on.
+
+    With :func:`board_invariants_enforced`, raises ``ValueError`` when there
+    are none (and the task exists): such a card would have no wake at all.
+    Callers that write before scheduling (the CLI's reason comment) call this
+    first so a refused schedule leaves no trace."""
+    open_parents = [
+        r["parent_id"] for r in conn.execute(
+            "SELECT l.parent_id FROM task_links l JOIN tasks p ON p.id = l.parent_id "
+            "WHERE l.child_id = ? AND p.status NOT IN ('done', 'archived')", (task_id,),
+        )
+    ]
+    if not open_parents and board_invariants_enforced() and conn.execute(
+        "SELECT 1 FROM tasks WHERE id = ?", (task_id,),
+    ).fetchone():
+        raise ValueError(
+            f"cannot schedule {task_id} without a wake: pass until (epoch, +2h/+30m/+1d, "
+            "or ISO; for an external event with no known time pick a recheck such as "
+            "+24h) or link an unfinished parent"
+        )
+    return open_parents
+
+
 def schedule_task(
     conn: sqlite3.Connection, task_id: str, *, reason: Optional[str] = None,
     expected_run_id: Optional[int] = None, until: Any = None,
@@ -3918,10 +4057,19 @@ def schedule_task(
 
     ``until`` (epoch / ``+2h`` / ISO) is the typed exit: :func:`recompute_ready`
     re-gates the card through the same path as ``unblock_task`` once it has
-    passed. Without it the card stays until ``unblock_task`` (an untyped wait;
-    the reconciler counts and logs these)."""
+    passed. A ``SCHEDULED_UNTIL=<ISO>`` marker in ``reason`` is read as
+    ``until`` when none is given. With no ``until`` but an unfinished parent,
+    the card is a typed ``parents`` wait that the reconciler releases when the
+    last parent finishes. Board invariant (``kanban.enforce_board_invariants``):
+    with neither, raise ``ValueError`` -- an external event with no known time
+    still needs a recheck time (``+24h``), or the card is parked forever.
+    Without the invariant such a card stays until ``unblock_task`` (an untyped
+    wait; the reconciler counts and logs these)."""
     until_ts = parse_until(until)
+    if until_ts is None:
+        until_ts = until_from_reason(reason)
     with write_txn(conn):
+        open_parents = [] if until_ts is not None else schedule_wake_parents(conn, task_id)
         params: list[Any] = [task_id]
         sql = """
             UPDATE tasks
@@ -3943,6 +4091,9 @@ def schedule_task(
         payload: dict[str, Any] = {"reason": reason}
         if until_ts is not None:
             payload["until"] = until_ts
+        elif open_parents:
+            payload["wait"] = "parents"
+            payload["parents"] = open_parents
         _append_event(conn, task_id, "scheduled", payload, run_id=run_id)
         return True
 

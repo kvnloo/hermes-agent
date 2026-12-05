@@ -1030,7 +1030,16 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
     suffix = f": {reason}" if reason else ""
     if until is not None:
         suffix += f" (until {datetime.fromtimestamp(until).astimezone().isoformat(timespec='minutes')})"
+    if until is None:
+        until = kb.until_from_reason(reason)
     with kbc.connect_closing() as conn:
+        if until is None:
+            # Every scheduled card needs a wake; refuse before the reason comment lands.
+            for tid in ids:
+                try:
+                    kb.schedule_wake_parents(conn, tid)
+                except ValueError as exc:
+                    return _err(str(exc))
         op = _commented(conn, reason, author, "SCHEDULED", lambda tid: kb.schedule_task(
             conn, tid, reason=reason, expected_run_id=_worker_run_id_for(tid), until=until))
         return _bulk_apply(ids, op, lambda tid: f"Scheduled {tid}{suffix}", lambda tid: f"cannot schedule {tid}")
