@@ -1489,6 +1489,37 @@ class TestForceReloadSymmetry:
         assert len(starts) == 2
         hold.set()
 
+    def test_slow_pre_tool_call_guard_recovers_when_it_returns(self, monkeypatch):
+        """One timeout must not fail later tool calls once the slow callback has returned."""
+        import time
+
+        from hermes_cli.plugins import _PRE_TOOL_CALL_TIMEOUT_BLOCK_MESSAGE
+
+        monkeypatch.setattr(
+            "hermes_cli.plugins._resolve_hook_callback_timeout", lambda: 0.1
+        )
+        release = threading.Event()
+        calls = []
+
+        def guard(**_kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                release.wait(timeout=10.0)  # slow once, then fine
+
+        mgr = PluginManager()
+        mgr._hook_timeout_suppression_seconds = 60.0  # the production window
+        mgr._hooks["pre_tool_call"] = [guard]
+
+        blocked = [{"action": "block", "message": _PRE_TOOL_CALL_TIMEOUT_BLOCK_MESSAGE}]
+        assert mgr.invoke_hook("pre_tool_call", tool_name="terminal", tool_call_id="a") == blocked
+        assert mgr.invoke_hook("pre_tool_call", tool_name="terminal", tool_call_id="b") == blocked  # still running
+        release.set()
+        deadline = time.monotonic() + 5.0
+        while mgr._hook_abandoned and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert mgr.invoke_hook("pre_tool_call", tool_name="terminal", tool_call_id="c") == []
+        assert mgr.invoke_hook("pre_tool_call", tool_name="read_file", tool_call_id="d") == []
+
     def test_worker_finishing_at_timeout_does_not_leave_phantom_abandoned_entry(self, monkeypatch):
         """If the worker completes between the wait expiring and the timeout branch taking the
         lock, it has already released its token; recording it as abandoned anyway would block
