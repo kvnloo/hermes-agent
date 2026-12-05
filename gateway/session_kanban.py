@@ -65,14 +65,17 @@ def build_kanban_policy(connection, params, config):
 
 def kanban_launch_policy(task, cwd, config, private=None):
     """The launch policy a claimed card runs, its model resolved by ``task_model`` (shared with the
-    dispatcher's pre-spawn refusal). Refuses ``invalid_params`` (field ``model``) only when nothing
-    can name one, before a receipt or a worker exists."""
+    dispatcher's pre-spawn refusal): the card's own ``--model``, else the profile's ``kanban.worker_model``
+    route, else the profile's. Refuses ``invalid_params`` (field ``model``) only when nothing can name
+    one, before a receipt or a worker exists."""
     from gateway.session_policy import build_policy
-    from hermes_cli.kanban_worker_preflight import missing_model_detail, task_model
+    from hermes_cli.kanban_worker_preflight import missing_model_detail, task_model, worker_pin
     params = {'source': 'cli', 'cwd': cwd}
     for name, value in (('model', task.model_override), ('provider', task.provider_override), ('reasoning', task.reasoning_effort)):
         if value:
             params[name] = value
+    if not task.model_override:  # a card's own --reasoning still beats the pin's effort
+        params = {**worker_pin(config), **params}
     policy = build_policy(params, config, private_secrets={} if private is None else private)
     if policy.model is None:
         model, unresolved = task_model(task, config)

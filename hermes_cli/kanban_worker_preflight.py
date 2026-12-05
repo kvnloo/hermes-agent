@@ -7,9 +7,22 @@ from hermes_cli.auth_constants import OAUTH_BASE_URL_ENV_VARS as _RUNTIME_BASE_U
 logger = logging.getLogger(__name__)
 
 
+def worker_pin(config) -> dict:
+    """The profile's card-worker route: ``kanban.worker_model`` with its optional ``worker_provider`` and
+    ``worker_reasoning_effort``, as launch params (``model``/``provider``/``reasoning``). Empty when no
+    worker model is set. It pins cards without their own ``--model`` and leaves ``model.default`` (the
+    profile's chat model) alone."""
+    block = config.get('kanban') if isinstance(config, dict) else None
+    block = block if isinstance(block, dict) else {}
+    named = {name: block.get(key) for name, key in (
+        ('model', 'worker_model'), ('provider', 'worker_provider'), ('reasoning', 'worker_reasoning_effort'))}
+    pin = {name: value.strip() for name, value in named.items() if isinstance(value, str) and value.strip()}
+    return pin if 'model' in pin else {}
+
+
 def task_model(task, config) -> tuple[str, bool]:
     """``(model, unresolved)`` the card runs: its ``--model`` (a card's ``--provider`` never comes
-    without one); else the profile's own (``model.default``, the claimed welcome trial), the named
+    without one); else the profile's ``kanban.worker_model`` (``worker_pin``); else the profile's own (``model.default``, the claimed welcome trial), the named
     endpoint's model, then the provider's catalog default. ``auto`` and a self-hosted (loopback, LAN)
     server stay ``''`` for the turn to resolve, as the gateway does, before any catalog default, and a
     fallback chain answers an empty primary: nothing here probes a credential or a server."""
@@ -21,6 +34,8 @@ def task_model(task, config) -> tuple[str, bool]:
 
     if task.model_override:
         return task.model_override, False
+    if pin := worker_pin(config):
+        return pin['model'], False
     block = config.get('model')
     if isinstance(block, str) and block.strip():
         return block.strip(), False
