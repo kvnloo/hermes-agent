@@ -970,13 +970,16 @@ Any non-None, non-empty return with a `"context"` key (or a plain non-empty stri
 
 #### Oversized-context spill
 
-Per-hook context is capped at `10,000` characters by default. Anything above the cap is written to `$HERMES_HOME/hook_outputs/<session_id>/<uuid>.txt` and replaced with a head/tail preview plus the saved path. The model can read the full content via `read_file` or `terminal` if it genuinely needs it. This keeps a runaway plugin from inflating every subsequent turn's prompt and blowing out the prompt cache prefix. Tune in `config.yaml`:
+Per-hook context is capped at `10,000` characters by default. Anything above the cap is written to `$HERMES_HOME/hook_outputs/<session_id>/<uuid>.txt` and replaced with a head/tail preview plus the saved path. The model can read the full content via `read_file` or `terminal` if it genuinely needs it. This keeps a runaway plugin from inflating every subsequent turn's prompt and blowing out the prompt cache prefix.
+
+All hooks together are also held to a per-turn budget, `max_total_chars` (default `2,000`). Under budget, hook context is injected exactly as before. Over budget, the hooks' context is kept whole, in hook order, while it fits. A hook that does not fit is skipped, so a small later hook can still get in after a big earlier one. Everything skipped is saved to one spill file, and a single pointer line tells the model where it is. Keep `pre_llm_call` context short and only return it on turns your plugin is actually about. On unrelated turns, return `None`. Tune both caps in `config.yaml`:
 
 ```yaml
 hooks:
   output_spill:
-    enabled: true          # default: true
+    enabled: true          # default: true (false disables both caps)
     max_chars: 10000       # default; set higher to opt out of spilling
+    max_total_chars: 2000  # default; all hooks combined, per turn
     preview_head: 500      # chars shown at the top of the preview
     preview_tail: 500      # chars shown at the bottom of the preview
     # directory: null      # default: $HERMES_HOME/hook_outputs

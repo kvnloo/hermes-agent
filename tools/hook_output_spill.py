@@ -23,7 +23,8 @@ Config (``config.yaml``)::
     hooks:
       output_spill:
         enabled: true          # default: true; set false to disable spilling
-        max_chars: 10000       # default; context above this is spilled
+        max_chars: 10000       # default; one hook's context above this is spilled
+        max_total_chars: 2000  # default; all hooks' context combined per turn
         preview_head: 500      # chars shown at the start of the preview
         preview_tail: 500      # chars shown at the end of the preview
         directory: null        # default: <HERMES_HOME>/hook_outputs
@@ -52,6 +53,10 @@ logger = logging.getLogger(__name__)
 
 
 DEFAULT_MAX_CHARS = 10_000
+# Budget for every pre_llm_call hook's context combined, per turn. Each hook
+# being under ``max_chars`` is not enough: twenty well-behaved hooks at 500
+# chars each still put 10k chars of plugin prose in front of every turn.
+DEFAULT_MAX_TOTAL_CHARS = 2_000
 DEFAULT_PREVIEW_HEAD = 500
 DEFAULT_PREVIEW_TAIL = 500
 DEFAULT_ENABLED = True
@@ -102,6 +107,9 @@ def get_spill_config() -> Dict[str, Any]:
     return {
         "enabled": enabled,
         "max_chars": _coerce_positive_int(section.get("max_chars"), DEFAULT_MAX_CHARS),
+        "max_total_chars": _coerce_positive_int(
+            section.get("max_total_chars"), DEFAULT_MAX_TOTAL_CHARS
+        ),
         "preview_head": _coerce_non_negative_int(
             section.get("preview_head"), DEFAULT_PREVIEW_HEAD
         ),
@@ -201,11 +209,18 @@ def spill_if_oversized(
 
     head = int(cfg.get("preview_head") or 0)
     tail = int(cfg.get("preview_tail") or 0)
-    directory_override = cfg.get("directory")
+    saved_path = _write_spill(text, cfg.get("directory"), session_id)
+    return _build_preview(text, head, tail, saved_path, source=source)
 
-    # Try to write the spill file. If that fails we still need to return
-    # something bounded — never let a disk failure blow up the turn.
-    saved_path: Optional[str] = None
+
+def _write_spill(
+    text: str, directory_override: Optional[str], session_id: Optional[str]
+) -> Optional[str]:
+    """Write ``text`` to a fresh private spill file. Returns the path or None.
+
+    Never raises: callers must still return something bounded when the disk
+    write fails.
+    """
     try:
         spill_dir = _resolve_spill_dir(directory_override, session_id)
         from tools.spill_safety import ensure_spill_dir, write_text_exclusive
@@ -214,21 +229,123 @@ def spill_if_oversized(
         # exclusive symlink-refusing create so a planted link can't redirect
         # the write (predictable per-session directory).
         ensure_spill_dir(spill_dir, private=True)
-        filename = f"{uuid.uuid4().hex}.txt"
-        spill_path = spill_dir / filename
-        # Write the raw text plus a trailing newline so tail readers
-        # (``tail -f``, editors) don't report "missing newline".
+        spill_path = spill_dir / f"{uuid.uuid4().hex}.txt"
+        # Trailing newline so tail readers don't report "missing newline".
         write_text_exclusive(
             spill_path,
             text if text.endswith("\n") else text + "\n",
             private=True,
         )
-        saved_path = str(spill_path)
+        return str(spill_path)
     except Exception as exc:
         logger.warning("hook output spill failed: %s", exc)
-        saved_path = None
+        return None
 
-    return _build_preview(text, head, tail, saved_path, source=source)
+
+_SEP = "\n\n"
+
+
+def _overflow_pointer(chars: int, hooks: int, budget: int, saved_path: Optional[str]) -> str:
+    where = f"saved to {saved_path}" if saved_path else "dropped — spill write failed"
+    return (
+        f"[{chars:,} more chars of plugin context from {hooks} hook(s) "
+        f"exceeded the {budget:,}-char turn budget; {where}]"
+    )
+
+
+def compose_hook_context(
+    results: Any,
+    *,
+    session_id: Optional[str] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Turn ``pre_llm_call`` hook results into the text injected this turn.
+
+    Accepts the raw hook return values (``{"context": str}``, a plain string,
+    or anything else, which is ignored). Each piece is first held to the
+    per-hook ``max_chars`` cap, then the combined text is held to
+    ``max_total_chars``:
+
+    * Under budget → pieces joined with blank lines, byte-for-byte as before.
+    * Over budget → pieces are kept whole, in hook order, while they fit;
+      a piece that does not fit is skipped (so one noisy hook cannot evict a
+      small later one). Everything skipped is written to ONE spill file and
+      replaced by a single pointer line, so nothing is lost — the model can
+      ``read_file`` it if it matters.
+
+    ``enabled: false`` disables both caps. Never raises.
+    """
+    pieces: list[str] = []
+    for r in results or ():
+        if isinstance(r, dict) and r.get("context"):
+            pieces.append(str(r["context"]))
+        elif isinstance(r, str) and r.strip():
+            pieces.append(r)
+    if not pieces:
+        return ""
+
+    try:
+        cfg = config if config is not None else get_spill_config()
+    except Exception as exc:
+        logger.warning("hook output spill config unreadable: %s", exc)
+        cfg = {}
+    if not cfg.get("enabled", True):
+        return _SEP.join(pieces)
+    budget = _coerce_positive_int(cfg.get("max_total_chars"), DEFAULT_MAX_TOTAL_CHARS)
+    try:
+        return _compose_within_budget(pieces, cfg, budget, session_id)
+    except Exception as exc:
+        # Keep the turn's context, still bounded: whole pieces in hook order
+        # while they fit, then one note. Nothing is saved, so say so.
+        logger.warning("hook context budget failed, truncating instead: %s", exc)
+        kept, used = [], 0
+        note = "[plugin context over the turn budget was omitted; spill unavailable]"
+        room = budget - len(_SEP) - len(note)
+        for piece in pieces:
+            cost = len(piece) + (len(_SEP) if kept else 0)
+            if used + cost <= room:
+                kept.append(piece)
+                used += cost
+        joined = _SEP.join(pieces)
+        if len(joined) <= budget:
+            return joined
+        return _SEP.join(kept + [note])[:budget]
+
+
+def _compose_within_budget(
+    pieces: list[str], cfg: Dict[str, Any], budget: int, session_id: Optional[str]
+) -> str:
+    pieces = [
+        spill_if_oversized(p, session_id=session_id, source="plugin hook", config=cfg)
+        for p in pieces
+    ]
+    joined = _SEP.join(pieces)
+    if len(joined) <= budget:
+        return joined
+
+    # Reserve room for the pointer line using the worst-case path length so
+    # the final text can never exceed the budget.
+    probe_path = str(_resolve_spill_dir(cfg.get("directory"), session_id) / ("0" * 36))
+    reserve = len(_SEP) + max(
+        len(_overflow_pointer(len(joined), len(pieces), budget, probe_path)),
+        len(_overflow_pointer(len(joined), len(pieces), budget, None)),
+    )
+    room = budget - reserve
+    kept: list[str] = []
+    spilled: list[str] = []
+    used = 0
+    for piece in pieces:
+        cost = len(piece) + (len(_SEP) if kept else 0)
+        if used + cost <= room:
+            kept.append(piece)
+            used += cost
+        else:
+            spilled.append(piece)
+
+    overflow = _SEP.join(spilled)
+    saved_path = _write_spill(overflow, cfg.get("directory"), session_id)
+    pointer = _overflow_pointer(len(overflow), len(spilled), budget, saved_path)
+    return _SEP.join(kept + [pointer])[:budget]
 
 
 __all__ = [
@@ -236,6 +353,8 @@ __all__ = [
     "DEFAULT_PREVIEW_HEAD",
     "DEFAULT_PREVIEW_TAIL",
     "DEFAULT_ENABLED",
+    "DEFAULT_MAX_TOTAL_CHARS",
+    "compose_hook_context",
     "get_spill_config",
     "spill_if_oversized",
 ]
