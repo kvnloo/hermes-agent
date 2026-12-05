@@ -9621,6 +9621,9 @@ def check_respawn_guard(
         A GitHub PR URL appears in a recent task comment (within
         ``_RESPAWN_GUARD_PR_WINDOW`` seconds).  A prior worker already
         opened a PR; re-spawning risks a duplicate PR on the same task.
+        Bypassed when an explicit re-queue (unblock, promote, status →
+        ready) arrives strictly AFTER the newest PR comment — the card was
+        put back to finish or merge that PR. A reclaim does not bypass it.
 
     Stale / dead claim locks are NOT a guard reason — they are handled
     by ``release_stale_claims`` and ``detect_crashed_workers`` which
@@ -9701,7 +9704,7 @@ def check_respawn_guard(
         requeued_after = conn.execute(
             "SELECT 1 FROM task_events "
             "WHERE task_id = ? AND created_at >= ? "
-            "AND kind IN ('status', 'promoted', 'unblocked', 'reclaimed') "
+            "AND kind IN ('status', 'promoted', 'promoted_manual', 'unblocked', 'reclaimed') "
             "LIMIT 1",
             (task_id, completed_at),
         ).fetchone()
@@ -9709,15 +9712,47 @@ def check_respawn_guard(
             return "recent_success"
 
     # 4. GitHub PR URL in a recent comment — prior worker already opened a PR.
+    #    Exception: an explicit re-queue strictly AFTER the newest PR comment
+    #    (unblock, promotion, status → ready) is a deliberate "go finish /
+    #    merge that PR" — the same rule step 3 follows. Reclaim / crash
+    #    recovery is NOT a re-queue: it keeps the duplicate-PR guard.
     pr_cutoff = now - _RESPAWN_GUARD_PR_WINDOW
+    newest_pr_at = None
     for c in conn.execute(
-        "SELECT body FROM task_comments WHERE task_id = ? AND created_at >= ?",
+        "SELECT body, created_at FROM task_comments "
+        "WHERE task_id = ? AND created_at >= ? ORDER BY created_at DESC",
         (task_id, pr_cutoff),
     ).fetchall():
         if c["body"] and _RESPAWN_GUARD_PR_URL_RE.search(c["body"]):
+            newest_pr_at = int(c["created_at"] or 0)
+            break
+    if newest_pr_at is not None:
+        requeues = conn.execute(
+            "SELECT kind, payload FROM task_events "
+            "WHERE task_id = ? AND created_at > ? "
+            "AND kind IN ('unblocked', 'promoted', 'promoted_manual', 'status')",
+            (task_id, newest_pr_at),
+        ).fetchall()
+        if not any(_requeues_card(r["kind"], r["payload"]) for r in requeues):
             return "active_pr"
 
     return None
+
+
+def _requeues_card(kind: str, payload) -> bool:
+    """``unblocked`` / ``promoted`` / ``promoted_manual`` are deliberate
+    re-queues. A ``status`` event counts only when it moved the card to
+    ``ready`` (the ancestor-reopened cascade's ``status`` → ``todo`` does
+    not); a missing or unreadable payload fails closed."""
+    if kind in ("unblocked", "promoted", "promoted_manual"):
+        return True
+    if kind != "status" or not payload:
+        return False
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("status") == "ready"
 
 
 def has_spawnable_ready(conn: sqlite3.Connection) -> bool:

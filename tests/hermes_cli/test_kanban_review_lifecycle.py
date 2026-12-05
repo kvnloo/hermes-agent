@@ -414,6 +414,92 @@ def test_review_dispatch_gate_prevents_phantom_reviewer(
         assert tid in [s[0] for s in res_on.spawned]
 
 
+def _backdate_pr_comments(conn, tid, seconds=60):
+    with kb.write_txn(conn):
+        conn.execute(
+            "UPDATE task_comments SET created_at = created_at - ? WHERE task_id = ?",
+            (seconds, tid),
+        )
+
+
+def test_active_pr_guard_lifts_after_operator_requeue_but_not_reclaim(
+    kanban_home: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A card parked on its open PR and then deliberately put back to
+    ``ready`` (unblock, auto promotion, operator promote, status → ready) is
+    there to finish or merge THAT PR: ``active_pr`` must not hold it for the
+    24h window. A reclaim, or a ``status`` move that is not to ``ready``,
+    stays guarded; a PR comment newer than the requeue guards again.
+    """
+    import hermes_cli.config as cfgmod
+    import hermes_cli.profiles as profmod
+
+    monkeypatch.setattr(profmod, "profile_exists", lambda name: True)
+    monkeypatch.setattr(cfgmod, "load_config", lambda *a, **k: {})
+    pr_comment = "Opened https://github.com/example/repo/pull/44; needs a merge."
+
+    def _parked(conn, title, *, parents=()):
+        tid = kb.create_task(conn, title=title, assignee="dev", parents=parents)
+        if not parents:
+            claimed = kb.claim_task(conn, tid)
+            kb.add_comment(conn, tid, author="dev", body=pr_comment)
+            assert kb.block_task(
+                conn, tid, reason="PR open, waiting on merge",
+                expected_run_id=claimed.current_run_id,
+            )
+        else:
+            kb.add_comment(conn, tid, author="dev", body=pr_comment)
+        _backdate_pr_comments(conn, tid)
+        return tid
+
+    with kb.connect() as conn:
+        unblocked = _parked(conn, "unblocked")
+        assert kb.check_respawn_guard(conn, unblocked) == "active_pr"
+        assert kb.unblock_task(conn, unblocked) is True
+        assert kb.get_task(conn, unblocked).status == "ready"
+        assert kb.check_respawn_guard(conn, unblocked) is None
+
+        manual = _parked(conn, "promoted by operator")
+        ok, _ = kb.promote_task(conn, manual, actor="kevin", reason="merge it")
+        assert ok
+        assert kb.check_respawn_guard(conn, manual) is None
+
+        parent = kb.create_task(conn, title="dependency", assignee="other")
+        auto = _parked(conn, "auto promoted", parents=[parent])
+        kb.claim_task(conn, parent)
+        assert kb.complete_task(conn, parent, summary="done") is True
+        kb.recompute_ready(conn)
+        assert kb.get_task(conn, auto).status == "ready"
+        assert kb.check_respawn_guard(conn, auto) is None
+
+        res = kb.dispatch_once(conn, dry_run=True)
+        spawned = {s[0] for s in res.spawned}
+        assert {unblocked, manual, auto} <= spawned
+        assert not {unblocked, manual, auto} & set(dict(res.respawn_guarded))
+
+        # A newer PR comment (the resumed worker's own push) guards again.
+        kb.add_comment(conn, unblocked, author="dev", body=pr_comment)
+        assert kb.check_respawn_guard(conn, unblocked) == "active_pr"
+
+        # Reclaim / crash recovery is not a requeue: stays guarded.
+        reclaimed = kb.create_task(conn, title="reclaimed", assignee="dev")
+        kb.claim_task(conn, reclaimed)
+        kb.add_comment(conn, reclaimed, author="dev", body=pr_comment)
+        _backdate_pr_comments(conn, reclaimed)
+        assert kb.reclaim_task(conn, reclaimed, reason="worker lost")
+        assert kb.get_task(conn, reclaimed).status == "ready"
+        assert kb.check_respawn_guard(conn, reclaimed) == "active_pr"
+
+        # ``status`` lifts only when it moved the card to ready.
+        with kb.write_txn(conn):
+            kb._append_event(conn, reclaimed, "status",
+                             {"status": "todo", "reason": "ancestor_reopened"})
+        assert kb.check_respawn_guard(conn, reclaimed) == "active_pr"
+        with kb.write_txn(conn):
+            kb._append_event(conn, reclaimed, "status", {"status": "ready"})
+        assert kb.check_respawn_guard(conn, reclaimed) is None
+
+
 def test_active_pr_guard_skipped_for_review_lane_but_defers_ready_lane(
     kanban_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
