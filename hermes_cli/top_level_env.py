@@ -41,6 +41,22 @@ def clean_launch_env(base: Optional[MutableMapping[str, str]] = None) -> dict[st
     return env
 
 
+def advertise_agent_env() -> None:
+    """Advertise the agent harness to child processes.
+
+    ``AI_AGENT`` is the cross-agent standard (huggingface_hub reads it); the
+    value must be our id in the public agent-harness registry
+    (``hermes-agent``) — matching is exact. ``HERMES_AGENT`` is the
+    Hermes-specific marker. setdefault: never clobber an outer harness.
+
+    ``AI_AGENT`` is the emerging cross-agent standard (huggingface_hub's agent detection reads it; pi and
+    other agents set it — earendil-works/pi#7493) so generic tooling can attribute subprocesses to the
+    harness that spawned them. Hermes running inside another agent's terminal).
+    """
+    os.environ.setdefault("AI_AGENT", "hermes-agent")
+    os.environ.setdefault("HERMES_AGENT", "true")
+
+
 def _first_positional(argv: Sequence[str]) -> str:
     return next((arg for arg in argv if arg and not arg.startswith("-")), "")
 

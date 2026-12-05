@@ -45,6 +45,7 @@ _bootstrap_root = os.path.realpath(os.path.join(os.path.dirname(__file__), os.pa
 if _bootstrap_root not in sys.path:
     sys.path.insert(0, _bootstrap_root)
 from hermes_cli import _startup_fast
+from hermes_cli.top_level_env import advertise_agent_env as _advertise_agent_env, scrub_for_top_level_launch
 import itertools
 
 # A literal ``~``/``$VAR`` in HERMES_HOME (fish, or any quoted value) must become absolute
@@ -2979,21 +2980,6 @@ def _try_termux_fast_tui_launch() -> bool:
     return True
 
 
-def _advertise_agent_env() -> None:
-    """Advertise the agent harness to child processes.
-
-    ``AI_AGENT`` is the cross-agent standard (huggingface_hub reads it); the
-    value must be our id in the public agent-harness registry
-    (``hermes-agent``) — matching is exact. ``HERMES_AGENT`` is the
-    Hermes-specific marker. setdefault: never clobber an outer harness.
-
-    ``AI_AGENT`` is the emerging cross-agent standard (huggingface_hub's agent detection reads it; pi and
-    other agents set it — earendil-works/pi#7493) so generic tooling can attribute subprocesses to the
-    harness that spawned them. Hermes running inside another agent's terminal).
-    """
-    os.environ.setdefault("AI_AGENT", "hermes-agent")
-    os.environ.setdefault("HERMES_AGENT", "true")
-
 
 def _attach_plugin_cli_command(subparsers, cmd_info) -> None:
     """Register one plugin-provided top-level command from its descriptor."""
@@ -3199,13 +3185,7 @@ def _default_to_chat(args) -> None:
 
 def main():
     """Main entry point for hermes CLI."""
-    # A Desktop/serve/dashboard/gateway launched from inside a kanban worker must not inherit
-    # the worker's identity env (it fences every chat's kanban tools). Before any fast path.
-    try:
-        from hermes_cli.top_level_env import scrub_for_top_level_launch
-        scrub_for_top_level_launch(sys.argv[1:])
-    except Exception:
-        pass
+    scrub_for_top_level_launch(sys.argv[1:])  # before any fast path: a worker's env never reaches a top-level surface
     _set_process_title()
     _warn_if_unsupervised_pid1()
     _advertise_agent_env()
