@@ -7,10 +7,12 @@ late-bound via ``_kb`` (import-cycle breaking) so monkeypatching
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 import unicodedata
 from pathlib import Path
@@ -468,6 +470,7 @@ def _cleanup_worktree_workspace(
                 return
         # No --force: git's own dirty guard re-verifies at removal time, so if
         # the tree became dirty since our check (TOCTOU) removal fails safe.
+        _end_task_processes(task_id, worktree_path)
         release_lsp_clients(str(worktree_path))
         result = _git(repo_root, "worktree", "remove", str(wp), timeout=60)
         if result.returncode != 0:
@@ -528,6 +531,73 @@ def _try_cleanup_parent_workspaces(conn: sqlite3.Connection, task_id: str) -> No
                 _kb._log.debug("Deferred cleanup: removed parent %s scratch workspace: %s", parent_id, wp)
     except Exception:
         pass  # best-effort
+
+
+def _end_task_processes(task_id: str, workspace: Path) -> None:
+    """End what a finished task left running in its worktree, before the worktree goes.
+
+    A managed worker's background jobs are deliberately not owned by the worker (the next
+    turn adopts them), so a job it never stopped -- a ``nohup server &``, or every job of a
+    worker that died before agent close -- keeps running with its cwd deleted, as does git's
+    ``fsmonitor--daemon`` for the worktree (macOS/Windows), which nothing ever stops.
+
+    Proof of ownership is the process's environment naming this task: every process a worker
+    starts inherits ``HERMES_KANBAN_TASK``. Kept: this process and its ancestors, anything
+    without that proof, and ``persist_on_release`` jobs (and their children) recorded in the
+    owning profile's ``processes.json``. Best-effort: never blocks teardown.
+    """
+    try:
+        import psutil
+    except ImportError:
+        return
+    try:
+        if sys.platform in ("darwin", "win32"):
+            _git(workspace, "fsmonitor--daemon", "stop", timeout=10)
+        root = workspace.resolve(strict=False)
+        spared = {os.getpid(), *(p.pid for p in psutil.Process().parents())}
+        owned = []
+        for proc in psutil.process_iter():
+            if proc.pid in spared:
+                continue
+            try:
+                cwd = Path(proc.cwd())
+                if not cwd.is_relative_to(root):
+                    continue
+                env = proc.environ()
+                lineage = {proc.pid, *(p.pid for p in proc.parents())}
+            except (psutil.Error, OSError, ValueError):
+                continue
+            if env.get("HERMES_KANBAN_TASK") == task_id and not lineage & _persisted_job_pids(env):
+                owned.append(proc)
+        for proc in owned:
+            with contextlib.suppress(psutil.Error):
+                proc.terminate()
+        _, alive = psutil.wait_procs(owned, timeout=3)
+        for proc in alive:
+            with contextlib.suppress(psutil.Error):
+                proc.kill()
+        if owned:
+            _kb._log.info(
+                "Ended %d process(es) task %s left in %s: %s",
+                len(owned), task_id, workspace, sorted(p.pid for p in owned),
+            )
+    except (psutil.Error, OSError, subprocess.SubprocessError) as exc:  # best-effort: teardown goes on
+        _kb._log.debug("Ending task %s processes in %s failed: %s", task_id, workspace, exc)
+
+
+def _persisted_job_pids(env: dict) -> set:
+    """Pids of ``persist_on_release`` jobs in the checkpoint of the profile ``env`` belongs to."""
+    home = env.get("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")
+    try:
+        entries = json.loads(Path(home, "processes.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(entries, list):
+        return set()
+    return {
+        e["pid"] for e in entries
+        if isinstance(e, dict) and e.get("persist_on_release") and isinstance(e.get("pid"), int)
+    }
 
 
 def _cleanup_worker_tmux(conn: sqlite3.Connection, task_id: str) -> None:

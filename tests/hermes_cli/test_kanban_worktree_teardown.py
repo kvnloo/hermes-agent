@@ -11,7 +11,10 @@ remote-tracking ref. Any doubt preserves the worktree.
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -355,3 +358,76 @@ def test_terminal_scratch_parent_still_swept_after_last_child(
         assert ws.is_dir()  # live child still needs the handoff files
         assert kb.archive_task(conn, child)
     assert not ws.exists()
+
+
+# ---------------------------------------------------------------------------
+# Processes a finished task left in its worktree
+# ---------------------------------------------------------------------------
+
+
+def _spawn_job(cwd: Path, task_id: str | None) -> subprocess.Popen:
+    """A detached job in ``cwd`` the way a managed worker starts one: its own session, unowned,
+    inheriting the worker's environment (``HERMES_KANBAN_TASK`` when ``task_id`` is given)."""
+    env = {k: v for k, v in os.environ.items() if k != "HERMES_KANBAN_TASK"}
+    if task_id:
+        env["HERMES_KANBAN_TASK"] = task_id
+    return subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"],
+        cwd=cwd, env=env, start_new_session=True,
+    )
+
+
+def _ended(proc: subprocess.Popen) -> bool:
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+@pytest.fixture
+def jobs():
+    started: list[subprocess.Popen] = []
+    yield started
+    for proc in started:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_complete_task_ends_a_job_its_worker_left_in_the_worktree(
+    kanban_home: Path, repo: Path, jobs
+) -> None:
+    with kbc.connect_closing() as conn:
+        tid, wt = _worktree_task(conn, repo)
+        jobs.append(_spawn_job(wt, tid))
+        with kb.write_txn(conn):
+            conn.execute("UPDATE tasks SET status='ready' WHERE id=?", (tid,))
+        assert kb.claim_task(conn, tid, claimer="worker") is not None
+        assert kb.complete_task(conn, tid, summary="done")
+    assert not wt.exists()
+    assert _ended(jobs[0]), "a job the task left in its worktree outlived the worktree"
+
+
+def test_teardown_spares_processes_it_cannot_prove_are_the_tasks(repo: Path, jobs) -> None:
+    wt = _make_worktree(repo, "t_hhhh8888")
+    jobs.append(_spawn_job(wt, None))  # e.g. a human's shell sitting in the tree
+    jobs.append(_spawn_job(wt, "t_other000"))  # another task's job
+    kbw._cleanup_worktree_workspace("t_hhhh8888", str(wt))
+    assert not wt.exists()
+    assert all(proc.poll() is None for proc in jobs)
+
+
+def test_teardown_keeps_a_job_started_to_outlive_its_session(
+    kanban_home: Path, repo: Path, jobs
+) -> None:
+    wt = _make_worktree(repo, "t_iiii9999")
+    job = _spawn_job(wt, "t_iiii9999")
+    jobs.append(job)
+    (kanban_home / "processes.json").write_text(
+        json.dumps([{"session_id": "proc_1", "pid": job.pid, "persist_on_release": True}]),
+        encoding="utf-8",
+    )
+    kbw._cleanup_worktree_workspace("t_iiii9999", str(wt))
+    assert not wt.exists()
+    assert job.poll() is None
