@@ -13,10 +13,11 @@ import re
 
 from approval.detection.pipe_launchers import _PIPE_LAUNCHER_VALUE_FLAGS, _PIPE_PATH_PREFIX_RE, _PIPE_WRAPPERS_RE, _pipe_launcher_re
 from approval.detection.shell_heredoc import mask_heredoc_bodies_for_shell_scan
+from utils.lazy_re import lazy_compile
 
-_FETCH_RE = re.compile(r"\b(?:curl|wget)\b", re.IGNORECASE)
-_SEGMENT_END_RE = re.compile(r"[\n;&|]")
-_TARGET_RE = re.compile(
+_FETCH_RE = lazy_compile(r"\b(?:curl|wget)\b", re.IGNORECASE)
+_SEGMENT_END_RE = lazy_compile(r"[\n;&|]")
+_TARGET_RE = lazy_compile(
     r"(?:\s-[a-z]*o\s*+|\s--output(?:-document)?(?:=|\s++)|>[>|]?\s*+)['\"]?([^\s;&|<>'\"`()]++)",
     re.IGNORECASE,
 )
@@ -44,19 +45,19 @@ _VALUE_FLAGS = {"python": r"-[WX]", "node": r"-r|--require|--import", "ruby": r"
                 "pwsh": _PS_VALUE_FLAG, "powershell": _PS_VALUE_FLAG}
 # cmd's switches are /x words; `call` only names the batch file after it (`cmd /c call j.bat`).
 _OPTION_WORDS = {"cmd": r"/\S*|(?i:call)"}
-_REDIRECT_RE = re.compile(r"\d*+[<>]++&?+\s*+[^\s<>]*+")
-_ARGS_RE = re.compile(r"(?:[^\n;&|)`]|(?<=[<>])&)*+")  # `2>&1` is a redirection, not a list operator
-_STDIN_RE = re.compile(r"(?<![<\S])0?<(?![<(&])\s*+([^\s<>]++)")
+_REDIRECT_RE = lazy_compile(r"\d*+[<>]++&?+\s*+[^\s<>]*+")
+_ARGS_RE = lazy_compile(r"(?:[^\n;&|)`]|(?<=[<>])&)*+")  # `2>&1` is a redirection, not a list operator
+_STDIN_RE = lazy_compile(r"(?<![<\S])0?<(?![<(&])\s*+([^\s<>]++)")
 # curl -O / --remote-name saves under the URL's basename, not an operand: `curl -fsSLO URL`.
 # `command -v`/`-V` only looks the name up (`&& command -v tool` after installing tool).
-_LOOKUP_ONLY_RE = re.compile(r"\bcommand(?:\s+-[a-uw-zA-UW-Z]+)*\s+-[a-zA-Z]*[vV]", re.IGNORECASE)
-_CURL_REMOTE_NAME_RE = re.compile(r"\s(?:-([A-Za-z]++)|--remote-name(?:-all)?)(?=\s|$)")
-_URL_RE = re.compile(r"(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s;&|<>'\"`()]++", re.IGNORECASE)
+_LOOKUP_ONLY_RE = lazy_compile(r"\bcommand(?:\s+-[a-uw-zA-UW-Z]+)*\s+-[a-zA-Z]*[vV]", re.IGNORECASE)
+_CURL_REMOTE_NAME_RE = lazy_compile(r"\s(?:-([A-Za-z]++)|--remote-name(?:-all)?)(?=\s|$)")
+_URL_RE = lazy_compile(r"(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s;&|<>'\"`()]++", re.IGNORECASE)
 # PowerShell runs FILE's content through Invoke-Expression or a script block built from it
 # (`iex (gc f -Raw)`, `Get-Content f | iex`, `[scriptblock]::Create((gc f -Raw))`), or dot-sources or
 # calls FILE inside a -Command string (`pwsh -c ". ./f.ps1"`). Printing it (`Write-Output (gc f)`) runs nothing.
 _PS_READ = r"\b(?:gc|get-content|cat|type)(?:[^\S\n]++-\w++)*+[^\S\n]++['\"]?(?P<{}>[^\s;&|<>'\"`()]++)"
-_PS_READ_RUN_RE = re.compile(
+_PS_READ_RUN_RE = lazy_compile(
     rf"\b(?:iex|invoke-expression)\b(?:[^\S\n]++-command\b)?(?:[($'\"]|[^\S\n])*+{_PS_READ.format('iex')}"
     rf"|\[scriptblock\]::create\((?:[($'\"]|[^\S\n])*+{_PS_READ.format('block')}"
     rf"|{_PS_READ.format('piped')}['\"]?(?:[^\S\n]++-\w++)*+[^\S\n]*+\|[^\S\n]*+(?:iex|invoke-expression)\b"
@@ -81,7 +82,7 @@ class DownloadThenRunMatcher:
         # A command string handed to a shell or su (`bash -c 'bash job.sh'`, `cmd /c "call j.bat"`) is a command line too.
         carrier = (rf"(?:['\"]?{_PIPE_PATH_PREFIX_RE}(?:{shell_names_re}|pwsh|powershell|cmd|su)(?:\.exe)?['\"]?"
                    rf"(?:{_H}++[^\s'\";&|)`]++)*?{_H}++[-/](?:[a-z]*c|command){_H}++['\"]{_H}*+{_LINE_WRAPPERS_RE})?")
-        self._run_re = re.compile(
+        self._run_re = lazy_compile(
             rf"[;&|\n(]\s*+(?:(?:[{{!]|if|then|do|else|elif|while|until){_H}++)*+(?:\w++=\S*+{_H}++)*+"
             rf"{_LINE_WRAPPERS_RE}{carrier}(?:(?P<prog>['\"]?{_PIPE_PATH_PREFIX_RE}(?P<tool>{shell_names_re}|{_SCRIPT_INTERPRETERS_RE})(?:\.exe)?['\"]?){_H}++"
             rf"(?P<flags>(?:-\S++{_H}++)*+)(?:<{_H}*+)?|(?:source|\.|call){_H}++)?"
@@ -94,7 +95,7 @@ class DownloadThenRunMatcher:
         # A substitution used as an argument (`echo "$(cat f)"`) runs nothing.
         read = r"(?:\$\(\s*+(?:cat\s++|<\s*+)|`\s*+cat\s++|<\(\s*+cat\s++)['\"]?(?:\./)?(?P<file>[^\s;&|<>'\"`()]++)"
         tool = rf"['\"]?{_PIPE_PATH_PREFIX_RE}(?P<{{}}>{shell_names_re}|{_SCRIPT_INTERPRETERS_RE})(?:\.exe)?['\"]?"
-        self._read_run_re = re.compile(
+        self._read_run_re = lazy_compile(
             rf"[;&|\n(]\s*+(?:(?:[{{!]|if|then|do|else|elif|while|until){_H}++)*+(?:\w++=\S*+{_H}++)*+"
             rf"{_LINE_WRAPPERS_RE}{carrier}(?:(?:(?:eval|source|\.|{tool.format('rtool')}(?P<rflags>(?:{_H}++(?![$`<'\"])[^\s;&|)`]++)*?)){_H}++)?"
             rf"['\"]?{read}|cat{_H}++['\"]?(?:\./)?(?P<piped>[^\s;&|<>'\"`()]++)['\"]?{_H}*+\|(?!\|)&?\s*+"

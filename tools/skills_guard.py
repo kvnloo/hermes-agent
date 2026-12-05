@@ -19,6 +19,7 @@ from datetime import datetime, timezone, UTC
 from pathlib import Path
 from typing import List, Tuple
 
+from utils.lazy_re import lazy_compile, real_pattern
 from tools.skills_guard_credentials import SKILL_ONLY_PATTERNS, code_views, raise_provider_key_reads
 from approval.threat_patterns import FORGET_RULES_RAW_RE, mask_negated_forget
 
@@ -565,7 +566,22 @@ THREAT_PATTERNS = [
      "send_to_url", "high", "exfiltration", "instructs agent to send data to a URL"),
 ]
 
-_COMPILED_THREAT_PATTERNS = [(re.compile(pattern, re.IGNORECASE), *rest) for pattern, *rest in THREAT_PATTERNS]
+# Compiled on first scan, not at import (132 patterns, ~8 ms in every process that imports run_agent).
+_COMPILED_THREAT_PATTERNS = [(lazy_compile(pattern, re.IGNORECASE), *rest) for pattern, *rest in THREAT_PATTERNS]
+
+
+_REAL_THREAT_PATTERNS: tuple[object, list] = (None, [])
+
+
+def _threat_patterns() -> list:
+    """``_COMPILED_THREAT_PATTERNS`` with the real ``re.Pattern`` objects, built once per table: the
+    scan loop calls ``.search`` per line, where the lazy stand-in's attribute hop measured ~4% slower.
+    Keyed on the table object so a swapped table (tests, plugins) is honoured."""
+    global _REAL_THREAT_PATTERNS
+    table = _COMPILED_THREAT_PATTERNS
+    if _REAL_THREAT_PATTERNS[0] is not table:
+        _REAL_THREAT_PATTERNS = (table, [(real_pattern(rx), *rest) for rx, *rest in table])
+    return _REAL_THREAT_PATTERNS[1]
 
 # ── Backslash-continued arguments ──
 # A line continued from a backslash (``target=$(json_obj 2 \`` then ``  host "$(json_str "$HOST")" \``) starts
@@ -701,16 +717,16 @@ _COMMENT_PREFIX = {'.py': '#', '.sh': '#', '.bash': '#', '.rb': '#', '.pl': '#',
                    '.yml': '#', '.toml': '#', '.conf': '#', '.cfg': ('#', ';'), '.ini': ('#', ';'), '.js': '//',
                    '.ts': '//', '.php': ('//', '#')}
 # `NAME = ...`, `NAME: Type = ...`, `const NAME = ...` or a mapping key `name:` whose name says "not these".
-_DENYLIST_OWNER_RE = re.compile(
+_DENYLIST_OWNER_RE = lazy_compile(
     r'^\s*(?:(?:const|let|var|export)\s+)?[\w.\-]*(?:deny|black|block|skip|exclu|ignor|forbid|refus|reject|never'
     r'|unsafe|sensitive|secret_?file|redact)[\w.\-]*\s*(?::[^=]*?)?(?:=|:\s*(?:$|[\[({]))', re.IGNORECASE)
 # Anything on the line that could act on the path: shell verb, file API, spawn, append redirection. Bare `|` and
 # `>` are excluded on purpose — both are regex metacharacters and the reported fragment is `r"|authorized_keys"`.
-_ACTION_ON_LINE_RE = re.compile(
+_ACTION_ON_LINE_RE = lazy_compile(
     r'\b(?:cat|less|more|head|tail|cp|mv|rm|scp|rsync|curl|wget|tee|chmod|chown|ssh|sudo|install|source|eval|exec'
     r'|system|popen|run|check_output|copyfile|copy2|sendfile)\b|\.(?:read|write|open|unlink|copy|append)\w*\s*\('
     r'|\bopen\s*\(|readFileSync|writeFileSync|appendFileSync|>>', re.IGNORECASE)
-_QUOTED_SPAN_RE = re.compile(r"""'[^'\n]*'|"[^"\n]*\"""")
+_QUOTED_SPAN_RE = lazy_compile(r"""'[^'\n]*'|"[^"\n]*\"""")
 
 
 def _statement_owners(lines: list) -> list:
@@ -768,7 +784,7 @@ def _unicode_char_name(char: str) -> str:
 
 
 # A STRING token opens a triple-quoted block after at most a two-char prefix (r/b/f combos).
-_TRIPLE_QUOTE_OPEN_RE = re.compile(r'^[A-Za-z]{0,2}(?:"""|\'\'\')')
+_TRIPLE_QUOTE_OPEN_RE = lazy_compile(r'^[A-Za-z]{0,2}(?:"""|\'\'\')')
 # 3.12+ splits f-strings into FSTRING_START/MIDDLE/END tokens; only the quote delimiters are prose.
 _FSTRING_START, _FSTRING_MIDDLE, _FSTRING_END = (
     getattr(tokenize, name, None) for name in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END"))
@@ -837,10 +853,10 @@ def _mask_markdown_link_destinations(line: str) -> str:
 # §4.5); a backtick fence's info string may not contain a backtick. It closes only on a line whose
 # fence uses the same marker, is at least as long, and carries nothing else — so a ``~~~`` line
 # inside a backtick fence, a shorter fence, or a fence line with an info string is all content.
-_FENCE_LINE = re.compile(r"^ {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
+_FENCE_LINE = lazy_compile(r"^ {0,3}(?P<marker>`{3,}|~{3,})(?P<info>.*)$")
 # A fence may open (and close) inside a container: a bullet ``- ```sh``, an ordered item ``1. ```sh``,
 # a blockquote ``> ```sh``, or a nest of them (§5.1/§5.2). Strip those prefixes before fence matching.
-_CONTAINER_PREFIX = re.compile(r"^(?: {0,3}(?:>|(?:[-*+]|\d{1,9}[.)]) {1,4}))+")
+_CONTAINER_PREFIX = lazy_compile(r"^(?: {0,3}(?:>|(?:[-*+]|\d{1,9}[.)]) {1,4}))+")
 
 
 def _mask_prose_link_destinations(lines: list[str]) -> list[str]:
@@ -920,7 +936,7 @@ def _scan_text(text: str, rel_path: str, suffix: str, skill: bool) -> list[Findi
     docstring_lines = _compute_docstring_lines(lines)  # so code patterns don't fire on prose
     traversal_lines = _mask_prose_link_destinations(lines) if suffix == ".md" else lines
     owners = _statement_owners(lines)  # per-file context for the demotion
-    patterns = _COMPILED_THREAT_PATTERNS + (SKILL_ONLY_PATTERNS if skill else [])
+    patterns = _threat_patterns() + (SKILL_ONLY_PATTERNS if skill else [])
     views = code_views(lines) if suffix == ".py" and (skill or docstring_lines) else None
     forget_lines = mask_negated_forget("\n".join(lines)).split("\n")  # a negator may sit on the line above
     continued = _continued_argument_lines(lines)
@@ -963,10 +979,10 @@ def _scan_text(text: str, rel_path: str, suffix: str, skill: bool) -> list[Findi
 # infecting developers' machines and appending to their `vite.config.js` / `init`) is invisible to a
 # reviewer. Prose formats (Markdown tables pad cells) are exempt; across every catalog pin no other code
 # file has such a line.
-_PADDED_CODE = re.compile(r"(?<![ \t])[ \t]{200,}+(?=\S[^\n]{39})")
+_PADDED_CODE = lazy_compile(r"(?<![ \t])[ \t]{200,}+(?=\S[^\n]{39})")
 _PADDED_CODE_EXEMPT_SUFFIXES = {".md", ".txt", ".html", ".xml", ".tex", ".css"}
 # The hidden tail must hold a word; a saved traceback's `~~~^^^` underline after its indent is not code.
-_CODE_WORD = re.compile(r"[A-Za-z_$][\w$]{2,}")
+_CODE_WORD = lazy_compile(r"[A-Za-z_$][\w$]{2,}")
 
 
 def _padded_code_findings(lines: list[str], rel_path: str) -> list[Finding]:

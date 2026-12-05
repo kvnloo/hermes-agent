@@ -115,8 +115,11 @@ def _verify_password(password: str, encoded: str) -> bool:
 
 
 # Verified against when the username is unknown so "no such user" and "wrong
-# password" take comparable time.
-_DUMMY_HASH = hash_password("dummy-password-for-constant-time-verify")
+# password" take comparable time. A fixed literal (same scrypt n/r/p as hash_password) rather than
+# hash_password() at import: that ran one scrypt (~25 ms) in every process that loads this plugin,
+# and a lazy one would make the first unknown-user login pay two scrypts (a timing tell).
+# Its salt is public on purpose; nothing ever authenticates against it.
+_DUMMY_HASH = "scrypt$16384$8$1$TH+Tt2ehOcxjK2Fbpl6qng==$IrC50CCis5MyEPG7UBtWRtu6yRkULPA9aBQUk3BTOsg="
 
 
 # ---- Token signing (stateless HMAC-signed blobs) ----
