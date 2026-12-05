@@ -278,7 +278,15 @@ class TestActiveTurnRedirectCheckpoint:
                 replayed = messages[-1].get("api_content") or ""
                 assert "[This response was interrupted by a user correction.]" in replayed
                 if streamed:
-                    assert streamed in replayed
+                    # The draft reaches the model exactly once: quoted in the
+                    # sidecar (assistant tail) or as the placeholder's own
+                    # visible text (tool tail) — never both.
+                    wire = replayed + "".join(
+                        str(m.get("content") or "")
+                        for m in messages[:-1]
+                        if m.get("role") == "assistant"
+                    )
+                    assert wire.count(streamed) == 1
 
     def test_checkpoint_never_replays_chain_of_thought(self):
         """Raw CoT serialized into checkpoint content reads to Anthropic's

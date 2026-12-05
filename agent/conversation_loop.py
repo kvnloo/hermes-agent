@@ -117,6 +117,21 @@ logger = logging.getLogger(__name__)
 # in the api_messages loop. Module-level so both sites can never drift.
 _INTERRUPT_SCAFFOLD_MARKER = "[This response was interrupted by a user correction.]"
 
+# The redirect checkpoint is replayed on every later API call, so it carries
+# only the END of the interrupted draft (where it was cut off), never the
+# whole thing. Counted in UTF-8 bytes (the unit of the context budget), so a
+# draft of box-drawing art cannot triple it.
+_CHECKPOINT_VISIBLE_TAIL_BYTES = 400
+
+
+def _utf8_tail(text: str, max_bytes: int) -> str:
+    """The longest suffix of ``text`` that fits in ``max_bytes`` UTF-8 bytes."""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    # errors="ignore" drops a code point split at the cut instead of mangling it.
+    return "…" + raw[-max_bytes:].decode("utf-8", errors="ignore")
+
 
 # One-time wrap-up notice appended when a wall-clock run budget crosses its
 # 80% threshold (agent.run_budget_seconds / --run-budget). Mirrors the Codex
@@ -474,10 +489,16 @@ def _apply_active_turn_redirect(agent: Any, messages: List[Dict[str, Any]], text
         getattr(agent, "_current_streamed_assistant_text", "") or ""
     ).strip()
 
+    # The checkpoint quotes the visible draft only when no assistant
+    # placeholder carries it: with an assistant tail the draft has nowhere
+    # else to go; otherwise the placeholder row below already replays it
+    # verbatim and quoting it again doubled the bytes on every later call.
+    quote_visible = bool(visible) and bool(messages) and messages[-1].get("role") == "assistant"
     checkpoint_parts = [_INTERRUPT_SCAFFOLD_MARKER]
-    if visible:
+    if quote_visible:
+        shown = _utf8_tail(visible, _CHECKPOINT_VISIBLE_TAIL_BYTES)
         checkpoint_parts.extend(
-            ["Visible response before the interruption:", visible]
+            ["Visible response before the interruption:", shown]
         )
     checkpoint = "\n\n".join(checkpoint_parts)
     correction = (
