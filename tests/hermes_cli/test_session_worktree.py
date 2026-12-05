@@ -46,13 +46,31 @@ def test_create_makes_a_hermes_locked_tree_and_finish_removes_it_when_clean_and_
     assert info['branch'] not in _branches(repo)
 
 
-def test_finish_keeps_a_dirty_tree_and_hands_its_lock_to_the_session(tmp_path, monkeypatch, capsys):
+def test_finish_archives_and_removes_a_dirty_tree_at_session_end(tmp_path, monkeypatch, capsys):
     from hermes_cli.session_worktree import create, finish
 
     repo = _repo(tmp_path, monkeypatch)
     info = create()
     tree = Path(info['path'])
     (tree / 'work.txt').write_text('uncommitted')
+
+    finish(info, 'sess-1', ask=False)
+    assert not tree.exists()
+    ref = f"refs/hermes/archive/{tree.name}"
+    shown = subprocess.run(['git', '-C', str(repo), 'ls-tree', '-r', '--name-only', ref],
+                           capture_output=True, text=True, check=True).stdout
+    assert 'work.txt' in shown
+
+
+def test_finish_keeps_a_served_dirty_tree_and_hands_its_lock_to_the_session(tmp_path, monkeypatch, capsys):
+    from hermes_cli import worktree_ops
+    from hermes_cli.session_worktree import create, finish
+
+    repo = _repo(tmp_path, monkeypatch)
+    info = create()
+    tree = Path(info['path'])
+    (tree / 'work.txt').write_text('uncommitted')
+    monkeypatch.setattr(worktree_ops, '_retained_tree_is_live', lambda *a, **k: True)  # the gateway serves it
 
     finish(info, 'sess-1', ask=False)
     assert (tree / 'work.txt').read_text() == 'uncommitted'

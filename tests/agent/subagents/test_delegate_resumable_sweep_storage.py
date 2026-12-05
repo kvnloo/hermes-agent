@@ -14,13 +14,14 @@ from unittest.mock import patch
 import pytest
 
 from tests.tools.test_delegate_continue import _completion, _parent
-from tests.tools.test_delegate_resumable import _db_rows, _FailingModel, _forget_process_state, _git
+from tests.tools.test_delegate_resumable import _db_rows, _end_session, _FailingModel, _forget_process_state, _git
 from tests.tools.test_delegate_resumable_pins import _backdate, _repo, _run, _store_path
 
 
 def _tree(repo, name, *, dirty):
     tree = repo / ".worktrees" / name
     _git("worktree", "add", "-qb", name, str(tree), cwd=repo)
+    _end_session(repo, tree)  # the child's session is over: only a pin keeps the tree
     files = [tree]
     if dirty:
         (tree / "work.txt").write_text("unsaved child work")
@@ -72,7 +73,7 @@ def test_a_sweep_planned_before_a_continue_keeps_the_tree_the_continue_pinned(tm
         return planned
 
     with patch.object(seam, name, side_effect=plan_then_continue):
-        worktree_ops._prune_stale_worktrees(str(repo), 24)
+        worktree_ops._prune_stale_worktrees(str(repo))
 
     assert resumed.is_dir() and (not dirty or (resumed / "work.txt").is_file())
     assert not idle.exists()  # an unpinned idle tree is still reclaimed
@@ -92,7 +93,7 @@ def test_a_pin_taken_while_the_archive_snapshot_ran_keeps_the_tree(tmp_path):
         return arc
 
     with patch.object(worktree_archive, "snapshot_worktree", side_effect=snapshot_then_continue):
-        worktree_ops._prune_stale_worktrees(str(repo), 24)
+        worktree_ops._prune_stale_worktrees(str(repo))
 
     assert (resumed / "work.txt").read_text() == "unsaved child work"
 

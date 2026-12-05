@@ -11,6 +11,7 @@ no network and no mocks.
 
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -64,8 +65,9 @@ def _age(path, hours=100):
     os.utime(path, (t, t))
 
 
-def _mk_worktree(repo, name, branch, commit=True, push=False, extra_commit_after_push=False):
-    """Create .worktrees/<name> on <branch> with an optional pushed commit."""
+def _mk_worktree(repo, name, branch, commit=True, push=False, extra_commit_after_push=False, ended=False):
+    """Create .worktrees/<name> on <branch> with an optional pushed commit; *ended* locks it as the
+    tree of a Hermes session that is over (an unlocked tree has no owner: only merged ones go)."""
     (repo / ".worktrees").mkdir(exist_ok=True)
     p = repo / ".worktrees" / name
     _run(["git", "worktree", "add", str(p), "-b", branch, "HEAD"], repo)
@@ -82,6 +84,10 @@ def _mk_worktree(repo, name, branch, commit=True, push=False, extra_commit_after
         (p / "later.txt").write_text("post-push work\n")
         _run(["git", "add", "later.txt"], p)
         _run(["git", "commit", "-m", "post-push commit"], p)
+    if ended:
+        done = subprocess.Popen([sys.executable, "-c", "pass"])
+        done.wait()
+        _run(["git", "worktree", "lock", "--reason", f"hermes pid={done.pid}", str(p)], repo)
     _age(p)
     return p
 
@@ -150,7 +156,7 @@ class TestStartupPrunerPushedTier:
     def test_pushed_lane_tree_reaped_branch_kept(self, repo_with_bare_origin):
         import cli
         repo = repo_with_bare_origin
-        wt = _mk_worktree(repo, "hermes-pushed", "hermes/hermes-pushed", push=True)
+        wt = _mk_worktree(repo, "hermes-pushed", "hermes/hermes-pushed", push=True, ended=True)
 
         cli._prune_stale_worktrees(str(repo))
 
@@ -160,6 +166,15 @@ class TestStartupPrunerPushedTier:
         assert _branch_exists(repo, "hermes/hermes-pushed"), (
             "branch ref must survive the reap AND the orphaned-branch pass"
         )
+
+    def test_unowned_pushed_lane_kept_until_merged(self, repo_with_bare_origin):
+        import cli
+        repo = repo_with_bare_origin
+        wt = _mk_worktree(repo, "hermes-unowned", "hermes/hermes-unowned", push=True)
+
+        cli._prune_stale_worktrees(str(repo))
+
+        assert wt.exists(), "no session owns it and its branch is not merged: its task is not done"
 
     def test_unpushed_lane_still_preserved(self, repo_with_bare_origin):
         import cli
@@ -281,7 +296,7 @@ class TestCronWorktreeMaintenance:
         import cron.scheduler as sched
 
         repo = repo_with_bare_origin
-        wt = _mk_worktree(repo, "hermes-cronreap", "hermes/hermes-cronreap", push=True)
+        wt = _mk_worktree(repo, "hermes-cronreap", "hermes/hermes-cronreap", push=True, ended=True)
 
         monkeypatch.setattr(sched, "_last_worktree_maintenance_at", None)
         monkeypatch.setattr(

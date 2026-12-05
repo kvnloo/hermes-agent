@@ -86,9 +86,10 @@ def git_repo_no_remote(tmp_path):
     [(True, False), (False, False), (False, True)],
     ids=["untracked-file-kept", "include-symlink-only-removed", "separate-git-dir-include-symlink-removed"],
 )
-def test_exit_cleanup_preserves_dirty_worktree(git_repo, tmp_path, monkeypatch, capsys, real_untracked,
+def test_exit_cleanup_archives_dirty_worktree(git_repo, tmp_path, monkeypatch, capsys, real_untracked,
                                                separate_git_dir):
-    """Exit cleanup must preserve local changes, but not count .worktreeinclude symlinks as changes.
+    """Exit cleanup archives local changes before removing the tree, and does not count
+    .worktreeinclude symlinks as changes.
 
     A trailing-slash ignore (``node_modules/``) never matches the include step's symlink, so git
     lists it as untracked; treating that as dirty would keep every worktree of such a repo forever.
@@ -133,11 +134,13 @@ def test_exit_cleanup_preserves_dirty_worktree(git_repo, tmp_path, monkeypatch, 
     })
 
     out = "".join(printed) + capsys.readouterr().out
-    if real_untracked:
-        assert worktree.exists()
-        assert (worktree / "dirty.txt").read_text() == "uncommitted"
-        assert "uncommitted changes" in out
-        assert "--force" not in out
+    if real_untracked:  # session end: real uncommitted work is archived, then the tree is removed
+        assert not worktree.exists()
+        archived = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "refs/hermes/archive/session"],
+            cwd=git_repo, capture_output=True, text=True, check=True).stdout
+        assert "dirty.txt" in archived
+        assert "archived" in out.lower()
     else:
         assert not worktree.exists()
         assert "cleaned up" in out
@@ -153,9 +156,9 @@ class TestWorktreeLockReaping:
     - live-locked (owning pid running)  -> never reaped, any age
     - dead-locked clean (owning pid gone) -> unlocked + reaped (fixes the
       accumulation bug: `git worktree remove --force` refuses a locked tree)
-    - dirty (uncommitted) at >72h        -> preserved
-    - unpushed commits at any age        -> preserved
-    - clean/unlocked stale               -> reaped (aggressive cleanup intact)
+    - ended session (dead lock), dirty/unpushed -> archived to refs/hermes/archive, then removed
+    - unowned (no lock), dirty/unpushed  -> kept (never archived away)
+    - clean/unlocked merged              -> reaped
     """
 
     @staticmethod
@@ -202,17 +205,24 @@ class TestWorktreeLockReaping:
         cli._prune_stale_worktrees(str(git_repo))
         assert not wt.exists(), "dead-locked clean worktree should be unlocked + reaped"
 
-    def test_dead_locked_dirty_survives(self, git_repo):
+    @staticmethod
+    def _archived_files(repo, name):
+        return subprocess.run(["git", "ls-tree", "-r", "--name-only", f"refs/hermes/archive/{name}"],
+                              cwd=repo, capture_output=True, text=True, check=False).stdout
+
+    def test_dead_locked_dirty_is_archived_and_removed(self, git_repo):
         import cli
         wt = self._mk(cli, git_repo, "hermes-deaddirty", pid=999999, dirty=True)
         cli._prune_stale_worktrees(str(git_repo))
-        assert wt.exists(), "dead-locked worktree with uncommitted work must survive"
+        assert not wt.exists(), "the session ended: its tree goes"
+        assert "dirty.txt" in self._archived_files(git_repo, "hermes-deaddirty")
 
-    def test_dead_locked_unpushed_survives(self, git_repo):
+    def test_dead_locked_unpushed_is_archived_and_removed(self, git_repo):
         import cli
         wt = self._mk(cli, git_repo, "hermes-deadunp", pid=999999, unpushed=True)
         cli._prune_stale_worktrees(str(git_repo))
-        assert wt.exists(), "dead-locked worktree with unpushed commits must survive"
+        assert not wt.exists(), "the session ended: its tree goes"
+        assert "work.txt" in self._archived_files(git_repo, "hermes-deadunp")
 
     def test_unlocked_clean_stale_is_reaped(self, git_repo):
         import cli
@@ -220,11 +230,13 @@ class TestWorktreeLockReaping:
         cli._prune_stale_worktrees(str(git_repo))
         assert not wt.exists(), "clean unlocked stale worktree should be reaped"
 
-    def test_dirty_survives_over_72h(self, git_repo):
+    def test_unowned_dirty_is_kept_at_any_age(self, git_repo):
         import cli
         wt = self._mk(cli, git_repo, "hermes-dirty72", pid=None, dirty=True, age_h=100)
         cli._prune_stale_worktrees(str(git_repo))
-        assert wt.exists(), "dirty worktree must survive even past the 72h tier"
+        assert wt.exists(), "no session owns it: dirty work is never archived away"
+        assert not subprocess.run(["git", "for-each-ref", "refs/hermes/archive"], cwd=git_repo,
+                                  capture_output=True, text=True, check=False).stdout.strip()
 
 
 class TestWorktreeLockPredicate:
@@ -341,13 +353,13 @@ class TestWidenedPruner:
         import cli
         wt, _ = self._mk(git_repo, "salvage-12345", age_h=80)
         cli._prune_stale_worktrees(str(git_repo))
-        assert not wt.exists(), "clean named tree past 72h soft tier should be reaped"
+        assert not wt.exists(), "a clean merged named tree is done and should be reaped"
 
-    def test_named_tree_gets_3x_grace(self, git_repo):
+    def test_named_tree_has_no_idle_grace(self, git_repo):
         import cli
-        wt, _ = self._mk(git_repo, "salvage-fresh", age_h=48)
+        wt, _ = self._mk(git_repo, "salvage-fresh", age_h=0)
         cli._prune_stale_worktrees(str(git_repo))
-        assert wt.exists(), "named tree under 72h must be kept (3x scratch timeline)"
+        assert not wt.exists(), "no idle-time tier: a clean merged tree goes at once, named or not"
 
 
     # -- squash-merge escape hatch ------------------------------------------

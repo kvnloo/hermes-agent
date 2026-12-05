@@ -466,17 +466,19 @@ DEFAULT_CONFIG = {
     },
     # Stale git worktree lifecycle (`hermes -w`, `/worktree new`, subagent isolation, Desktop). The
     # sweep runs at `hermes -w` startup and every 6h from the cron ticker over every repo Hermes made
-    # a worktree in. Trees idle past their tier (hermes-*/subagent-* 24h, named 72h) that are clean
-    # and merged are removed; dirty or unpushed ones are archived to refs/hermes/archive/<tree>
-    # first (`hermes worktree restore <name>`). Live trees and Kanban t_<hex> trees are never touched.
+    # a worktree in. Deletion is event based, not idle-time based: a session's tree goes when the
+    # session ends (and the sweep catches sessions that died). Clean merged ones are removed; dirty
+    # or unpushed ones are archived to refs/hermes/archive/<tree> first (`hermes worktree restore
+    # <name>`). Live sessions, live services, explicit Keeps, unowned dirty trees and Kanban
+    # t_<hex> trees are never touched.
     "worktrees": {
         "archive_dirty": True,  # false = never remove a dirty/unpushed tree (the pre-archive behaviour)
         # Untracked files larger than this (MB) are not archived, so a tree holding one is kept.
         "archive_max_file_mb": 50,
         # The sweep deletes archive refs older than this many days. 0 keeps them forever.
         "archive_retention_days": 30,
-        # Optional size budget (GB) for idle trees: past it the oldest idle trees are archived and
-        # removed first. Live, young and Kanban trees are never counted or touched. 0 = off.
+        # Optional size budget (GB) for ended-session trees: past it the oldest are archived and
+        # removed first. Live, kept, service and Kanban trees are never counted or touched. 0 = off.
         "max_total_gb": 0,
         "install_state_retention_days": 14,  # installs/<key> of a missing checkout, unused this long, goes; 0 = never
     },

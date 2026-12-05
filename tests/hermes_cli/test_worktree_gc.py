@@ -435,7 +435,9 @@ class TestCmdWorktreeJson:
         assert cmd_worktree(self._ns(repo, "prune", dry_run=True)) == 0
         payload = json.loads(capsys.readouterr().out)
         assert payload["dry_run"] is True
-        assert any("hermes-json-prune" in a for a in payload["actions"])
+        # an unowned, clean, merged tree is done: the sweep plan removes it (dry run: planned only)
+        sweep = {d["name"]: d["action"] for d in payload["sweep"]}
+        assert sweep["hermes-json-prune"] == "remove"
         # dry-run: tree still present
         assert (repo / ".worktrees" / "hermes-json-prune").exists()
 

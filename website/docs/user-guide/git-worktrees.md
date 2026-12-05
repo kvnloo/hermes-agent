@@ -184,19 +184,26 @@ For parallel agents, open multiple terminals and run `hermes -w` in each — eve
 
 ### Leaving a session with unfinished work
 
-When an interactive `hermes -w` session (classic CLI or `--tui`) exits and its
-worktree has uncommitted changes or unpushed commits, Hermes asks:
+A `hermes -w` tree is deleted when its task is done: the session ends, unless the
+tree is a live standing task or a live service. There are no idle timers.
 
-- **Keep the worktree** (default, also what Enter/Esc picks) — nothing changes.
-- **Archive and remove it** — the full working state is archived (see below)
-  and the tree is removed before the session finishes exiting, so a large tree
-  is never cut short; Hermes prints the `hermes worktree restore` command. If
-  the archive fails, the tree is kept.
+When an interactive session (classic CLI or `--tui`) exits and the tree has
+uncommitted changes or unpushed commits, Hermes asks:
+
+- **Archive and remove it** (the default, also what no answer picks) — the full
+  working state is archived (see below) and the tree is removed before the
+  session finishes exiting; Hermes prints the `hermes worktree restore`
+  command. If the archive fails, the tree is kept.
+- **Keep the worktree** — locks the tree (`hermes kept by request`); the sweep
+  never removes it.
 - **Remove it and discard the changes** — only when you pick it explicitly.
 
 One-shot runs (`-q`, `-z`), cron jobs, gateway sessions and any exit without a
-terminal never ask: the tree is kept and the stale-worktree sweep handles it
-later. A clean tree whose commits are pushed is removed without asking.
+terminal never ask: dirty or unpushed work is archived and the tree removed. A
+clean tree is removed without asking. The tree is kept instead when a live
+service runs from it (a launchd/systemd unit, crontab line, Hermes config or
+enabled cron job naming its path), when another process is inside it, or when
+the gateway still serves a session there.
 
 ## Stale worktree sweep and restore
 
@@ -204,14 +211,20 @@ Every repository Hermes creates a worktree in (`hermes -w`, `/worktree new`,
 subagent worktree isolation, the desktop app's git pane) is recorded in
 `<HERMES_HOME>/worktree_repos.json` for the active profile. At `hermes -w`
 startup and every 6 hours from the cron ticker, Hermes sweeps each of those
-repositories' `.worktrees/`:
+repositories' `.worktrees/` for trees whose session already ended (a crash, a
+killed terminal). Decisions depend on who owns the tree, never on how long it
+has sat idle:
 
 | Tree | Decision |
 |---|---|
-| Idle past its tier (`hermes-*`/`subagent-*` 24 h, named trees 72 h), clean and merged or pushed | removed |
-| Idle past its tier with uncommitted changes or unpushed commits | **archived, then removed** |
-| A live hermes lock owner, or any live process whose cwd (Linux: or an open file) is inside | never touched |
-| File, `HEAD` or reflog activity younger than its tier (a deleted file counts through its folder) | never touched |
+| Session ended (its Hermes lock owner is dead or no longer served), clean and merged or pushed | removed |
+| Session ended, with uncommitted changes or unpushed commits | **archived, then removed** |
+| A live hermes lock owner (or a gateway-served session), or any live process whose cwd (Linux: or an open file) is inside | never touched (`skip-live-session`) |
+| Locked by an explicit **Keep** (`hermes kept by request`) | never touched (`skip-kept`) |
+| A live service names the tree's path (launchd, systemd, crontab, Hermes config, enabled cron job) | never touched (`skip-live-service`) |
+| No lock, so no session owns it: clean and merged | removed |
+| No lock: dirty, unpushed or pushed-but-unmerged | kept (`keep-unowned`), never archived away |
+| Locked by something other than Hermes | never touched (`skip-foreign`) |
 | Kanban task trees (`t_<hex>`) | never touched (the Kanban GC owns them) |
 | Any submodule: a gitlink in the index, or a submodule repository kept under the tree's `modules/` (even after `git submodule deinit`) | kept (`keep-submodule-work`: an archive records only the submodule pointer). A clean merged tree is removed only if its submodules were never initialized |
 | An embedded repository anywhere inside, gitignored or not (e.g. `build/tool/.git`) | kept (`keep-unarchivable`) |
@@ -257,7 +270,7 @@ worktrees:
   archive_dirty: true          # false = never remove dirty/unpushed trees (the old behaviour)
   archive_max_file_mb: 50      # untracked files above this are not archived; their tree is kept
   archive_retention_days: 30   # 0 keeps archives forever
-  max_total_gb: 0              # optional budget for idle trees; oldest are archived + removed first
+  max_total_gb: 0              # optional budget for ended-session trees; oldest are archived + removed first
   install_state_retention_days: 14  # dependency state of a missing checkout outside .worktrees/ and
                                # the data root, unused this long, is reclaimed; 0 keeps it forever.
                                # Read from the root profile's config: its profiles share installs/
@@ -265,7 +278,7 @@ worktrees:
 
 There is no limit on how many trees may exist: hundreds of parallel subagents
 each keep their tree for as long as they work in it. `max_total_gb` only ever
-evicts idle trees past their tier.
+evicts trees whose session has ended.
 
 Subagent worktrees (`delegation.worktree_isolation: true`) follow the same
 rule when the child finishes: a clean tree is removed, and a tree with commits

@@ -9,6 +9,7 @@ sweep are the real ones, against a temp HERMES_HOME.
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -131,6 +132,13 @@ def _git(*args, cwd):
                         "GIT_COMMITTER_EMAIL": "t@t"})
 
 
+def _end_session(repo, tree):
+    """Lock *tree* as the tree of a Hermes session that ended (its owner pid is gone)."""
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    _git("worktree", "lock", "--reason", f"hermes pid={done.pid}", str(tree), cwd=repo)
+
+
 def test_a_resumable_childs_isolation_worktree_survives_its_stop_and_continue_runs_there(tmp_path, monkeypatch):
     """Found live: the stop path archived and removed the worktree of a child that was about to be continued."""
     import threading
@@ -188,7 +196,7 @@ def test_a_resumable_childs_isolation_worktree_survives_its_stop_and_continue_ru
 
 def test_crashed_childs_worktree_survives_the_sweep_until_its_record_expires(tmp_path):
     """The owner died mid-run (no stop record): boot recovery pins the tree the child last worked in; the real
-    sweep keeps it past 24 h; once the record expires the same sweep archives and removes it."""
+    sweep keeps it while the pin lasts; once the record expires the same sweep archives and removes it."""
     import sqlite3
 
     from hermes_cli.worktree_sweep import plan_sweep, run_sweep, sweep_settings
@@ -206,6 +214,7 @@ def test_crashed_childs_worktree_survives_the_sweep_until_its_record_expires(tmp
     tree = repo / ".worktrees" / "subagent-sa-crash"
     _git("worktree", "add", "-q", str(tree), "-b", "subagent-sa-crash", cwd=repo)
     (tree / "work.txt").write_text("unsaved child work")
+    _end_session(repo, tree)
     open_persistence(profile_scope(home=get_hermes_home()), eager=True).close()
 
     db = get_hermes_home() / "state.db"
@@ -219,17 +228,17 @@ def test_crashed_childs_worktree_survives_the_sweep_until_its_record_expires(tmp
     for path in (tree, tree / "work.txt", git_dir / "HEAD", git_dir / "logs" / "HEAD"):
         os.utime(path, (old, old))
 
-    plan = {d.name: d.action for d in plan_sweep(str(repo), 24)}
+    plan = {d.name: d.action for d in plan_sweep(str(repo))}
     assert plan["subagent-sa-crash"] == "skip-resumable", plan
-    run_sweep(str(repo), 24, sweep_settings())
+    run_sweep(str(repo), sweep_settings())
     assert tree.is_dir()
 
     conn = sqlite3.connect(db)  # health: allow HX015 -- test ages the record
     with conn:
         conn.execute("UPDATE resumable_subagents SET expires_at=?", (time.time() - 1,))  # its 48 h are over
     conn.close()
-    assert {d.name: d.action for d in plan_sweep(str(repo), 24)}["subagent-sa-crash"] == "archive-remove"
-    run_sweep(str(repo), 24, sweep_settings())
+    assert {d.name: d.action for d in plan_sweep(str(repo))}["subagent-sa-crash"] == "archive-remove"
+    run_sweep(str(repo), sweep_settings())
     assert not tree.exists()
     refs = subprocess.run(["git", "for-each-ref", "refs/hermes/archive"], cwd=repo, capture_output=True, text=True,
                           check=True)
