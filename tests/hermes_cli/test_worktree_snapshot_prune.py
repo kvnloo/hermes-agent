@@ -1,7 +1,7 @@
 """Invariants of the snapshot-then-delete worktree sweep (``worktrees.archive_dirty``).
 
-Real git repos, real processes, no mocks: an idle dirty/unpushed tree past its tier is removed
-only after a restorable archive exists (I1/I4); live, kanban and young trees are never touched
+Real git repos, real processes, no mocks: the dirty/unpushed tree of an ended session is removed
+only after a restorable archive exists (I1/I4); live, kanban and unowned trees are never touched
 (I2/I3); ``archive_dirty: false`` keeps the classic never-delete-dirty pruner (I6); the cron sweep
 visits the repos the ACTIVE profile registered (I7); a non-interactive exit never prompts (I5).
 """
@@ -45,9 +45,19 @@ def repo(tmp_path):
     return clone
 
 
-def _tree(repo, name, *, dirty=False, unpushed=False):
+def _dead_pid():
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    return done.pid
+
+
+def _tree(repo, name, *, dirty=False, unpushed=False, ended=True):
+    """A tree under ``.worktrees``; *ended* locks it as the tree of a Hermes session that is over
+    (unlocked trees have no owner: only a clean merged one is removed)."""
     path = repo / ".worktrees" / name
     _git(["worktree", "add", "-q", "-b", f"wt/{name}", str(path), "HEAD"], repo)
+    if ended:
+        _git(["worktree", "lock", "--reason", f"hermes pid={_dead_pid()}", str(path)], repo)
     if unpushed:
         (path / "feature.py").write_text(f"work for {name}\n", encoding="utf-8")
         _git(["add", "feature.py"], path)
@@ -93,7 +103,7 @@ def test_removed_dirty_tree_restores_byte_for_byte_and_archiving_never_touches_t
     (repo / ".git" / "info" / "attributes").write_text("*.md text eol=crlf\n", encoding="utf-8")
     (repo / "attrs").write_text("*.cfg text eol=lf\n", encoding="utf-8")
     _git(["config", "core.attributesFile", str(repo / "attrs")], repo)
-    wt = _tree(repo, "lane-roundtrip", unpushed=True)
+    wt = _tree(repo, "lane-roundtrip", unpushed=True, ended=False)
     (wt / "lf.md").write_bytes(b"lf only\n")                 # restore must not add CR
     (wt / "crlf.cfg").write_bytes(b"keep\r\nthe CR\r\n")     # archive must not strip CR
     (wt / "b.py").write_text("x = 2\n", encoding="utf-8")
@@ -124,16 +134,16 @@ def test_removed_dirty_tree_restores_byte_for_byte_and_archiving_never_touches_t
     assert _git(["diff", "--cached"], wt) == staged
 
 
-def test_sweep_archives_idle_work_and_never_touches_live_kanban_or_young_trees(repo):
-    """I1/I2/I3/I4 on one board through the real pruner entry point."""
+def test_sweep_archives_ended_work_and_never_touches_live_kanban_or_unowned_trees(repo):
+    """I1/I2/I3/I4 on one board through the real pruner entry point; no idle time matters."""
     clean = _tree(repo, "lane-clean")
     dirty = _tree(repo, "lane-dirty", dirty=True)
     unpushed = _tree(repo, "hermes-unpushed", unpushed=True)
-    live_cwd = _tree(repo, "lane-live-cwd", dirty=True)
-    live_lock = _tree(repo, "hermes-live-lock", dirty=True)
+    live_cwd = _tree(repo, "lane-live-cwd", dirty=True)  # its process still sits in it
+    live_lock = _tree(repo, "hermes-live-lock", dirty=True, ended=False)
     _git(["worktree", "lock", "--reason", f"hermes pid={os.getpid()}", str(live_lock)], repo)
     kanban = _tree(repo, "t_0abc12", dirty=True)
-    young = _tree(repo, "lane-young", dirty=True)
+    unowned = _tree(repo, "lane-unowned", dirty=True, ended=False)  # no session owns it
     unarchivable = _tree(repo, "lane-embedded", dirty=True)
     _git(["init", "-q", str(unarchivable / "inner")], repo)
     (unarchivable / "inner" / "f").write_text("x", encoding="utf-8")
@@ -144,9 +154,8 @@ def test_sweep_archives_idle_work_and_never_touches_live_kanban_or_young_trees(r
     (deleted / "sub" / "y.py").write_text("y\n", encoding="utf-8")
     _git(["add", "sub"], deleted)
     _git(["commit", "-qm", "sub"], deleted)
-    for tree in (clean, dirty, unpushed, live_cwd, live_lock, kanban, unarchivable, deleted):
+    for tree in (clean, dirty, unpushed, live_cwd, live_lock, kanban, unarchivable, deleted, subagent):
         _idle(tree)
-    _idle(subagent, hours=30)                   # past the 24h hermes-made tier, inside 72h
     (deleted / "sub" / "x.py").unlink()         # the newest work: a deletion in a subdir
     sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], cwd=str(live_cwd))
     try:
@@ -158,12 +167,13 @@ def test_sweep_archives_idle_work_and_never_touches_live_kanban_or_young_trees(r
     assert not clean.exists()
     for gone in (dirty, unpushed):
         assert not gone.exists(), f"idle {gone.name} should be archived then removed"
-    assert not subagent.exists(), "subagent-* trees age on the 24h tier"
+    assert not subagent.exists(), "an ended session's tree goes at once: no idle tier"
     archived = {ref.rsplit("/", 1)[-1] for ref in _archives(repo)}
-    assert archived == {"lane-dirty", "hermes-unpushed", "subagent-done"}
-    assert (deleted / "sub" / "y.py").exists(), "a fresh deletion is activity: the tree is not idle"
+    assert archived == {"lane-dirty", "hermes-unpushed", "subagent-done", "lane-deleted"}
+    assert _git(["show", "refs/hermes/archive/lane-deleted:sub/y.py"], repo) == "y"
+    assert not deleted.exists()
     assert _git(["show", "refs/hermes/archive/lane-dirty:notes.md"], repo) == "uncommitted"
-    for kept in (live_cwd, live_lock, kanban, young, unarchivable):
+    for kept in (live_cwd, live_lock, kanban, unowned, unarchivable):
         assert kept.exists() and (kept / "notes.md").read_text(encoding="utf-8-sig") == "uncommitted\n", kept.name
 
 
@@ -379,7 +389,7 @@ def test_prune_older_than_bounds_what_the_sweep_removes(repo, capsys):
 
     dirty, clean = _tree(repo, "hermes-dirty", dirty=True), _tree(repo, "hermes-clean")
     for tree in (dirty, clean):
-        _idle(tree)                                   # ~4 days idle: past every tier
+        _idle(tree)                                   # ~4 days idle
     args = argparse.Namespace(repo=str(repo), worktree_action="prune", dry_run=False, json=True,
                               older_than=30, trees_only=True, branches_only=False)
     assert cmd_worktree(args) == 0

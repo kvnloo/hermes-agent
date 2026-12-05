@@ -549,7 +549,9 @@ _active_worktree: Optional[dict[str, str]] = None
 
 
 def _cleanup_worktree(info: dict[str, str] | None = None) -> None:
-    """Remove a clean worktree and its branch on exit; preserve recoverable work."""
+    """The session-end event for the ``-w`` tree: remove it with its branch. A dirty or unpushed tree
+    is archived to ``refs/hermes/archive`` first (``worktree_exit.end_session_tree``); a tree the user
+    kept, a live service runs from, or a process still works in stays."""
     global _active_worktree
     info = info or _active_worktree
     if not info:
@@ -559,23 +561,22 @@ def _cleanup_worktree(info: dict[str, str] | None = None) -> None:
     if not Path(wt_path).exists():
         return
     _active_worktree = None
-    from hermes_cli.worktree_exit import apply_exit_choice
+    from hermes_cli.worktree_exit import apply_exit_choice, end_session_tree, worktree_state
     if apply_exit_choice(info, _cprint):  # an exit-question answer not applied yet (normally none)
         return
 
-    if _worktree_is_dirty(wt_path, repo_root, timeout=10):
-        # Uncommitted work: say so, and don't hint at `remove --force`, which would destroy it.
-        _cprint(f"\n\033[33m{_t('cli.worktree.uncommitted_keeping', path=wt_path)}\033[0m")
+    if worktree_state(info) is not None:
+        # Dirty or unpushed: archive, then remove. Kept trees stay locked by this (ending) session,
+        # so the sweep removes them once the reason is gone.
+        why = end_session_tree(info, _cprint)
+        if why:
+            _cprint(f"\n\033[33m{_t('cli.worktree.kept_reason', path=wt_path, reason=why)}\033[0m")
         return
 
-    if _worktree_has_unpushed_commits(wt_path, timeout=10):
-        if _repo_is_shallow(repo_root):
-            # Shallow boundary makes the unpushed verdict unreliable; the startup pruner reaps later.
-            _cprint(f"\n\033[33m{_t('cli.worktree.shallow_clone_keeping', path=wt_path)}\033[0m")
-            print(f"  {_t('cli.worktree.next_session_deepens')}")
-        else:
-            _cprint(f"\n\033[33m{_t('cli.worktree.unpushed_keeping', path=wt_path)}\033[0m")
-            print(f"  {_t('cli.worktree.clean_up_manually', path=wt_path)}")
+    from hermes_cli.worktree_ops import live_service_reasons
+    service = live_service_reasons([wt_path]).get(wt_path)
+    if service:
+        _cprint(f"\n\033[33m{_t('cli.worktree.kept_reason', path=wt_path, reason=service)}\033[0m")
         return
 
     from hermes_cli.worktree_ops import removal_blocked

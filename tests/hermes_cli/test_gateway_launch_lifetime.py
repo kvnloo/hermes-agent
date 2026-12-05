@@ -30,10 +30,11 @@ def _finish_turns(db_path):
         conn.close()
 
 
-@pytest.mark.parametrize('resumable', [True, False])
-def test_retained_tui_worktree_survives_stale_prune_while_its_session_resumes(tmp_path, monkeypatch, resumable):
-    """The launch lock names the exiting launcher's pid; once it is gone a later launch's 24 h
-    prune must still keep a clean retained tree whose session can be resumed (and only then)."""
+@pytest.mark.parametrize('served', [True, False])
+def test_retained_tui_worktree_survives_stale_prune_only_while_the_gateway_serves_it(tmp_path, monkeypatch, served):
+    """The launch lock names the exiting launcher's pid; once it is gone a later launch's prune keeps
+    a clean retained tree only while the gateway still serves a session in it. A merely resumable
+    session does not keep it: the ended tree is removed and a resume recreates it."""
     import json
     import os
     import time
@@ -64,8 +65,7 @@ def test_retained_tui_worktree_survives_stale_prune_while_its_session_resumes(tm
     def ink(_argv, cwd=None, env=None):
         with open_persistence(profile_scope()) as store:
             seed_session(store, 'tui-wt', 'tui', cwd=env['HERMES_TUI_CWD'])
-            if resumable:
-                seed_messages(store, 'tui-wt', {'role': 'user', 'content': 'keep my checkout'})
+            seed_messages(store, 'tui-wt', {'role': 'user', 'content': 'keep my checkout'})
         _pending_turn(get_hermes_home() / 'state.db', 'tui-wt')
         Path(env['HERMES_TUI_ACTIVE_SESSION_FILE']).write_text(json.dumps({'session_id': 'tui-wt'}))
         ink.checkout = Path(env['HERMES_TUI_CWD'])
@@ -78,8 +78,14 @@ def test_retained_tui_worktree_survives_stale_prune_while_its_session_resumes(tm
     _finish_turns(get_hermes_home() / 'state.db')
     old = time.time() - 25 * 3600
     os.utime(ink.checkout, (old, old))
+    if not served:  # the gateway closed the session's row: resumable, but no longer served
+        import sqlite3
+        conn = sqlite3.connect(get_hermes_home() / 'state.db')
+        conn.execute('UPDATE sessions SET ended_at = ? WHERE ended_at IS NULL', (time.time(),))
+        conn.commit()
+        conn.close()
     _prune_stale_worktrees(str(repo))
-    assert ink.checkout.is_dir() is resumable
+    assert ink.checkout.is_dir() is served
 
 
 @pytest.mark.parametrize('case', ['quoted_home', 'after_new', 'terminal_closed'])

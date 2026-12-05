@@ -26,7 +26,7 @@ def _branches(repo):
 
 
 @pytest.mark.parametrize('case', ['clean', 'clean_with_history', 'dirty', 'pending_turn'])
-def test_tui_worktree_quit_removes_only_a_clean_idle_tree(tmp_path, monkeypatch, case):
+def test_tui_worktree_quit_removes_an_ended_session_tree_not_a_served_one(tmp_path, monkeypatch, case):
     from hermes_cli import main_tui_launch, session_worktree
     from hermes_cli.worktree_ops import _setup_worktree
     from hermes_constants import get_hermes_home
@@ -72,11 +72,14 @@ def test_tui_worktree_quit_removes_only_a_clean_idle_tree(tmp_path, monkeypatch,
     if case in ('clean', 'clean_with_history'):
         assert not tree.exists()
         assert wt_info['branch'] not in _branches(repo)
-    else:
+    elif case == 'dirty':  # the session ended: its uncommitted work is archived, then the tree goes
+        assert not tree.exists()
+        archived = subprocess.run(['git', '-C', str(repo), 'ls-tree', '-r', '--name-only',
+                                   f'refs/hermes/archive/{tree.name}'], capture_output=True, text=True, check=True)
+        assert 'work.txt' in archived.stdout
+    else:  # a queued turn: the gateway still serves the tree
         assert tree.is_dir()
         assert wt_info['branch'] in _branches(repo)
-        if case == 'dirty':
-            assert (tree / 'work.txt').read_text() == 'uncommitted'
 
 
 def _quit_with(tmp_path, monkeypatch, prepare):

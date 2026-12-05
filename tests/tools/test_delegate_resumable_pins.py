@@ -83,10 +83,12 @@ def test_a_running_continuation_pins_the_tree_it_moved_to_not_only_where_it_last
         r.record_start(run)  # the continue resumes in A ...
     with patch.object(r, "_child_cwd", return_value=str(b)):
         r.checkpoint(run)  # ... and its terminal moves to B while it runs
+    from tests.tools.test_delegate_resumable import _end_session
+    _end_session(repo, b)  # its session ended: only the pin keeps the tree
     meta = repo / ".git" / "worktrees" / "subagent-new"
     _backdate(b, meta / "HEAD", meta / "logs" / "HEAD")
 
-    run_sweep(str(repo), 24, sweep_settings())
+    run_sweep(str(repo), sweep_settings())
 
     assert b.is_dir() and a.is_dir()
 

@@ -12,7 +12,9 @@ logger = logging.getLogger(__name__)
 
 def create() -> dict | None:
     """Make the worktree for a chat launched from the current directory: a fresh tree under
-    ``<repo>/.worktrees/`` on its own ``hermes/`` branch, locked so the stale-tree sweep keeps it.
+    ``<repo>/.worktrees/`` on its own ``hermes/`` branch, locked so the sweep keeps it while the
+    session lives. First, the sweep removes the trees of sessions that ended without removing their own
+    (``_prune_stale_worktrees``: event based, no idle-time tiers).
 
     -> ``{path, branch, repo_root, base}``, or None when it could not be made (the reason was
     printed). Pass ``path`` as the session's cwd.
@@ -74,8 +76,9 @@ def _remove_idle_clean_tui_worktree(wt_info: dict) -> bool:
     Kept when the gateway has queued or started work for a session inside it (quitting only
     detaches the viewer), still schedules work for one (an active loop, heartbeat or goal
     continuation, or a cron job bound to it), another viewer still holds one, or another process
-    still works in it; and by ``_cleanup_worktree`` when it is dirty, holds unpushed commits or
-    something no branch keeps.
+    still works in it; and by ``_cleanup_worktree`` when a live service runs from it, it holds
+    something no archive keeps, or its archive fails. A dirty or unpushed tree is archived to
+    ``refs/hermes/archive`` before removal; resuming the session recreates it.
     """
     from hermes_cli.worktree_exit import _still_in_use
     from hermes_cli.worktree_ops import _retained_tree_is_live, _retention_store, _tree_still_served
@@ -104,9 +107,10 @@ def finish(info: dict, session_id: str | None, *, ask: bool) -> None:
     """What a launcher does with the worktree after its client exits and released the terminal.
 
     With *ask* (a clean exit), a dirty or unpushed tree gets the keep / archive / discard question
-    on the terminal. A tree nothing still needs is removed with its branch. Otherwise it is kept,
-    handed to *session_id* (when set) so the sweep keeps it while that session can resume, and its
-    path is printed to stderr.
+    on the terminal. The session's end is the event that removes the tree: one nothing still needs is
+    removed with its branch, dirty or unpushed work archived first. Otherwise it is kept, handed to
+    *session_id* (when set) so the sweep removes it once the gateway no longer serves that session,
+    and its path is printed to stderr.
     """
     if ask:
         from hermes_cli.worktree_exit import ask_exit_choice
@@ -119,8 +123,8 @@ def finish(info: dict, session_id: str | None, *, ask: bool) -> None:
     # Quitting detaches a viewer; the gateway may still be executing in
     # this checkout and future resumes retain its frozen cwd.
     if session_id:
-        # The launch lock names this (exiting) pid; hand it to the session so a later
-        # launch's stale prune keeps the tree while the session is resumable.
+        # The launch lock names this (exiting) pid; hand it to the session so the sweep keeps
+        # the tree while the gateway still serves it and removes it after.
         from hermes_cli.worktree_ops import _retain_worktree_for_session, _retention_store
         _retain_worktree_for_session(info["repo_root"], info["path"], session_id,
                                      _retention_store())

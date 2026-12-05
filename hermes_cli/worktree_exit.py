@@ -5,8 +5,10 @@ Asked once, in the foreground, after the UI released the terminal: by the classi
 ``_tui_shutdown`` (before ``_run_cleanup`` arms the exit watchdog) and by the TUI launcher after
 the Ink child exits. The answer is applied right there, synchronously, before any exit watchdog
 or teardown runs: a large archive is never cut short, and a failed one keeps the tree. Only a real interactive session
-asks: ``-q``/``-z``/cron/gateway never reach these call sites, a missing TTY or a signal-driven
-shutdown skips the question, and every skip means Keep (the sweep archives the tree later).
+asks: ``-q``/``-z``/cron/gateway never reach these call sites. Keep locks the tree for good
+(``keep_worktree_by_request``); with no answer (no TTY, a signal-driven shutdown, nobody asked)
+the session's end archives the tree and removes it (``end_session_tree``), unless something
+still needs it, in which case the sweep does once that ends.
 """
 
 from __future__ import annotations
@@ -73,39 +75,70 @@ def ask_exit_choice(info: Optional[dict]) -> str:
     try:  # Esc / Ctrl-C / a curses failure all resolve to Keep (index 0)
         idx = curses_radiolist(title, items, selected=0, cancel_returns=0)
     except Exception:
-        logger.debug("worktree exit question failed; keeping the tree", exc_info=True)
-        idx = None
+        logger.debug("worktree exit question failed; session end decides", exc_info=True)
+        return KEEP  # nobody answered: not a Keep request
     choice = {1: ARCHIVE, 2: DISCARD}.get(idx, KEEP) if isinstance(idx, int) else KEEP
     info["exit_choice"] = choice
     return choice
 
 
+def _archive_and_remove(info: dict, echo, reason: str) -> bool:
+    """Archive the tree to ``refs/hermes/archive/<tree>``, then remove it (the sweep's proof of backup)
+    -> True when the tree is gone. A failed archive keeps it untouched."""
+    import subprocess
+
+    from hermes_cli.worktree_archive import ArchiveError
+    from hermes_cli.worktree_sweep import archive_then_remove, sweep_settings
+    path, repo_root = info["path"], info["repo_root"]
+    echo(t("cli.worktree.archiving", path=path))
+    try:
+        ref, _kept, removed, why = archive_then_remove(
+            repo_root, path, reason=reason, unlock=True, exclude_pids=(os.getpid(),),
+            max_untracked_mb=sweep_settings()["archive_max_file_mb"])
+    except (ArchiveError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+        echo(f"\033[31m{t('cli.worktree.archive_failed', path=path, error=str(exc) or 'interrupted')}\033[0m")
+        return False
+    name = ref.rsplit("/", 1)[-1]
+    if removed:
+        echo(f"\033[32m{t('cli.worktree.archived', path=path, ref=ref)}\033[0m")
+    else:
+        echo(f"\033[33m{t('cli.worktree.archived_kept', path=path, ref=ref, reason=why or '?')}\033[0m")
+    echo(f"  {t('cli.worktree.restore_hint', name=name)}")
+    return removed
+
+
+def end_session_tree(info: dict, echo) -> Optional[str]:
+    """The session-end event for a dirty or unpushed ``-w`` tree nobody asked about: archive it, then
+    remove it -> None when it is gone, else why it was kept (it stays locked by the ended session, so
+    the sweep removes it once the reason is gone). Kept while a live service runs from it or another
+    process still works in it; a failed archive keeps it untouched."""
+    from hermes_cli.worktree_ops import live_service_reasons
+    path = info["path"]
+    if not os.path.isdir(path):
+        return None
+    if service := live_service_reasons([path]).get(path):
+        return service
+    if _still_in_use(path, grace_s=2.0):
+        return "a process still works in it"
+    if _archive_and_remove(info, echo, "session end"):
+        return None
+    return "not archived" if os.path.isdir(path) else None
+
+
 def apply_exit_choice(info: dict, echo) -> bool:
-    """Carry out an Archive/Discard answer once -> True when the tree was handled (removed or a
-    message printed). Keep (or no answer) -> False: the caller's default keep path runs."""
+    """Carry out a Keep/Archive/Discard answer once -> True when the tree was handled (removed, kept
+    by request, or a message printed). No answer -> False: the caller's session-end path runs."""
     choice = info.pop("exit_choice", None)
-    if choice not in (ARCHIVE, DISCARD):
+    if choice not in (KEEP, ARCHIVE, DISCARD):
         return False
     path, repo_root, branch = info["path"], info["repo_root"], info.get("branch")
+    if choice == KEEP:
+        from hermes_cli.worktree_ops import keep_worktree_by_request
+        keep_worktree_by_request(repo_root, path)
+        echo(f"\033[33m{t('cli.worktree.kept_reason', path=path, reason='kept at your request')}\033[0m")
+        return True
     if choice == ARCHIVE:
-        import subprocess
-
-        from hermes_cli.worktree_archive import ArchiveError
-        from hermes_cli.worktree_sweep import archive_then_remove, sweep_settings
-        echo(t("cli.worktree.archiving", path=path))
-        try:
-            ref, _kept, removed, why = archive_then_remove(
-                repo_root, path, reason="session exit", unlock=True, exclude_pids=(os.getpid(),),
-                max_untracked_mb=sweep_settings()["archive_max_file_mb"])
-        except (ArchiveError, OSError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
-            echo(f"\033[31m{t('cli.worktree.archive_failed', path=path, error=str(exc) or 'interrupted')}\033[0m")
-            return True
-        name = ref.rsplit("/", 1)[-1]
-        if removed:
-            echo(f"\033[32m{t('cli.worktree.archived', path=path, ref=ref)}\033[0m")
-        else:
-            echo(f"\033[33m{t('cli.worktree.archived_kept', path=path, ref=ref, reason=why or '?')}\033[0m")
-        echo(f"  {t('cli.worktree.restore_hint', name=name)}")
+        _archive_and_remove(info, echo, "session exit")
         return True
     from hermes_cli._subprocess_compat import noninteractive_git_env
     from hermes_cli.worktree_ops import _git_quiet, release_lsp_clients

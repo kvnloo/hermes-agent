@@ -1,15 +1,18 @@
-"""Snapshot-then-delete sweep for stale worktrees (``worktrees.archive_dirty``, default on).
+"""Snapshot-then-delete sweep for the trees of ended sessions (``worktrees.archive_dirty``, default on).
 
-The classic pruner (``worktree_ops._prune_stale_worktree_trees``) never removes a dirty or
-unpushed tree at any age, so leftovers of finished lanes pile up forever. This sweep keeps its
-tiers and classifier, then removes an idle dirty/unpushed tree only after archiving its full
-working state to ``refs/hermes/archive/<tree>`` (``worktree_archive``); a failed archive keeps
-the tree. Never touched, at any age or budget: Kanban ``t_<hex>`` trees, trees whose ``hermes``
-lock owner still runs, trees any live process sits in (cwd or open file), and trees with file or
-ref activity younger than their tier, and trees holding anything an archive cannot carry
-(``worktree_retention.removal_blocker``: a submodule, an embedded repository, a per-worktree ref,
-an untracked file over the size cap). With
-``archive_dirty: false`` and no size budget the classic pruner runs unchanged.
+Deletion is event based, never by idle time: a tree goes when the session that owns it ended
+(``worktree_ops.worktree_owner_state``). Session end removes its own tree
+(``worktree_exit.end_session_tree``); this sweep, run when a ``-w`` session starts and by cron
+maintenance, catches the ones that could not (a crash, a killed terminal, a tree the gateway
+served until later). An ended session's dirty/unpushed tree is removed only after archiving its
+full working state to ``refs/hermes/archive/<tree>`` (``worktree_archive``); a failed archive
+keeps the tree. A tree no session owns is removed only once clean and merged (its task is done)
+and is never archived away. Never touched: Kanban ``t_<hex>`` trees, trees whose session is live
+or the user kept, foreign-locked trees, trees a live service runs from
+(``worktree_ops.live_service_reasons``), trees any live process sits in (cwd or open file), and
+trees holding anything an archive cannot carry (``worktree_retention.removal_blocker``: a
+submodule, an embedded repository, a per-worktree ref, an untracked file over the size cap).
+With ``archive_dirty: false`` and no size budget the classic pruner runs unchanged.
 
 ``plan_sweep`` is read-only (``hermes worktree prune --dry-run`` prints it); ``execute_plan``
 applies a frozen plan.
@@ -46,7 +49,6 @@ class Decision:
     verdict: str = ""
     lock_state: Optional[str] = None
     size_mb: Optional[int] = None
-    tier_hours: float = 0.0
     planned_at: float = 0.0
 
     def as_dict(self) -> dict:
@@ -122,7 +124,10 @@ def _psutil_live_pids(roots: list[str], exclude: frozenset) -> dict[str, list[in
         try:
             if proc.pid in exclude:
                 continue
-            root = _inside(os.path.realpath(proc.cwd()), roots)
+            cwd = proc.cwd()
+            # The kernel reports a resolved cwd on macOS (and Linux); resolving every process's cwd
+            # again would stat paths that are not ours (another profile's home, a user's mount).
+            root = _inside(os.path.realpath(cwd) if sys.platform == "win32" else cwd, roots)
         except (psutil.Error, OSError):
             continue
         if root is not None:
@@ -192,14 +197,9 @@ def _last_activity(path: str) -> float:
 # ---------------------------------------------------------------- planning
 
 
-def _tier_hours(name: str, max_age_hours: float) -> float:
-    from hermes_cli.worktree_ops import prune_tier_hours
-    return prune_tier_hours(name, max_age_hours)
-
-
 def _plan_survivor(repo_root: str, entry: Path, verdict: str, lock_state, settings: dict,
-                   tier_hours: float, now: float) -> tuple[str, str, Optional[str], Optional[float]]:
-    """(action, reason, lock_state, last_activity) for a dirty/unpushed tree past its tier."""
+                   ) -> tuple[str, str, Optional[str], Optional[float]]:
+    """(action, reason, lock_state, last_activity) for an ended session's dirty/unpushed tree."""
     from hermes_cli import worktree_ops as ops
     from hermes_cli.worktree_archive import archive_preflight
     what = _ARCHIVE_REASONS[verdict]
@@ -207,8 +207,6 @@ def _plan_survivor(repo_root: str, entry: Path, verdict: str, lock_state, settin
     if lock_state == "live":
         return "skip-live-lock", "lock owner still running", lock_state, None
     active = _last_activity(str(entry))
-    if active > now - tier_hours * 3600:
-        return "skip-young", f"{what}; last activity {(now - active) / 3600:.1f}h ago", lock_state, active
     if not settings["archive_dirty"]:
         return f"keep-{verdict}", what, lock_state, active  # idle: only the size budget may evict it
     unsafe = archive_preflight(str(entry), settings["archive_max_file_mb"])
@@ -220,7 +218,7 @@ def _plan_survivor(repo_root: str, entry: Path, verdict: str, lock_state, settin
 def _apply_budget(decisions: list[Decision], max_total_gb: float, max_file_mb: float = 50) -> None:
     """Evict the oldest idle kept trees (archive first) until they fit *max_total_gb*.
 
-    Only idle past-tier trees count or move; live, young and kanban trees are invisible here.
+    Only ended sessions' kept trees count or move; live, unowned and kanban trees are invisible here.
     """
     from hermes_cli.worktree_archive import archive_preflight
     from hermes_cli.worktree_gc import _tree_size_mb
@@ -243,61 +241,57 @@ def _apply_budget(decisions: list[Decision], max_total_gb: float, max_file_mb: f
 _DESTRUCTIVE = ("remove", "remove-keep-branch", "archive-remove")
 
 
-def plan_sweep(repo_root: str, max_age_hours: int = 24, settings: Optional[dict] = None,
-               now: Optional[float] = None, older_than_days: Optional[float] = None) -> list[Decision]:
-    """Read-only decision for every tree under ``<repo>/.worktrees`` (kanban/young included).
+def plan_sweep(repo_root: str, settings: Optional[dict] = None, now: Optional[float] = None,
+               older_than_days: Optional[float] = None) -> list[Decision]:
+    """Read-only decision for every tree under ``<repo>/.worktrees`` (kanban/live included).
 
     *older_than_days* (``hermes worktree prune --older-than``) only restricts: a tree idle for
-    less than that is never archived or removed, whatever its tier.
+    less than that is never archived or removed, even when its session ended.
     """
-    import re
-
     from hermes_cli import worktree_ops as ops
     settings = settings or sweep_settings()
     now = now or time.time()
     worktrees_dir = Path(repo_root) / ".worktrees"
     if not worktrees_dir.is_dir():
         return []
-    from agent.subagents.resumable import pin_reason
-    pins = ops.resumable_pins()
-    candidates = ops._prune_candidates(worktrees_dir, max_age_hours, now, pins=pins)
-    doomed_names = {entry.name for entry, _m, _f in candidates}
+    skipped: dict = {}
+    candidates = ops._prune_candidates(worktrees_dir, repo_root, pins=ops.resumable_pins(), skipped=skipped)
     decisions: list[Decision] = []
-    for entry in sorted(worktrees_dir.iterdir()):
-        if not entry.is_dir() or entry.name in doomed_names:
-            continue
+    for name, (action, reason) in sorted(skipped.items()):
+        entry = worktrees_dir / name
         try:
             age = (now - entry.stat().st_mtime) / 3600
         except OSError:
             continue
-        kanban = re.match(r"^t_[0-9a-f]+$", entry.name)
-        pinned = None if kanban else pin_reason(str(entry), pins)
-        action, reason = (("skip-kanban", "owned by kanban gc") if kanban else ("skip-resumable", pinned) if pinned
-                          else ("skip-young", "younger than its age tier"))
-        decisions.append(Decision(entry.name, str(entry), action, reason, round(age, 1)))
+        decisions.append(Decision(name, str(entry), action, reason, round(age, 1)))
     verdicts = ops._classify_prune_candidates(repo_root, candidates) if candidates else []
     # archive_dirty: false is the classic pruner verbatim (I6), which has no process check.
     live = {} if classic_mode(settings) else live_process_pids([str(v[0]) for v in verdicts])
-    for entry, mtime, force, verdict, lock_state in verdicts:
-        tier = _tier_hours(entry.name, max_age_hours)
-        d = Decision(entry.name, str(entry), "", "", round((now - mtime) / 3600, 1), mtime=mtime, force=force,
-                     verdict=verdict, lock_state=lock_state, tier_hours=tier, planned_at=now)
+    services = ops.live_service_reasons([str(v[0]) for v in verdicts]) if verdicts else {}
+    for entry, mtime, ended, verdict, lock_state in verdicts:
+        d = Decision(entry.name, str(entry), "", "", round((now - mtime) / 3600, 1), mtime=mtime, force=ended,
+                     verdict=verdict, lock_state=lock_state, planned_at=now)
         if live.get(str(entry)):
             d.action, d.reason = "skip-live-process", f"in use by pid {', '.join(map(str, live[str(entry)][:5]))}"
         elif verdict == "locked-live":
             d.action, d.reason = "skip-live-lock", "lock owner still running"
+        elif services.get(str(entry)):
+            d.action, d.reason = "skip-live-service", services[str(entry)]
+        elif not ended and verdict != "reap":
+            d.action, d.reason = "keep-unowned", "no session owns it and its branch is not merged"
         elif verdict in _ARCHIVE_REASONS and classic_mode(settings):
             d.action, d.reason = f"keep-{verdict}", _ARCHIVE_REASONS[verdict]
         elif verdict in _ARCHIVE_REASONS:
             d.action, d.reason, d.lock_state, active = _plan_survivor(
-                repo_root, entry, verdict, lock_state, settings, tier, now)
+                repo_root, entry, verdict, lock_state, settings)
             if active:
                 d.age_hours = min(d.age_hours, round((now - active) / 3600, 1))
         elif blocked := ops.removal_blocked(str(entry)):
             d.action, d.reason = blocked
         else:
             d.action = "remove-keep-branch" if verdict == "reap-keep-branch" else "remove"
-            d.reason = "pushed to origin; branch kept" if verdict == "reap-keep-branch" else "clean and merged/pushed"
+            d.reason = ("session ended; pushed to origin, branch kept" if verdict == "reap-keep-branch"
+                        else "session ended; clean and merged/pushed" if ended else "clean and merged")
         decisions.append(d)
     if settings["max_total_gb"]:
         _apply_budget(decisions, settings["max_total_gb"], settings["archive_max_file_mb"])
@@ -419,10 +413,9 @@ def _recheck(repo_root: str, d: Decision) -> tuple[Optional[str], Optional[str]]
     lock_state = ops._worktree_lock_is_live(repo_root, d.path, timeout=5)
     if lock_state == "live":
         return "lock owner still running", lock_state
-    since = d.planned_at or time.time()
-    if d.action == "archive-remove" and d.tier_hours:
-        since = min(since, time.time() - d.tier_hours * 3600)  # back inside its idle tier
-    busy = _in_use_since(d.path, since)
+    if service := ops.live_service_reasons([d.path]).get(d.path):
+        return service, lock_state
+    busy = _in_use_since(d.path, d.planned_at or time.time())
     if busy:
         return busy, lock_state
     if d.action != "archive-remove" and ops._worktree_is_dirty(d.path, repo_root, timeout=10):
@@ -473,18 +466,18 @@ def execute_plan(repo_root: str, plan: list[Decision], settings: dict
     return preserved, kept_branches, archived
 
 
-def run_sweep(repo_root: str, max_age_hours: int, settings: dict) -> None:
+def run_sweep(repo_root: str, settings: dict) -> None:
     """Plan + execute + archive retention for one repo (the archive-mode pruner)."""
     from hermes_cli import worktree_ops as ops
     from hermes_cli.worktree_archive import prune_expired_archives
-    plan = plan_sweep(repo_root, max_age_hours, settings)
+    plan = plan_sweep(repo_root, settings)
     preserved, kept_branches, archived = execute_plan(repo_root, plan, settings)
     removed = [ref for ref, gone, _why in archived if gone]
     if removed:
-        logger.warning("Archived and removed %d idle worktree(s) with unmerged work; restore any with "
+        logger.warning("Archived and removed %d ended session worktree(s) with unmerged work; restore any with "
                        "`hermes worktree restore <name>` (`hermes worktree list` shows archives).", len(removed))
     if preserved:
-        logger.warning("Preserving %d stale worktree(s) (run `hermes worktree prune --dry-run` for reasons): %s",
+        logger.warning("Preserving %d ended session worktree(s) (run `hermes worktree prune --dry-run` for reasons): %s",
                        len(preserved), ", ".join(sorted(preserved)[:20]))
     expired = prune_expired_archives(repo_root, settings["archive_retention_days"])
     if expired:
