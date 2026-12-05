@@ -334,7 +334,9 @@ class GatewayKanbanWatchersMixin:
                     results = await _to_thread_process_service(dispatcher.tick_once, hold)
                     any_spawned = _log_spawn_results(results)
                     ready_pending = await _to_thread_process_service(dispatcher.ready_nonempty)
-                    bad_ticks = bad_ticks + 1 if ready_pending and not any_spawned and not hold else 0
+                    # ``max_spawn: 0`` is a deliberate operator pause, like ``hold``: not a fault.
+                    paused = dispatcher.settings.max_spawn == 0
+                    bad_ticks = bad_ticks + 1 if ready_pending and not any_spawned and not hold and not paused else 0
                 now = int(time.time())
                 if bad_ticks >= _HEALTH_WINDOW and now - last_warn_at >= 300:
                     held = _kbd.describe_suppression(res for _slug, res in (results or []))

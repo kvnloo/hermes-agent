@@ -24,6 +24,7 @@ import subprocess
 import sys
 import logging
 import time
+from datetime import datetime
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from pathlib import Path
@@ -2051,7 +2052,54 @@ def recompute_ready(conn: sqlite3.Connection, failure_limit: int | None = None) 
                     {"status": resume_status} if resume_status != "ready" else None,
                 )
                 promoted += 1
+    promoted += release_due_scheduled(conn)
     return promoted
+
+
+_SCHEDULED_WAIT_LOG_EVERY = 600.0
+_scheduled_wait_logged_at = 0.0
+
+
+def _scheduled_waits(conn: sqlite3.Connection) -> list[tuple[str, Optional[int]]]:
+    """``(task_id, until_epoch_or_None)`` for every ``scheduled`` card; ``until``
+    comes from its newest ``scheduled`` event (typed exit), ``None`` = untyped."""
+    out: list[tuple[str, Optional[int]]] = []
+    for row in conn.execute("SELECT id FROM tasks WHERE status = 'scheduled'").fetchall():
+        ev = _latest_event(conn, row["id"], "scheduled")
+        until = _json_dict(_row_get(ev, "payload")).get("until") if ev is not None else None
+        try:
+            out.append((row["id"], int(until) if until is not None else None))
+        except (TypeError, ValueError):
+            out.append((row["id"], None))
+    return out
+
+
+def release_due_scheduled(conn: sqlite3.Connection, now: Optional[int] = None) -> int:
+    """Reconciler step for the ``scheduled`` wait: re-gate (``unblock_task``)
+    every card whose ``until`` has passed; returns the count. Cards with no
+    ``until`` are not touched but are counted and logged (rate-limited) so an
+    untyped wait is never silent. Call OUTSIDE any write txn."""
+    global _scheduled_wait_logged_at
+    now = int(time.time()) if now is None else int(now)
+    waits = _scheduled_waits(conn)
+    released = 0
+    for task_id, until in waits:
+        if until is not None and until <= now and unblock_task(conn, task_id):
+            _append_event(conn, task_id, "wait_released", {"kind": "until", "until": until})
+            released += 1
+    untyped = sum(1 for _tid, until in waits if until is None)
+    timed = len(waits) - untyped - released
+    if (untyped or timed) and time.monotonic() - _scheduled_wait_logged_at >= _SCHEDULED_WAIT_LOG_EVERY:
+        _scheduled_wait_logged_at = time.monotonic()
+        _log.info("kanban reconciler: %d scheduled card(s) with no 'until' (need manual unblock), "
+                  "%d waiting on a timer, %d released this tick", untyped, timed, released)
+    return released
+
+
+def due_scheduled_count(conn: sqlite3.Connection, now: Optional[int] = None) -> int:
+    """Read-only: ``scheduled`` cards the reconciler would release right now."""
+    now = int(time.time()) if now is None else int(now)
+    return sum(1 for _tid, until in _scheduled_waits(conn) if until is not None and until <= now)
 
 
 # --- Claim / complete / block ---
@@ -3835,12 +3883,44 @@ def delete_task(conn: sqlite3.Connection, task_id: str) -> bool:
     return True
 
 
+def parse_until(value: Any, *, now: Optional[int] = None) -> Optional[int]:
+    """``--until`` value -> epoch seconds; ``None``/blank -> ``None``.
+
+    Accepts epoch seconds (int or digit string), a relative ``+90s``/``+30m``/
+    ``+2h``/``+1d``, or an ISO-8601 timestamp (naive means local time).
+    Raises ``ValueError`` on anything else so a typo never parks a card forever.
+    """
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return int(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    rel = re.fullmatch(r"\+(\d+)([smhd])", text)
+    if rel:
+        unit = {"s": 1, "m": 60, "h": 3600, "d": 86400}[rel.group(2)]
+        return (int(time.time()) if now is None else int(now)) + int(rel.group(1)) * unit
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"cannot parse until={value!r}: use epoch seconds, +2h/+30m/+1d, or an ISO timestamp") from None
+    return int(parsed.timestamp())
+
+
 def schedule_task(
     conn: sqlite3.Connection, task_id: str, *, reason: Optional[str] = None,
-    expected_run_id: Optional[int] = None,
+    expected_run_id: Optional[int] = None, until: Any = None,
 ) -> bool:
-    """Park in ``scheduled`` (waiting on time, not a human; not dispatchable)
-    until ``unblock_task`` re-gates it."""
+    """Park in ``scheduled`` (waiting on time, not a human; not dispatchable).
+
+    ``until`` (epoch / ``+2h`` / ISO) is the typed exit: :func:`recompute_ready`
+    re-gates the card through the same path as ``unblock_task`` once it has
+    passed. Without it the card stays until ``unblock_task`` (an untyped wait;
+    the reconciler counts and logs these)."""
+    until_ts = parse_until(until)
     with write_txn(conn):
         params: list[Any] = [task_id]
         sql = """
@@ -3860,7 +3940,10 @@ def schedule_task(
         run_id = _end_or_synthesize_run(
             conn, task_id, outcome="scheduled", status="scheduled", summary=reason, synthesize=bool(reason),
         )
-        _append_event(conn, task_id, "scheduled", {"reason": reason}, run_id=run_id)
+        payload: dict[str, Any] = {"reason": reason}
+        if until_ts is not None:
+            payload["until"] = until_ts
+        _append_event(conn, task_id, "scheduled", payload, run_id=run_id)
         return True
 
 

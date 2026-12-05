@@ -13,6 +13,7 @@ import os
 import shlex
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -147,6 +148,10 @@ def kanban_command(args: argparse.Namespace) -> int:
             print("usage: hermes kanban <action> [options]\n"
                   "Run 'hermes kanban --help' for the full list of actions.", file=sys.stderr)
         return 0
+
+    flag_reason = getattr(args, "reason_flag", None)
+    if flag_reason:  # ``--reason`` flag form; appended after any positional words
+        args.reason = list(getattr(args, "reason", None) or []) + [flag_reason]
 
     tail = getattr(args, "_bulk_reason_tail", None)
     if tail:  # see kanban_parser._BulkIdsAction: reason words that followed ``--ids``
@@ -1018,10 +1023,16 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
     reason = _joined_words(args.reason)
     author = _profile_author()
     ids = _bulk_ids(args)
+    try:
+        until = kb.parse_until(getattr(args, "until", None))
+    except ValueError as exc:
+        return _err(str(exc))
     suffix = f": {reason}" if reason else ""
+    if until is not None:
+        suffix += f" (until {datetime.fromtimestamp(until).astimezone().isoformat(timespec='minutes')})"
     with kbc.connect_closing() as conn:
         op = _commented(conn, reason, author, "SCHEDULED", lambda tid: kb.schedule_task(
-            conn, tid, reason=reason, expected_run_id=_worker_run_id_for(tid)))
+            conn, tid, reason=reason, expected_run_id=_worker_run_id_for(tid), until=until))
         return _bulk_apply(ids, op, lambda tid: f"Scheduled {tid}{suffix}", lambda tid: f"cannot schedule {tid}")
 
 

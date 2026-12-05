@@ -347,6 +347,9 @@ _SPECS = [
     _cmd("schedule", [
         _TASK_ID,
         _arg("reason", nargs="*", help="Reason/timing note (also appended as a comment)"),
+        _arg("--reason", dest="reason_flag", help="Reason as a flag (safe after --ids, which is greedy)"),
+        _arg("--until", help="Wake time: ISO timestamp, epoch seconds or +30m/+2h/+1d. The reconciler "
+                             "releases the card once it passes; without it only `unblock` does."),
         _bulk_ids("schedule"),
     ], help="Park one or more tasks in Scheduled (waiting on time, not human input)"),
     _cmd("unblock", [

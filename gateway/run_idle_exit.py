@@ -34,7 +34,8 @@ IDLE_EXIT_REASON = "idle_exit"
 # Head of the ``exit_reason`` persisted with ``stopped``: a reconnecting client's ``--recover``
 # (ui-tui/scripts/gateway_bootstrap.py) tells this self-ended exit from an operator stop by it.
 IDLE_EXIT_STOP_PREFIX = "auto-started gateway idle"
-# Kanban statuses the embedded dispatcher acts on without a human (promotion, spawn, reclaim).
+# Kanban statuses that are work for this gateway: running cards always; ready/review only when the
+# dispatcher could spawn them (assigned to a real profile); scheduled only once its ``until`` has passed.
 _KANBAN_DUE_STATUSES = ("scheduled", "ready", "running", "review")
 
 
@@ -108,16 +109,28 @@ def _cron_busy(homes) -> str | None:
     return None
 
 
+def _kanban_board_has_work(conn, kanban_db, kbd) -> bool:
+    """Work THIS gateway's dispatcher can act on: a running card; a ready/review card assigned to a real
+    profile (unassigned or control-plane lanes never spawn, so waiting on them never ends); a scheduled
+    card whose ``until`` has passed. Scheduled cards with no/future ``until`` are waits, not work."""
+    if conn.execute("SELECT 1 FROM tasks WHERE status = 'running' LIMIT 1").fetchone():
+        return True
+    if kbd.has_spawnable_ready(conn):
+        return True
+    if kbd.review_dispatch_enabled() and kbd.has_spawnable_review(conn):
+        return True
+    return kanban_db.due_scheduled_count(conn) > 0
+
+
 def _kanban_busy() -> str | None:
-    from hermes_cli import kanban_db
-    marks = ",".join("?" * len(_KANBAN_DUE_STATUSES))
+    from hermes_cli import kanban_db, kanban_db_dispatch as kbd
     for meta in kanban_db.list_boards(include_archived=False):
         path = kanban_db.kanban_db_path(board=meta.get("slug"))
         if not path.exists():
             continue
         with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)) as conn:
-            if conn.execute(f"SELECT 1 FROM tasks WHERE status IN ({marks}) LIMIT 1",
-                            _KANBAN_DUE_STATUSES).fetchone():
+            conn.row_factory = sqlite3.Row
+            if _kanban_board_has_work(conn, kanban_db, kbd):
                 return f"kanban work on board {meta.get('slug')}"
     return None
 
