@@ -473,6 +473,11 @@ class PluginDispatchMixin:
                         abandoned.discard(gate_key)
                         if not abandoned:
                             self._hook_abandoned.pop(suppression_key, None)
+                            # The callback that timed out has now returned: the back-off exists
+                            # to stop a HUNG callback piling up threads, so end it here. Left in
+                            # place, a guard that merely ran slow once fails every later tool
+                            # call closed for the rest of the window.
+                            self._hook_timeout_suppressed_until.pop(suppression_key, None)
 
         def _runner() -> None:
             try:
