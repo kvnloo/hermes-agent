@@ -3,6 +3,7 @@ CLI and gateway serve through the provider's catalog default still spawns (#1440
 
 Fixture and refusal assertions adapted from hehuang139's #144088."""
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -112,6 +113,41 @@ def test_a_cards_provider_always_comes_with_its_model(dispatch_profile):
                                  model_override="task-model", provider_override="custom:lab")
         card = kb.get_task(conn, task_id)
     assert task_model(card, config) == ("task-model", False)
+
+
+_WORKER_PIN = {"model": {"provider": "anthropic", "default": "profile-model"},
+               "kanban": {"worker_model": "worker-model", "worker_provider": "worker-lane",
+                          "worker_reasoning_effort": "low"}}
+
+
+@pytest.mark.parametrize("card, config, expected", [
+    ({"model_override": "card-model"}, _WORKER_PIN, "card-model"),
+    ({}, _WORKER_PIN, "worker-model"),
+    ({}, {"model": {"provider": "custom", "base_url": "https://llm.example.test/v1"},
+          "kanban": {"worker_model": " worker-model "}}, "worker-model"),
+    ({}, {"model": "profile-model", "kanban": {"worker_model": "  "}}, "profile-model"),
+    ({}, {"model": "profile-model", "kanban": None}, "profile-model"),
+], ids=["card-override-wins", "worker-model-over-profile", "worker-model-resolves-a-modelless-profile",
+        "blank-worker-model", "no-kanban-block"])
+def test_card_override_then_worker_model_then_profile_default(card, config, expected):
+    from hermes_cli.kanban_worker_preflight import task_model
+
+    assert task_model(_card(**card), config) == (expected, False)
+
+
+def test_launch_policy_runs_the_worker_pin_unless_the_card_names_a_model(tmp_path, monkeypatch):
+    from gateway.session_kanban import kanban_launch_policy
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    pinned = kanban_launch_policy(_card(reasoning_effort=None), str(tmp_path), _WORKER_PIN)
+    request = json.loads(pinned.request_json)
+    assert pinned.model == "worker-model"
+    assert (request["model"], request["provider"], request["reasoning"]) == ("worker-model", "worker-lane", "low")
+
+    own = kanban_launch_policy(_card(model_override="card-model", reasoning_effort="high"), str(tmp_path), _WORKER_PIN)
+    request = json.loads(own.request_json)
+    assert own.model == "card-model"
+    assert "provider" not in request and request["reasoning"] == "high"
 
 
 @pytest.mark.parametrize("profile_model, expected", [
