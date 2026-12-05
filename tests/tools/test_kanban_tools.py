@@ -454,7 +454,8 @@ def test_schedule_parks_current_worker_with_reason(worker_env):
         run = kb.latest_run(conn, worker_env)
         assert (run.outcome, run.summary) == ("scheduled", reason)
         assert any(
-            event.kind == "scheduled" and event.payload == {"reason": reason}
+            # The SCHEDULED_UNTIL marker becomes a typed wake the reconciler releases.
+            event.kind == "scheduled" and event.payload == {"reason": reason, "until": 1789257600}
             for event in kb.list_events(conn, worker_env)
         )
 

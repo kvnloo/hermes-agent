@@ -207,15 +207,20 @@ KANBAN_SCHEDULE_SCHEMA = _schema(
     "kanban_schedule",
     (
         "Park your task as 'scheduled' while it waits for a time or external event. This ends the current run and makes the "
-        "task non-dispatchable until an orchestrator unblocks it; it does not "
-        "create a timer. Put any wake-up marker such as "
-        "``SCHEDULED_UNTIL=<ISO8601>`` in ``reason``."
+        "task non-dispatchable. Give it a wake: ``until`` (the reconciler returns "
+        "the card to the board then) or an unfinished parent (it returns when the "
+        "last parent finishes). For an external event with no known time, pass a "
+        "recheck time such as ``+24h``; boards that enforce invariants refuse a "
+        "card with neither."
     ),
     {
         "task_id": _prop("string", _DESC_TASK_ID_DEFAULT),
         "reason": _prop("string", (
-            "Optional reason or machine-readable wake-up marker recorded on "
-            "the completed run and scheduled event."
+            "Optional reason recorded on the completed run and scheduled event."
+        )),
+        "until": _prop("string", (
+            "When to wake: epoch seconds, a relative +90s/+30m/+2h/+1d, or an "
+            "ISO-8601 timestamp."
         )),
     },
     [],

@@ -60,7 +60,7 @@ def test_future_until_and_no_until_stay_scheduled(conn):
     future = kb.create_task(conn, title="future", assignee="a")
     untyped = kb.create_task(conn, title="untyped", assignee="a")
     kb.schedule_task(conn, future, until=int(time.time()) + 3600)
-    kb.schedule_task(conn, untyped, reason="no exit")
+    kb.schedule_task(conn, untyped, reason="no exit")  # allowed: board invariants off by default
     assert kb.recompute_ready(conn) == 0
     assert _status(conn, future) == "scheduled"
     assert _status(conn, untyped) == "scheduled"
