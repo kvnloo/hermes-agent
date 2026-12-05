@@ -2126,6 +2126,13 @@ def _dispatch_lane_task(
     claimed = claim(conn, task_id, ttl_seconds=ttl_seconds)
     if claimed is None:
         return False
+    from hermes_cli.kanban_db_skills import forced_skill_error
+
+    if error := forced_skill_error(claimed.assignee, claimed.skills):
+        if _kb.block_task(conn, claimed.id, reason=error, kind="needs_input",
+                          expected_run_id=claimed.current_run_id):
+            result.auto_blocked.append(claimed.id)
+        return False
     try:
         resolved_branch_name = None
         if claimed.workspace_kind == "worktree":
