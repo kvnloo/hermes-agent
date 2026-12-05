@@ -116,6 +116,9 @@ class DispatchResult:
     """Task ids whose workers bailed on a provider rate-limit / quota wall
     (EX_TEMPFAIL sentinel exit) and were released to ``ready`` WITHOUT counting
     a failure — a long quota window must never trip the circuit breaker."""
+    seat_held: list[tuple[str, str]] = field(default_factory=list)
+    """``(task_id, reason)`` left ready because its seat's circuit breaker is open (R7): not claimed,
+    no run row, no failure, no event."""
     skipped_locked: bool = False
     """True when another process held the board's dispatch lock: this tick did
     no DB writes; the lock holder is making progress on the same board."""
@@ -145,6 +148,8 @@ def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
             counts[reason] = counts.get(reason, 0) + 1
         if res.rate_limited:
             counts["rate_limited"] = counts.get("rate_limited", 0) + len(res.rate_limited)
+        if res.seat_held:
+            counts["seat_breaker_held"] = counts.get("seat_breaker_held", 0) + len(res.seat_held)
         if res.skipped_locked:
             counts["skipped_locked"] = counts.get("skipped_locked", 0) + 1
         if res.memory_pressure:
@@ -980,7 +985,7 @@ def _log_noise_prefixes() -> tuple[str, ...]:
 _HANDOFF_SALVAGE_CHARS = 3500  # under read_worker_log's 4000-byte tail
 
 
-def _salvaged_handoff_summary(dead: "_DeadWorker") -> Optional[str]:
+def _salvaged_handoff_summary(dead: _DeadWorker) -> Optional[str]:
     """Run summary for a clean exit: its final text is the hand-off the worker never filed."""
     text = dead.event_payload.get("worker_output") if dead.protocol_violation else None
     return f"[recovered from worker log, not filed via kanban_*] {text}" if text else None
@@ -1067,7 +1072,7 @@ _OWNER_REFUSED_MARKER = "Kanban owner refused: "
 _HOST_MARKERS = ("hermes: a source update ", "hermes: source-update completion failed")
 
 
-def _infrastructure_cause(dead: "_DeadWorker") -> str:
+def _infrastructure_cause(dead: _DeadWorker) -> str:
     """Why the host, not the card, ended this attempt; ``""`` when nothing says so.
 
     Evidence, in order: the owner recorded ``worker_lost`` (its managed interpreter died or its
@@ -1281,6 +1286,7 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
                     (dead.error_text[:500], row["id"]),
                 )
             if dead.rate_limited:
+                _seat_breaker.on_rate_limited(row["id"], row["assignee"])
                 sweep.rate_limited.append(row["id"])
             else:
                 sweep.crashed.append(row["id"])
@@ -2071,6 +2077,12 @@ def _dispatch_lane_task(
             _record_claim_deferred(conn, task_id, deferred)
         return False
 
+    # R7 per-seat breaker: a tripped seat admits no new worker (one probe after its reset).
+    seat = _seat_breaker.check(assignee, task_id)
+    if seat.action == "hold":
+        result.seat_held.append((task_id, seat.reason))
+        return False
+
     def _count_spawn(name: str) -> None:
         # Later rows in this tick respect the per-profile cap; subsequent
         # ticks re-query from the DB.
@@ -2078,12 +2090,14 @@ def _dispatch_lane_task(
             per_profile_running[name] = per_profile_running.get(name, 0) + 1
 
     if dry_run:
+        _seat_breaker.release(task_id)
         result.spawned.append((task_id, assignee, ""))
         _count_spawn(assignee)
         return True
     claim = _kb.claim_review_task if lane == "review" else _kb.claim_task  # reassigned since the gates: CAS loses (#147534)
     claimed = claim(conn, task_id, ttl_seconds=ttl_seconds, expect_assignee=assignee)
     if claimed is None:
+        _seat_breaker.release(task_id)
         return False
     try:
         resolved_branch_name = None
@@ -2092,6 +2106,7 @@ def _dispatch_lane_task(
         else:
             workspace = _kbw.resolve_workspace(claimed, board=board)
     except Exception as exc:
+        _seat_breaker.release(claimed.id)
         if _record_task_failure(
             conn, claimed.id, f"workspace: {exc}",
             outcome="spawn_failed", failure_limit=failure_limit, release_claim=True, end_run=True,
@@ -2125,6 +2140,7 @@ def _dispatch_lane_task(
         # The host refused the spawn (no restart-safe scope) or the config backend could not serve
         # the profile: nothing about the card ran, so it must not spend its retry budget (#114720).
         infrastructure = isinstance(exc, (RestartSafeScopeUnavailable, ProfileConfigUnavailable))
+        _seat_breaker.release(claimed.id)
         if infrastructure:
             _kb._log.warning("kanban dispatcher: spawn of %s deferred, host cannot place the worker: %s", claimed.id, exc)
         if _record_task_failure(
@@ -2152,6 +2168,7 @@ def _run_reclaim_phase(
     if reconcile_orphans:
         result.reconciled_orphans = reconcile_orphaned_running(conn)
     result.stale = detect_stale_running(conn, stale_timeout_seconds=stale_timeout_seconds)
+    _seat_breaker.reconcile(conn)
     result.crashed = detect_crashed_workers(conn, board=board)
     # Side-channel attributes (see detect_crashed_workers); rate-limited tasks
     # went back to ``ready`` and the respawn guard defers them until quota clears.
@@ -2779,6 +2796,7 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
     if task.tenant:
         env["HERMES_TENANT"] = task.tenant
     env["HERMES_KANBAN_TASK"] = task.id
+    env.update(_seat_breaker.spawn_env(task.id))  # rerouted seat (R7), empty otherwise
     env["HERMES_KANBAN_WORKSPACE"] = workspace
     # Tag the session `kanban` so session-browsing surfaces filter it out by
     # source instead of rendering one sidebar row per attempt.
@@ -2930,6 +2948,7 @@ from hermes_cli import kanban_db as _kb
 from hermes_cli import kanban_db_connect as _kbc
 from hermes_cli import kanban_db_default_assignee as _kbda
 from hermes_cli import kanban_db_workspace as _kbw
+from hermes_cli import kanban_seat_breaker as _seat_breaker
 # Sibling import is last too: ``kanban_db_respawn_guard`` defers its own
 # ``_kb`` import, so this binds even while ``kanban_db`` is mid-import, and it
 # keeps ``kanban_db_dispatch.check_respawn_guard`` patchable for tests.
