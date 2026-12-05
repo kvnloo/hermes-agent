@@ -159,9 +159,14 @@ class FanoutTransport:
     # while the 4 MB budget was 2% used.
     _MAX_PENDING_FRAMES = 16384
     _MAX_PENDING_BYTES = 4 * 1024 * 1024
+    # An idle writer waits this long for the next frame before its thread exits. Streamed
+    # tokens land milliseconds apart, so without it every token whose predecessor was already
+    # on the wire started a new thread (dozens per second per viewer during a turn).
+    _DRAIN_LINGER_S = 0.5
 
     def __init__(self, *transports: Transport) -> None:
         self._lock = threading.Lock()
+        self._wake = threading.Condition(self._lock)
         self._peers: list[_FanoutPeer] = []
         for transport in transports:
             self.attach(transport)
@@ -191,6 +196,7 @@ class FanoutTransport:
         peer.generation += 1
         peer.pending.clear()
         peer.pending_bytes = 0
+        self._wake.notify_all()  # a lingering writer of a detached peer exits now
         if not peer.writing and peer in self._peers:
             self._peers.remove(peer)
 
@@ -224,6 +230,8 @@ class FanoutTransport:
             with self._lock:
                 # A detached peer's mailbox is empty except for the one overflow
                 # notice ``write`` leaves behind; deliver it, then let go.
+                if not peer.pending and peer.attached:
+                    self._wake.wait_for(lambda: peer.pending or not peer.attached, self._DRAIN_LINGER_S)
                 if not peer.pending:
                     peer.writing = False
                     if not peer.attached:
@@ -320,6 +328,7 @@ class FanoutTransport:
                     peer.writing = True
                     to_start.append(peer)
             remaining = any(peer.attached for peer in self._peers)
+            self._wake.notify_all()
         # Spawn drains outside the locks and without waiting for the thread: Thread.start()
         # blocks until the new thread is running, and write() runs under SessionEvents.lock
         # (publish, gateway/session_events.py), so a slow start there stalled
