@@ -147,3 +147,32 @@ def test_no_subscriber_means_no_hook_call_and_normal_dispatch(kanban_home, all_a
         res = kbd.dispatch_once(conn, spawn_fn=lambda *a, **k: 4242)
     assert [r[0] for r in res.spawned] == [tid]
     assert res.claim_deferred == []
+
+
+def test_vetoed_review_card_does_not_hold_the_only_slot(kanban_home, all_assignees_spawnable, pre_claim):
+    """Regression (t_71affed8): a review row the pre-claim veto refuses must not reserve the ready
+    lane's last spawn slot, tick after tick."""
+    install, _ = pre_claim
+    with kbc.connect() as conn:
+        review = kb.create_task(conn, title="capped review", assignee="alice")
+        ready = kb.create_task(conn, title="eligible ready", assignee="bob")
+        with kb.write_txn(conn):
+            conn.execute("UPDATE tasks SET status='review', priority=5 WHERE id=?", (review,))
+        install(lambda **kw: {"action": "defer", "reason": "cap"} if kw["task_id"] == review else None)
+        res = kbd.dispatch_once(conn, spawn_fn=lambda *a, **k: 4242, max_spawn=1)
+    assert [r[0] for r in res.spawned] == [ready]  # first tick, not "within 2"
+
+
+def test_review_reservation_falls_back_to_ready_when_review_defers_late(
+        kanban_home, all_assignees_spawnable, pre_claim, monkeypatch):
+    """Even if the reservation saw the review row as spawnable, a refusal afterwards frees the slot."""
+    install, _ = pre_claim
+    monkeypatch.setattr(kbd, "_any_spawnable_review", lambda *a, **k: True)
+    with kbc.connect() as conn:
+        review = kb.create_task(conn, title="capped review", assignee="alice")
+        ready = kb.create_task(conn, title="eligible ready", assignee="bob")
+        with kb.write_txn(conn):
+            conn.execute("UPDATE tasks SET status='review' WHERE id=?", (review,))
+        install(lambda **kw: {"action": "defer", "reason": "cap"} if kw["task_id"] == review else None)
+        res = kbd.dispatch_once(conn, spawn_fn=lambda *a, **k: 4242, max_spawn=1)
+    assert [r[0] for r in res.spawned] == [ready]
