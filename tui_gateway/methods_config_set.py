@@ -346,7 +346,7 @@ def _set_approval_mode(rid, params, key, value, session):
 @_cfgset_guarded
 def _set_yolo(rid, params, key, value, session):
     # scope="session" (default; Shift+Tab) toggles ONLY this session's flag; scope="global"
-    # (Shift+click the zap) flips persistent approvals.mode between "off" and "manual".
+    # (Shift+click the zap) disables approvals or returns to smart review.
     scope = _word(params.get("scope") or "session")
     raw = _word(value)
     if scope == "global":
@@ -354,7 +354,7 @@ def _set_yolo(rid, params, key, value, session):
         appr = _load_cfg().get("approvals")
         appr = appr if isinstance(appr, dict) else {}
         enable = _BOOL_WORDS.get(raw, _normalize_approval_mode(appr.get("mode", "manual")) != "off")
-        _write_config_key("approvals.mode", "off" if enable else "manual")  # binary: no "smart" restore
+        _write_config_key("approvals.mode", "off" if enable else "smart")
         _emit_all_session_info()  # reflect the flip in every live indicator
     elif session:
         from approval.yolo import toggle_session_yolo

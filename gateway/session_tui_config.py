@@ -380,7 +380,7 @@ async def _set_command_setting(connection, ref, params):
     """``config.set`` for a setting a slash command owns: the same handler code, so the picker, the
     keybind and the typed command agree. ``reasoning`` is ``/reasoning`` (``scope=global`` =
     ``--global``; show/hide/reset/levels), ``yolo`` with ``scope=global`` is main's Shift+click zap
-    (``approvals.mode`` off / manual)."""
+    (``approvals.mode`` off / smart)."""
     if (set(params) - {'session_id', 'profile', 'key', 'value', 'scope'} or not ref.session_id
             or params.get('scope', 'session') not in ('session', 'global')):
         raise AuthorityRefusal('invalid_params')
@@ -402,7 +402,7 @@ async def _set_command_setting(connection, ref, params):
             from gateway.run import _profile_runtime_scope
             with _profile_runtime_scope(Path(connection.authority.profile_id)):
                 enable = (_get_approval_mode() != 'off') if on is None else on
-            return enable, _set_approval_mode(connection, 'off' if enable else 'manual')
+            return enable, _set_approval_mode(connection, 'off' if enable else 'smart')
         enable, written = await asyncio.to_thread(flip)
         _publish_approval_mode(connection, written['value'])
         return {'key': 'yolo', 'value': '1' if enable else '0', 'scope': 'global'}

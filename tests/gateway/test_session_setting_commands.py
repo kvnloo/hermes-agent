@@ -181,6 +181,6 @@ def test_config_set_serves_the_settings_desktop_and_ink_write_through_the_same_h
     assert out['get approvals']['value'] == 'smart' and out['bad approvals'] == 'ERR:invalid_params', out
     assert isinstance(out['zap on'], dict) and out['zap on']['value'] == '1', out['zap on']
     assert out['get approvals zap']['value'] == 'off', out['get approvals zap']
-    assert out['zap off']['value'] == '0' and saved['approvals']['mode'] == 'manual', out
+    assert out['zap off']['value'] == '0' and saved['approvals']['mode'] == 'smart', out
     assert saved['display']['in_app_tips'] is False and saved['voice']['voice_chat_mode'] == 'gpt-live'
     assert out['bad engine'] == 'ERR:invalid_params', out['bad engine']
