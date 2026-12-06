@@ -856,12 +856,37 @@ def _enable_consent(console, key: str, allow_tool_override: Optional[bool]) -> N
         _resolve_tool_override_grant(console, key, allow_tool_override)
 
 
-def cmd_disable(name: str) -> None:
-    """Remove a plugin from the enabled allow-list (and add to disabled)."""
+def _protected_reason(key: str) -> Optional[str]:
+    """The manifest's ``protected:`` value as text, or None when the plugin is not protected.
+
+    ``protected: true`` or ``protected: "<why>"`` marks a safety guard that a scripted cleanup
+    must not switch off silently (a fleet-wide ``plugins disable`` once left one off for 10h)."""
+    entry = _find_plugin_entry(key)
+    directory = Path(str(entry[4])) if entry and entry[4] else None
+    if directory is None or not directory.is_dir():
+        return None
+    try:
+        value = _read_manifest(directory).get("protected")
+    except Exception:
+        return None
+    if not value:
+        return None
+    return value.strip() if isinstance(value, str) and value.strip() else "marked protected"
+
+
+def cmd_disable(name: str, *, force: bool = False) -> None:
+    """Remove a plugin from the enabled allow-list (and add to disabled).
+
+    Refuses (exit 1, config untouched) when the manifest marks the plugin ``protected`` unless
+    *force* is set."""
     console = _console()
     key = _resolve_plugin_key(name)
     if key is None:
         _fail(console, _unknown_plugin_message(name))
+    reason = None if force else _protected_reason(key)
+    if reason:
+        _fail(console, f"Plugin '{key}' is protected ({reason}); not disabled. "
+                       f"Re-run with --force if you really mean to turn this guard off.")
     toolset_key = _saved_list_toolset_key(key)  # resolve while the plugin still loads
     if not _activate_key(key, enable=False, console=console):
         console.print(f"[dim]Plugin '{key}' is already disabled.[/dim]")
@@ -1244,7 +1269,7 @@ _PLUGIN_ACTIONS = {
     "enable": lambda args: cmd_enable(
         args.name,
         allow_tool_override=_tri_state_flag(args, "allow_tool_override", "no_allow_tool_override")),
-    "disable": lambda args: cmd_disable(args.name),
+    "disable": lambda args: cmd_disable(args.name, force=getattr(args, "force", False)),
     "capabilities": lambda args: cmd_capabilities(getattr(args, "name", None)),
     "idle-tasks": _action_idle_tasks,
     "list": lambda args: cmd_list(args),
