@@ -89,6 +89,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
+from hermes_cli import kanban_seat_breaker as _seat_breaker
 from hermes_cli.sqlite_util import add_column_if_missing as _add_column_if_missing
 from toolsets import get_toolset_names
 
@@ -8252,6 +8253,9 @@ class DispatchResult:
     (EX_TEMPFAIL sentinel exit) and were released back to ``ready`` WITHOUT
     counting a failure. These never trip the circuit breaker — a long quota
     window just makes the task bounce cheaply until the window clears."""
+    seat_held: list[tuple[str, str]] = field(default_factory=list)
+    """``(task_id, reason)`` left ready because its seat's circuit breaker is open (R7): not
+    claimed, no run row, no failure, no event."""
     skipped_locked: bool = False
     """True when this tick was skipped because another process already held
     the board's dispatch lock (issue #35240). A losing dispatcher does no
@@ -9205,6 +9209,7 @@ def detect_crashed_workers(conn: sqlite3.Connection) -> list[str]:
                         "UPDATE tasks SET last_failure_error = ? WHERE id = ?",
                         (error_text[:500], row["id"]),
                     )
+                    _seat_breaker.on_rate_limited(row["id"], row["assignee"])
                     rate_limited.append(row["id"])
                 else:
                     if protocol_violation:
@@ -10196,6 +10201,7 @@ def _dispatch_once_locked(
     result.stale = detect_stale_running(
         conn, stale_timeout_seconds=stale_timeout_seconds,
     )
+    _seat_breaker.reconcile(conn)
     result.crashed = detect_crashed_workers(conn)
     # detect_crashed_workers stashes protocol-violation auto-blocks on
     # itself so the public list-return stays stable. Pull them into the
@@ -10491,7 +10497,13 @@ def _dispatch_once_locked(
                         {"reason": guard_reason},
                     )
             continue
+        # R7 per-seat breaker: a tripped seat admits no new worker (one probe after its reset).
+        _seat = _seat_breaker.check(row_assignee, row["id"])
+        if _seat.action == "hold":
+            result.seat_held.append((row["id"], _seat.reason))
+            continue
         if dry_run:
+            _seat_breaker.release(row["id"])
             result.spawned.append((row["id"], row_assignee, ""))
             spawned += 1
             # Increment per-profile counter even in dry_run so the cap
@@ -10505,6 +10517,7 @@ def _dispatch_once_locked(
             continue
         claimed = claim_task(conn, row["id"], ttl_seconds=ttl_seconds)
         if claimed is None:
+            _seat_breaker.release(row["id"])
             continue
         try:
             resolved_branch_name = None
@@ -10513,6 +10526,7 @@ def _dispatch_once_locked(
             else:
                 workspace = resolve_workspace(claimed, board=board)
         except Exception as exc:
+            _seat_breaker.release(claimed.id)
             auto = _record_spawn_failure(
                 conn, claimed.id, f"workspace: {exc}",
                 failure_limit=failure_limit,
@@ -10565,6 +10579,7 @@ def _dispatch_once_locked(
                     _per_profile_running.get(claimed.assignee, 0) + 1
                 )
         except Exception as exc:
+            _seat_breaker.release(claimed.id)
             auto = _record_spawn_failure(
                 conn, claimed.id, str(exc),
                 failure_limit=failure_limit,
@@ -11038,6 +11053,7 @@ def _default_spawn(
     if task.tenant:
         env["HERMES_TENANT"] = task.tenant
     env["HERMES_KANBAN_TASK"] = task.id
+    env.update(_seat_breaker.spawn_env(task.id))  # rerouted seat (R7), empty otherwise
     env["HERMES_KANBAN_WORKSPACE"] = workspace
     # Tag the worker's session so it lands in state.db as `kanban`, not as an
     # untitled `cli` row. A worker is a dispatcher-owned run whose transcript is
