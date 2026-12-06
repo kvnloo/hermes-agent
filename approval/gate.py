@@ -40,6 +40,7 @@ from approval.floors import (
 )
 from approval.gateway_wait import _await_gateway_decision
 from approval.provenance import allowlisted_result, preapproved_result
+from approval.receipt import exact_receipt_covers
 from approval.prompt import _present_with_selected_transport, _transport_choice, prompt_dangerous_approval
 from approval.smart import _smart_verdict
 
@@ -879,6 +880,8 @@ def _unattended_deny(command: str, ctx: _Unattended) -> dict | None:
     """Deny-mode handling for one unattended context (cron / -q / webhook); None = allow."""
     if ctx.mode() != "deny":
         return None
+    if exact_receipt_covers(command):  # Kevin approved this exact command on the card; nothing else (t_14895aa0)
+        return None
 
     def block(subject: str, noun: str = "dangerous commands",
               advice: str = "Find an alternative approach that avoids this command.") -> dict:
@@ -1371,6 +1374,9 @@ def _user_deny_block(command: str) -> dict | None:
     agent may DO, not what it can reach, so they are evaluated before the container fast path."""
     deny_pattern = _match_user_deny_rule(command)
     if deny_pattern is None:
+        return None
+    if exact_receipt_covers(command):  # Kevin's exact approval of this command outranks his standing deny glob
+        logger.warning("User deny rule %r lifted by an exact grant receipt: %s", deny_pattern, command[:200])
         return None
     logger.warning("User deny rule %r blocked command: %s", deny_pattern, command[:200])
     return _user_deny_block_result(deny_pattern)
