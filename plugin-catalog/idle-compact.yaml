@@ -1,0 +1,27 @@
+name: idle-compact
+title: Idle Compact
+repo: https://github.com/kvnloo/hermes-idle-compact
+sha: acd77ab9975afad83cc3f3b57ca1551a1817acc6
+version: "0.1.0"
+description: >-
+  Cache-TTL-aware automatic idle compaction context engine for Hermes Agent.
+  Summarizes stale middle context when returning after the active route's prompt cache expires
+  (defaulting to 1 hour on Claude subscriptions and 5 minutes on Gemini/Antigravity/OpenRouter/API routes,
+  or learned per-route TTL overrides) without breaking warm caches prematurely.
+  Disclosure — reads config.yaml and persisted transcript timestamps read-only; no network calls,
+  no shell commands, no background processes, no credentials, no telemetry; wraps Hermes's internal
+  agent.context_compressor.ContextCompressor and invokes your configured compaction/auxiliary model
+  when an idle return qualifies (fails open otherwise).
+maintainer: kvnloo
+tier: community
+category: general
+requires_hermes: ">=0.23.4"
+docs_url: https://github.com/kvnloo/hermes-idle-compact#readme
+readme: true
+known_issues:
+  - "Wraps agent.context_compressor.ContextCompressor internally (hermes plugins validate shows one Rule 9 private-import warning; fails open if an upstream release changes it)."
+capabilities:
+  provides_tools: []
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
