@@ -1978,7 +1978,11 @@ def _pre_claim_defer(task_id: str, assignee: str, lane: str, board: Optional[str
     Returns the first defer reason, else None. Fails open on any error."""
     try:
         from hermes_cli.lifecycle import has_hook, invoke_hook
+        from hermes_cli.plugins import discover_plugins
 
+        # The CLI skips plugin discovery for built-in subcommands (``hermes kanban dispatch``), which
+        # left has_hook() False and bypassed every veto (spend-guard ran a capped review card). Idempotent.
+        discover_plugins()
         if not has_hook("kanban_pre_claim"):
             return None
         results = invoke_hook(
@@ -2331,6 +2335,7 @@ def _any_spawnable_review(
     *,
     per_profile_cap: Optional[int] = None,
     per_profile_running: Optional[dict[str, int]] = None,
+    board: Optional[str] = None,
 ) -> bool:
     """Mirror review dispatch gates before reserving ready-lane capacity.
 
@@ -2352,8 +2357,12 @@ def _any_spawnable_review(
             continue
         if per_profile_cap is not None and running.get(assignee, 0) >= per_profile_cap:
             continue
-        if check_respawn_guard(conn, row["id"], lane="review") is None:
-            return True
+        if check_respawn_guard(conn, row["id"], lane="review") is not None:
+            continue
+        # A ``kanban_pre_claim`` veto (spend-guard, placement) makes the loop refuse this row too.
+        if _pre_claim_defer(row["id"], assignee, "review", board) is not None:
+            continue
+        return True
     return False
 
 
@@ -2437,7 +2446,7 @@ def _dispatch_once_locked(
     ready_budget = spawn_budget
     if spawn_budget is not None and spawn_budget > 0 and _any_spawnable_review(
         conn, review_rows,
-        per_profile_cap=per_profile_cap, per_profile_running=per_profile_running,
+        per_profile_cap=per_profile_cap, per_profile_running=per_profile_running, board=board,
     ):
         ready_budget = max(spawn_budget - 1, 0)
     lane_kwargs: dict[str, Any] = dict(
@@ -2447,8 +2456,10 @@ def _dispatch_once_locked(
     )
     default_assignee = _resolve_default_assignee(default_assignee)
     spawned = 0
-    for row in ready_rows:
+    ready_left: list[sqlite3.Row] = []
+    for idx, row in enumerate(ready_rows):
         if ready_budget is not None and spawned >= ready_budget:
+            ready_left = list(ready_rows[idx:])
             break
         row_assignee = row["assignee"]
         if not row_assignee:
@@ -2469,6 +2480,17 @@ def _dispatch_once_locked(
             result.skipped_unassigned.append(row["id"])
             continue
         if _dispatch_lane_task(conn, row, row["assignee"], result, lane="review", **lane_kwargs):
+            spawned += 1
+    # The review slot was held back but nothing used it (every review row was refused after the
+    # reservation): hand it to the ready rows the first loop had to leave, so a deferred review card
+    # never idles capacity.
+    for row in ready_left:
+        if spawn_budget is not None and spawned >= spawn_budget:
+            break
+        row_assignee = row["assignee"] or _kbda.fill_default_assignee(conn, row["id"], default_assignee, result, dry_run=dry_run)
+        if not row_assignee:
+            continue
+        if _dispatch_lane_task(conn, row, row_assignee, result, lane="ready", **lane_kwargs):
             spawned += 1
     return result
 
