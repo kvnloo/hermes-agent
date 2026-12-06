@@ -6,11 +6,12 @@ A delete or prune verb returns the ids it removed; its caller runs ``after_sessi
 from __future__ import annotations
 
 import logging
+import math
 import os
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from hermes_startup_watchdog import report_startup_progress
 from persistence.core.admin import AdminUnsupported, StoreAdmin
@@ -161,16 +162,135 @@ def _seconds_since(now: float, raw) -> Optional[float]:
         return None
 
 
+def _normalize_retention_by_source(raw: Optional[Mapping[str, Any]]) -> dict[str, float]:
+    """Validate optional ``sessions.retention_days_by_source`` map into ``{source: days >= 0}``.
+    Invalid or negative entries are logged and ignored so one bad override never aborts pruning."""
+    if not isinstance(raw, Mapping):
+        return {}
+    normalized: dict[str, float] = {}
+    for source, days in raw.items():
+        src = str(source).strip() if source is not None else ""
+        if not src or days is None or isinstance(days, bool):
+            continue
+        try:
+            value = float(days)
+        except (TypeError, ValueError):
+            logger.warning(
+                "state.db auto-maintenance: ignoring invalid sessions.retention_days_by_source[%r]=%r",
+                src, days)
+            continue
+        if not math.isfinite(value) or value < 0:
+            logger.warning(
+                "state.db auto-maintenance: ignoring out-of-range sessions.retention_days_by_source[%r]=%r "
+                "(must be >= 0)", src, days)
+            continue
+        normalized[src] = value
+    return normalized
+
+
+def _prune_with_source_overrides(
+    store, *, store_home, media_root: str, sessions_dir: Optional[Path],
+    retention_days: float, by_source: Mapping[str, float],
+) -> int:
+    if not by_source:
+        outcome = store.maintenance.prune_sessions(
+            older_than_days=retention_days, exclude_active_write_guards=True, media_root=media_root)
+        after_sessions_removed(store, store_home, outcome.deleted_ids, reason="prune", sessions_dir=sessions_dir)
+        return outcome.count
+    deleted_ids: list = []
+    total = 0
+    default_outcome = store.maintenance.prune_sessions(
+        older_than_days=retention_days,
+        criteria=PruneCriteria(exclude_sources=tuple(sorted(by_source))),
+        exclude_active_write_guards=True, media_root=media_root)
+    total += default_outcome.count
+    deleted_ids.extend(default_outcome.deleted_ids)
+    for src, days in sorted(by_source.items()):
+        src_outcome = store.maintenance.prune_sessions(
+            older_than_days=days, source=src, exclude_active_write_guards=True, media_root=media_root)
+        total += src_outcome.count
+        deleted_ids.extend(src_outcome.deleted_ids)
+    after_sessions_removed(store, store_home, deleted_ids, reason="prune", sessions_dir=sessions_dir)
+    return total
+
+
+def _sweep_orphans_with_source_overrides(
+    store, *, retention_days: float, by_source: Mapping[str, float],
+) -> tuple:
+    if not by_source:
+        return store.maintenance.sweep_orphaned_sessions(
+            max_idle_seconds=float(retention_days) * 86400.0,
+            sources=AUTO_PRUNE_STALE_OPEN_SOURCES, exclude_pinned=True,
+            respect_gateway_heartbeats=False,  # state-owned lifecycles, not gateway heartbeats
+        )
+    grouped: dict[float, list[str]] = {}
+    for src in AUTO_PRUNE_STALE_OPEN_SOURCES:
+        days = float(by_source.get(src, retention_days))
+        grouped.setdefault(days, []).append(src)
+    closed: list = []
+    for days, srcs in grouped.items():
+        closed.extend(store.maintenance.sweep_orphaned_sessions(
+            max_idle_seconds=days * 86400.0, sources=tuple(srcs),
+            exclude_pinned=True, respect_gateway_heartbeats=False,
+        ))
+    return tuple(closed)
+
+
+def _run_ended_compaction(store, *, compact_ended_after_hours: Optional[float]) -> Optional[dict[str, int]]:
+    if compact_ended_after_hours is None or compact_ended_after_hours < 0:
+        return None
+    compact_fn = getattr(store.maintenance, "compact_ended_sessions", None)
+    if not callable(compact_fn):
+        return None
+    try:
+        report_startup_progress(900.0, phase="state_db_auto_compact")
+        summary = compact_fn(older_than_hours=float(compact_ended_after_hours))
+        if (summary.stripped_messages or summary.compacted_results
+                or summary.pruned_policies or summary.bytes_reclaimed):
+            logger.info(
+                "state.db auto-maintenance: compacted ended sessions "
+                "(stripped %d signature msg(s), compacted %d admission result(s), "
+                "pruned %d local policy receipt(s), reclaimed %d bytes)",
+                summary.stripped_messages, summary.compacted_results,
+                summary.pruned_policies, summary.bytes_reclaimed)
+            return {
+                "stripped_messages": summary.stripped_messages,
+                "compacted_results": summary.compacted_results,
+                "pruned_policies": summary.pruned_policies,
+                "bytes_reclaimed": summary.bytes_reclaimed,
+            }
+    except Exception as exc:  # health: allow BLE001 -- compaction failure never blocks prune/sweep/vacuum
+        logger.warning("state.db ended-session compaction failed: %s", exc)
+    return None
+
+
+def _try_incremental_vacuum(admin) -> int:
+    inc_fn = getattr(admin, "incremental_vacuum", None)
+    if not callable(inc_fn):
+        return 0
+    try:
+        report_startup_progress(900.0, phase="state_db_auto_incremental_vacuum")
+        reclaimed = int(inc_fn() or 0)
+        if reclaimed > 0:
+            logger.info("state.db auto-maintenance: incremental_vacuum reclaimed %d page(s)", reclaimed)
+        return reclaimed
+    except Exception as exc:  # health: allow BLE001 -- incremental vacuum failure never blocks startup
+        logger.warning("state.db incremental_vacuum failed: %s", exc)
+        return 0
+
+
 def run_auto_prune_and_vacuum(
     store, admin: StoreAdmin | AdminUnsupported | None, *, store_home, media_root: str, retention_days: int = 90, min_interval_hours: int = 24, vacuum: bool = True,
     sessions_dir: Optional[Path] = None, min_vacuum_interval_days: int = 30,
     min_vacuum_freelist_ratio: float = AUTO_VACUUM_MIN_FREELIST_RATIO,
+    retention_days_by_source: Optional[Mapping[str, Any]] = None,
+    compact_ended_after_hours: Optional[float] = 24.0,
 ) -> dict[str, Any]:
-    """Idempotent startup auto-maintenance (never raises): prune inactive sessions, reap stale open state-owned rows, optional VACUUM.
+    """Idempotent startup auto-maintenance (never raises): prune inactive sessions, reap stale open state-owned rows, compact aged ended-session bloat, optional VACUUM / incremental_vacuum.
 
-    Runs at most once per ``min_interval_hours`` (the ``last_auto_prune`` state key). Stale-open reconciliation: cron, kanban, subagent and one-shot CLI rows never set ``ended_at`` when their process dies and prune only deletes ended rows, so after pruning, open rows from ``AUTO_PRUNE_STALE_OPEN_SOURCES`` older than ``retention_days`` are closed (``startup_orphan_reap``); they stay resumable and age from their close. Untitled, message-less open rows of the fire-driven subset ``STALE_OPEN_EMPTY_SOURCES`` hold nothing to resume, so they are deleted outright once ``STALE_OPEN_EMPTY_MIN_AGE`` old and equally idle (``reaped_open_empty``) instead of waiting out the sweep. Transcript files of pruned sessions under *sessions_dir* are removed in the same sweep. Messaging and UI sources are never touched here.
+    Runs at most once per ``min_interval_hours`` (the ``last_auto_prune`` state key). When ``retention_days_by_source`` maps specific session sources (e.g. ``{"cron": 7, "kanban": 7, "subagent": 7, "oneshot": 7}``) to per-source day counts, those sources are pruned and orphan-swept on their own retention windows while all other sources fall back to ``retention_days``. Stale-open reconciliation: cron, kanban, subagent and one-shot CLI rows never set ``ended_at`` when their process dies and prune only deletes ended rows, so after pruning, open rows from ``AUTO_PRUNE_STALE_OPEN_SOURCES`` older than their retention window are closed (``startup_orphan_reap``); they stay resumable and age from their close. Untitled, message-less open rows of the fire-driven subset ``STALE_OPEN_EMPTY_SOURCES`` hold nothing to resume, so they are deleted outright once ``STALE_OPEN_EMPTY_MIN_AGE`` old and equally idle (``reaped_open_empty``) instead of waiting out the sweep. Transcript files of pruned sessions under *sessions_dir* are removed in the same sweep. Messaging and UI sources are never touched here.
 
-    *admin* is the store's physical admin handle, or ``AdminUnsupported`` (or None) when the backend has none. With it, the pass holds the auto-maintenance lock (held elsewhere: skipped) and may VACUUM: only when rows were freed, ``min_vacuum_interval_days`` passed since ``last_vacuum``, no other holder blocks it and the freelist ratio is above ``min_vacuum_freelist_ratio``. Without it, the lock and VACUUM steps are skipped. Returns ``{"skipped", "pruned", "reaped_open_empty", "closed", "vacuumed"}`` plus ``"freelist_ratio"`` when a VACUUM was considered, ``"vacuum_skipped_holders"`` when holders blocked it and ``"error"`` on failure.
+    *admin* is the store's physical admin handle, or ``AdminUnsupported`` (or None) when the backend has none. With it, the pass holds the auto-maintenance lock (held elsewhere: skipped) and may VACUUM: only when rows or bytes were freed, ``min_vacuum_interval_days`` passed since ``last_vacuum``, no other holder blocks it and the freelist ratio is above ``min_vacuum_freelist_ratio``. When full VACUUM is skipped (live holders, throttle, or low ratio) and ``auto_vacuum=INCREMENTAL`` is active, a non-blocking ``incremental_vacuum`` reclaims freed pages without interrupting live writers. Without *admin*, the lock and VACUUM steps are skipped. Returns ``{"skipped", "pruned", "reaped_open_empty", "closed", "vacuumed"}`` plus ``"compacted"`` when ended-session compaction reclaimed data, ``"freelist_ratio"`` when a VACUUM was considered, ``"vacuum_skipped_holders"`` when holders blocked it, ``"incremental_vacuum_pages"`` when incremental vacuum reclaimed pages, and ``"error"`` on failure.
     """
     result: dict[str, Any] = {"skipped": False, "pruned": 0, "reaped_open_empty": 0, "closed": 0, "vacuumed": False}
     if retention_days is None or retention_days < 0:
@@ -196,14 +316,15 @@ def run_auto_prune_and_vacuum(
         if since_prune is not None and since_prune < min_interval_hours * 3600:
             result["skipped"] = True
             return result
+        by_source = _normalize_retention_by_source(retention_days_by_source)
         # Prune first: orphans closed below get a full retention window.
         # Startup-watchdog leases: each long step is I/O-bound (near-zero CPU), which the
         # watchdog's CPU fallback misreads as a parked deadlock; the lease is renewed per step.
         report_startup_progress(900.0, phase="state_db_auto_prune")
-        outcome = store.maintenance.prune_sessions(
-            older_than_days=retention_days, exclude_active_write_guards=True, media_root=media_root)
-        after_sessions_removed(store, store_home, outcome.deleted_ids, reason="prune", sessions_dir=sessions_dir)
-        result["pruned"] = pruned = outcome.count
+        result["pruned"] = pruned = _prune_with_source_overrides(
+            store, store_home=store_home, media_root=media_root, sessions_dir=sessions_dir,
+            retention_days=retention_days, by_source=by_source,
+        )
         # Stale open-empty reconciliation before the orphan sweep: an empty row of a fire-driven
         # source holds nothing to resume, so it is deleted outright (past STALE_OPEN_EMPTY_MIN_AGE,
         # under the write guards) instead of waiting out the sweep's retention-day window while its
@@ -223,17 +344,17 @@ def run_auto_prune_and_vacuum(
             logger.warning("state.db stale open-empty reap failed: %s", exc)
         result["reaped_open_empty"] = reaped_count = len(reaped)
         report_startup_progress(900.0, phase="state_db_auto_sweep")
-        closed = store.maintenance.sweep_orphaned_sessions(
-            max_idle_seconds=float(retention_days) * 86400.0,
-            sources=AUTO_PRUNE_STALE_OPEN_SOURCES, exclude_pinned=True,
-            respect_gateway_heartbeats=False,  # state-owned lifecycles, not gateway heartbeats
-        )
+        closed = _sweep_orphans_with_source_overrides(store, retention_days=retention_days, by_source=by_source)
         result["closed"] = len(closed)
-        # VACUUM only if rows were freed, the time throttle passed AND the
+        compacted = _run_ended_compaction(store, compact_ended_after_hours=compact_ended_after_hours)
+        if compacted is not None:
+            result["compacted"] = compacted
+        freed_work = (pruned + reaped_count > 0) or (compacted is not None and compacted["bytes_reclaimed"] > 0)
+        # VACUUM only if rows/bytes were freed, the time throttle passed AND the
         # freelist ratio passed: it holds an exclusive lock for a full rewrite.
         since_vacuum = _seconds_since(now, store.state_meta.get("last_vacuum"))
         vacuum_due = since_vacuum is None or since_vacuum >= min_vacuum_interval_days * 86400
-        if admin is not None and vacuum and pruned + reaped_count > 0 and vacuum_due:
+        if admin is not None and vacuum and freed_work and vacuum_due:
             result["freelist_ratio"] = ratio = admin.freelist_ratio()
             # VACUUM retires the store generation another writer still holds, which every agent
             # then refuses turns in: automatic maintenance only ever SKIPS while a holder exists.
@@ -258,6 +379,10 @@ def run_auto_prune_and_vacuum(
                 logger.debug("state.db auto-maintenance: skipping VACUUM, only "
                              "%.1f%% of pages reclaimable (threshold %.0f%%)",
                              ratio * 100.0, min_vacuum_freelist_ratio * 100.0)
+        if admin is not None and vacuum and freed_work and not result["vacuumed"]:
+            reclaimed_pages = _try_incremental_vacuum(admin)
+            if reclaimed_pages > 0:
+                result["incremental_vacuum_pages"] = reclaimed_pages
         # Record even when pruned == 0 so the throttle holds.
         store.state_meta.set("last_auto_prune", str(now))
         if closed or pruned > 0 or reaped_count > 0:

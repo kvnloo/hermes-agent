@@ -120,14 +120,49 @@ def test_pnpm_entry_holds_the_executable_and_the_launchers_dist(tmp_path, target
 
 def test_pnpm_dirs_replace_every_case_twin_of_their_names():
     """Windows hands Python upper-cased env names, and a child given both spellings picks one
-    arbitrarily: the Hermes-owned store must be the only spelling left."""
+    arbitrarily: collapse case twins onto the canonical lowercase key while honoring the
+    configured path rather than duplicating the store under Hermes."""
     from pm.packages import pnpm_env
 
     env = pnpm_env({"PNPM_CONFIG_STORE_DIR": "/elsewhere/store", "Pnpm_Config_Cache_Dir": "/elsewhere/cache"})
 
     assert [key for key in env if key.upper().startswith("PNPM_CONFIG_")] == [
         "pnpm_config_store_dir", "pnpm_config_cache_dir", "pnpm_config_state_dir"]
-    assert "/elsewhere" not in "".join(env.values())
+    assert env["pnpm_config_store_dir"] == "/elsewhere/store"
+    assert env["pnpm_config_cache_dir"] == "/elsewhere/cache"
+    assert env["pnpm_config_state_dir"].endswith(os.path.join("cache", "pnpm", "state"))
+
+
+def test_pnpm_env_respects_existing_store_overrides_and_falls_back_when_unset():
+    """Existing pnpm_config_store_dir, npm_config_store_dir, PNPM_STORE_DIR, and PNPM_HOME
+    are honored instead of spawning a duplicate ~/.hermes/cache/pnpm store."""
+    from pm.packages import pnpm_env
+
+    # Default fallback when nothing is configured (or only blank whitespace is set).
+    default_env = pnpm_env({"pnpm_config_store_dir": "   "})
+    assert default_env["pnpm_config_store_dir"].endswith(os.path.join("cache", "pnpm", "store"))
+    assert default_env["pnpm_config_cache_dir"].endswith(os.path.join("cache", "pnpm", "cache"))
+    assert default_env["pnpm_config_state_dir"].endswith(os.path.join("cache", "pnpm", "state"))
+
+    # Explicit lowercase pnpm_config_store_dir wins over npm_config_store_dir / PNPM_STORE_DIR / PNPM_HOME.
+    explicit = pnpm_env({
+        "pnpm_config_store_dir": "/user/pnpm/store",
+        "npm_config_store_dir": "/npm/store",
+        "PNPM_STORE_DIR": "/env/store",
+        "PNPM_HOME": "/home/pnpm",
+    })
+    assert explicit["pnpm_config_store_dir"] == "/user/pnpm/store"
+
+    # npm_config_store_dir respected when pnpm_config_store_dir is absent.
+    assert pnpm_env({"npm_config_store_dir": "/npm/store"})["pnpm_config_store_dir"] == "/npm/store"
+
+    # PNPM_STORE_DIR respected when pnpm/npm config vars are absent.
+    assert pnpm_env({"PNPM_STORE_DIR": "/shared/store"})["pnpm_config_store_dir"] == "/shared/store"
+
+    # PNPM_HOME derives <PNPM_HOME>/store for store while leaving cache/state on Hermes defaults.
+    from_home = pnpm_env({"PNPM_HOME": "/Users/dev/Library/pnpm"})
+    assert from_home["pnpm_config_store_dir"] == str(Path("/Users/dev/Library/pnpm") / "store")
+    assert from_home["pnpm_config_cache_dir"].endswith(os.path.join("cache", "pnpm", "cache"))
 
 
 class TestScannerHolds:

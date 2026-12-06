@@ -1222,7 +1222,9 @@ Key tables in `state.db`:
 - Auto-pruning (**off by default**; opt in): when `sessions.auto_prune` is `true`, ended sessions inactive for `sessions.retention_days` (default 90) are pruned at CLI/gateway/cron startup
 - **Low-disk prompt.** While your `config.yaml` has no `sessions.auto_prune` key, Hermes checks the disk holding `state.db` at session start (two filesystem calls, no measurable cost). When that disk is low (under 2 GB free, or under 10% free with less than 20 GB left) it asks once: the classic CLI asks at startup (the first low-disk launch only measures, in the background, and the question appears from the next launch on, so startup never waits on the database), the TUI and Desktop show a notice, and a gateway posts the question to its home channel. The prompt estimates how much history a prune would delete (weighted by stored bytes, so many small old messages don't overstate it) and says plainly when pruning will *not* fix the disk (no session older than `retention_days`, or the history is a small share of the full disk). Deleted history frees space inside `state.db`; the automatic `VACUUM` below rarely triggers after a single prune, so run `hermes sessions optimize` to give the space back to the disk. Answer with `/autoprune on`, `/autoprune off` (keep everything; never asked again) or `/autoprune later` (reminded in a week); `/autoprune` alone shows the current state
 - `sessions.retention_days` must be a whole number of days `>= 0`. A negative value (or a missing one) is rejected: startup maintenance logs a warning naming the allowed range and skips the sweep instead of treating the future cutoff as "everything" — `sessions.auto_prune: false` is the switch that disables pruning
-- After a prune that actually removed rows, `state.db` is `VACUUM`ed to reclaim disk space only when **both** gates pass: at least `sessions.min_vacuum_interval_days` (default 30) have elapsed since the last successful `VACUUM`, **and** more than 25% of the file's pages are reclaimable (`PRAGMA freelist_count / page_count`). A dense database never pays for a full rewrite to reclaim a few MB (SQLite does not shrink the file on plain DELETE)
+- Optional per-source overrides: `sessions.retention_days_by_source` maps individual session sources (for example `cron`, `kanban`, `subagent`, `oneshot`) to their own day counts while all other sources keep `sessions.retention_days` (useful when automated runs should age out in 7 days while interactive chats stay for 90 days)
+- Optional trigram index scope: `sessions.trigram_fts` controls the secondary `messages_fts_trigram` index — `"all"` (default, full substring and CJK coverage), `"cjk_only"` (index only messages containing CJK/Hangul characters, saving substantial disk on mostly-Latin histories while keeping CJK and mixed CJK+Latin substring search), or `"off"` (disable the trigram table entirely; CJK search falls back to `LIKE`)
+- After a prune that actually removed rows (or ended-session compaction that freed bytes), `state.db` is `VACUUM`ed to reclaim disk space only when **both** gates pass: at least `sessions.min_vacuum_interval_days` (default 30) have elapsed since the last successful `VACUUM`, **and** more than 25% of the file's pages are reclaimable (`PRAGMA freelist_count / page_count`). When full `VACUUM` skips (for example while a live gateway holds the store) and `auto_vacuum=INCREMENTAL` is active, a non-blocking `PRAGMA incremental_vacuum` reclaims freed pages without interrupting live writers
 - Pruning runs at most once per `sessions.min_interval_hours` (default 24); the last-run timestamp is tracked inside `state.db` itself so it's shared across every Hermes process in the same `HERMES_HOME`
 
 Without pruning, `state.db` grows without bound — multi-GB files within weeks were reported on gateway + cron installs. To bound it, turn it on in `~/.hermes/config.yaml` (or answer `/autoprune on`):
@@ -1231,6 +1233,12 @@ Without pruning, `state.db` grows without bound — multi-GB files within weeks 
 sessions:
   auto_prune: true          # default is false — true deletes ended sessions past retention_days
   retention_days: 90        # keep ended sessions active within this window
+  retention_days_by_source: # optional per-source overrides (days); other sources use retention_days
+    cron: 7
+    kanban: 7
+    subagent: 7
+    oneshot: 7
+  trigram_fts: all          # all (default), cjk_only, or off
   vacuum_after_prune: true  # reclaim disk space after a pruning sweep
   min_vacuum_interval_days: 30 # don't rewrite the DB more often than this
   min_interval_hours: 24    # don't re-run the sweep more often than this
