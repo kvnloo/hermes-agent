@@ -12150,6 +12150,22 @@ def cmd_dashboard(args):
     if not _headless_backend:
         os.environ.pop("HERMES_SERVE_HEADLESS", None)
 
+    # ── Drop an inherited Kanban worker lineage ───────────────────────
+    # A dashboard started from a Kanban worker's terminal inherits the
+    # worker's delegated-child marker and HERMES_KANBAN_* pins. It outlives
+    # the worker and hosts top-level sessions, which would all be refused
+    # Kanban writes as "delegate_task child" agents. Runs before routing so
+    # the machine-dashboard re-exec below starts clean too.
+    from agent.delegation_context import drop_worker_lineage_env
+
+    _dropped_lineage = drop_worker_lineage_env(os.environ)
+    if _dropped_lineage:
+        print(
+            "hermes dashboard: ignoring inherited Kanban worker env "
+            f"({', '.join(_dropped_lineage)})",
+            file=sys.stderr,
+        )
+
     # ── Unified profile launch routing ────────────────────────────────
     # The dashboard is a MACHINE management surface: it can read/write any
     # profile via the per-request ?profile= scoping. Running one dashboard
