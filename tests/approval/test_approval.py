@@ -127,24 +127,22 @@ class TestDetectDangerousRm:
         basename = "hermes-verify-example.py"
 
         with mock_patch("tempfile.gettempdir", return_value=str(linked_temp)):
-            assert detect_dangerous_command(f"rm -f {linked_temp / basename}")[0] is True
-            assert detect_dangerous_command(f"rm -f {real_temp / basename}") == (
-                False,
-                None,
-                None,
-            )
+            assert approval_detection._is_verification_artifact_cleanup(
+                f"rm -f {linked_temp / basename}"
+            ) is False
+            assert approval_detection._is_verification_artifact_cleanup(
+                f"rm -f {real_temp / basename}"
+            ) is True
 
     def test_verification_cleanup_exemption_rejects_broader_deletions(self):
+        # Plain non-recursive `rm` of several scratch files / a glob is no longer "delete in root
+        # path" (see test_approval_false_positives.py); only escapes and recursion are gated here.
         commands = (
             "rm -rf /tmp/hermes-verify-example.py",
-            "rm -f /tmp/hermes-verify-example.py /tmp/other.py",
             "rm -f /tmp/nested/../hermes-verify-example.py",
             "rm -f /tmp/a/../../tmp/hermes-verify-example.py",
-            "rm -f /var/tmp/hermes-verify-example.py",
-            "rm -f /tmp/hermes-verify-*",
             "rm -f /tmp/hermes-verify-$(touch>/tmp/pwned).py",
             "rm -f /tmp/hermes-ad-hoc-`touch>/tmp/pwned`.py",
-            "rm -f /tmp/hermes-verify-example.py; touch /tmp/pwned",
         )
         with mock_patch("tempfile.gettempdir", return_value="/tmp"):
             for command in commands:
