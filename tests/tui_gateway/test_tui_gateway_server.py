@@ -8607,34 +8607,31 @@ def test_config_set_yolo_stale_session_id_is_refused_not_process_scoped(monkeypa
     assert os.environ["HERMES_YOLO_MODE"] == "0"
 
 
-def test_config_set_yolo_global_scope_writes_approvals_mode(tmp_path, monkeypatch):
+@pytest.mark.parametrize("initial_mode", ["smart", "off"])
+def test_config_set_yolo_global_scope_writes_approvals_mode(tmp_path, monkeypatch, initial_mode):
     """Shift+click the desktop zap -> scope="global" flips persistent approvals.mode."""
     import hermes_yaml as yaml
 
     cfg_path = tmp_path / "config.yaml"
-    cfg_path.write_text(yaml.safe_dump({"approvals": {"mode": "manual"}}), encoding="utf-8")
+    cfg_path.write_text(yaml.safe_dump({"approvals": {"mode": initial_mode}}), encoding="utf-8")
     monkeypatch.setattr(server, "_hermes_home", tmp_path)
 
-    resp_on = server.handle_request(
-        {
-            "id": "1",
-            "method": "config.set",
-            "params": {"key": "yolo", "scope": "global"},
-        }
-    )
+    resp_on = server.handle_request({
+        "id": "1",
+        "method": "config.set",
+        "params": {"key": "yolo", "scope": "global", "value": "1"},
+    })
     assert resp_on["result"]["value"] == "1"
     assert resp_on["result"]["scope"] == "global"
     assert yaml.safe_load(cfg_path.read_text(encoding="utf-8-sig"))["approvals"]["mode"] == "off"
 
-    resp_off = server.handle_request(
-        {
-            "id": "2",
-            "method": "config.set",
-            "params": {"key": "yolo", "scope": "global"},
-        }
-    )
+    resp_off = server.handle_request({
+        "id": "2",
+        "method": "config.set",
+        "params": {"key": "yolo", "scope": "global"},
+    })
     assert resp_off["result"]["value"] == "0"
-    assert yaml.safe_load(cfg_path.read_text(encoding="utf-8-sig"))["approvals"]["mode"] == "manual"
+    assert yaml.safe_load(cfg_path.read_text(encoding="utf-8-sig"))["approvals"]["mode"] == "smart"
 
 
 def test_config_get_approval_mode_uses_smart_default_when_key_is_missing(
