@@ -3,6 +3,7 @@
 per-TUI sidecar ``config.set`` — never refused, never inference."""
 import asyncio
 import json
+from types import SimpleNamespace
 
 import hermes_yaml as yaml
 import pytest
@@ -13,6 +14,31 @@ from tests.gateway.fixtures.local_recovery_probe import rpc, websocket
 
 def _display(home):
     return yaml.safe_load((home / 'config.yaml').read_text()).get('display', {})
+
+
+@pytest.mark.parametrize('initial_mode', ['smart', 'off'])
+def test_global_zap_returns_to_smart(tmp_path, monkeypatch, initial_mode):
+    from gateway import session_tui_config
+
+    path = tmp_path / 'config.yaml'
+    path.write_text(yaml.safe_dump({'approvals': {'mode': initial_mode, 'timeout': 60}}))
+    ref = SimpleNamespace(session_id='desktop-test')
+    authority = SimpleNamespace(profile_id=str(tmp_path), authorize=lambda *_: None)
+    connection = SimpleNamespace(authority=authority, actor=None)
+    monkeypatch.setattr(session_tui_config, '_authorize_write', lambda *_: None)
+
+    async def zap(value):
+        return await session_tui_config.config_set(
+            connection, ref, {'key': 'yolo', 'value': value, 'scope': 'global'})
+
+    assert asyncio.run(zap('1'))['value'] == '1'
+    assert yaml.safe_load(path.read_text())['approvals']['mode'] == 'off'
+    assert asyncio.run(zap('0'))['value'] == '0'
+    assert yaml.safe_load(path.read_text())['approvals'] == {'mode': 'smart', 'timeout': 60}
+    assert asyncio.run(zap('toggle'))['value'] == '1'
+    assert yaml.safe_load(path.read_text())['approvals']['mode'] == 'off'
+    assert asyncio.run(zap('toggle'))['value'] == '0'
+    assert yaml.safe_load(path.read_text())['approvals'] == {'mode': 'smart', 'timeout': 60}
 
 
 @pytest.mark.platforms("linux")
