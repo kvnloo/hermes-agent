@@ -2213,33 +2213,27 @@ DEFAULT_CONFIG = {
     # Automatic cleanup of ~/.hermes/state.db, which otherwise grows without bound and slows FTS5
     # inserts, /resume listing, and insights queries.
     "sessions": {
-        # Prune ENDED sessions inactive for retention_days (activity = freshest of live activity /
-        # latest message / creation) about once per min_interval_hours at CLI/gateway/cron startup.
-        # Open, pinned, or mid-turn sessions are never deleted; stale automation sessions whose
-        # process died are *closed*, then get a full retention window before removal.
-        # Off by default (deleting history is opt-in). While the user's config.yaml has no
-        # auto_prune key, every surface asks once the disk holding state.db runs low
-        # (hermes_cli/prune_advisor.py); either answer writes the key and ends the question.
+        # Prune ENDED sessions inactive for retention_days once per min_interval_hours at startup.
+        # Open/pinned/mid-turn sessions are kept; stale automation sessions close first, then age out.
+        # Off by default; unset prompts once on low disk (hermes_cli/prune_advisor.py).
         "auto_prune": False,
-        # Inactive days of ended-session history to keep (= `hermes sessions prune`).
-        "retention_days": 90,
+        "retention_days": 90,  # Inactive days of ended-session history to keep (= `hermes sessions prune`).
+        # Optional per-source retention overrides in days (e.g. {"cron": 7, "kanban": 7, "subagent": 7, "oneshot": 7}).
+        "retention_days_by_source": {},
         # Auto-archive (soft-hide, never delete) sessions with no activity for auto_archive_days,
         # once per min_interval_hours. Pinned sessions are exempt.
         "auto_archive": False,
-        # Idle days before auto-archive hides a session (only when auto_archive is true).
-        "auto_archive_days": 3,
+        "auto_archive_days": 3,  # Idle days before auto-archive hides a session (only when auto_archive is true).
         # List delegate_task subagent runs in session lists (desktop sidebar, dashboard, session.list),
         # nested under their parent. Off by default: they are machinery, not conversations.
         "show_subagents": False,
         # VACUUM after a prune that deleted rows (SQLite never reclaims disk on DELETE, #54189). It blocks
         # writes (~seconds per 100MB): only at startup, only when ≥1 session went AND freelist/page_count > 25%.
         "vacuum_after_prune": True,
-        # Minimum days between VACUUM rewrites; pruning keeps its normal cadence.
-        "min_vacuum_interval_days": 30,
-        # Minimum hours between auto-maintenance runs (tracked in state.db state_meta, shared across
-        # processes).
-        "min_interval_hours": 24,
-
+        "min_vacuum_interval_days": 30,  # Minimum days between VACUUM rewrites; pruning keeps its normal cadence.
+        "min_interval_hours": 24,  # Minimum hours between auto-maintenance runs (shared via state.db state_meta).
+        # Trigram FTS index scope: "all" (full substring + CJK), "cjk_only" (CJK/Hangul rows only), or "off".
+        "trigram_fts": "all",
         # Notice about the compact FTS layout (reclaims ~60%+ of state.db). OPT-IN: legacy indexes
         # stay until `hermes sessions optimize-storage` runs, since the rebuild is disk-heavy on
         # large DBs. advise = `hermes update` prints a one-line notice with reclaimable size when a

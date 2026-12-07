@@ -29,6 +29,28 @@ def create_conflict(conn, session_id):
 
 
 _TRANSCRIPT_FIELDS = frozenset({'messages', 'last_reasoning', 'tools', '_turn_user_row'})
+_EXTRA_TRANSCRIPT_FIELDS = _TRANSCRIPT_FIELDS - {'messages'}
+
+
+def compact_result_payload(raw):
+    """Return compacted JSON text for a stored admission result, or None when already compact
+    or unparseable. Keeps exact-retry outcome (final_response, flags, usage/accounting) while
+    stripping cumulative ``messages``, reasoning, tools, and ``_turn_user_row``."""
+    from persistence.sqlite.conversation._store.terminal import encode_result, load_result
+    try:
+        value = load_result(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    result = value.get('result')
+    if not isinstance(result, dict):
+        return None
+    if not (result.get('messages') or any(k in result for k in _EXTRA_TRANSCRIPT_FIELDS)):
+        return None
+    value['result'] = {**{k: v for k, v in result.items() if k not in _TRANSCRIPT_FIELDS}, 'messages': []}
+    compacted = _json(encode_result(value))
+    return compacted if len(compacted) < len(raw) else None
 
 
 def _compact_result(conn, admission_id):

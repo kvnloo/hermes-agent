@@ -20,7 +20,7 @@ from persistence.core.identity import SessionId
 from persistence.housekeeping.maintenance import (
     SESSION_PROJECTION_FIELDS,
     STALE_OPEN_EMPTY_MIN_AGE, STALE_OPEN_EMPTY_SOURCES,
-    PruneCandidate, PruneCriteria, PruneReclaimEstimate, PruneResult, TreeServeFacts,
+    CompactEndedResult, PruneCandidate, PruneCriteria, PruneReclaimEstimate, PruneResult, TreeServeFacts,
 )
 
 from .._backend import SQLiteStore, register_repository, translated
@@ -31,6 +31,7 @@ from ..conversation._store.sessions import _cwd_prefix_clause, _set_lineage_colu
 from .._schema_ddl import _non_continuation_child_sql
 from ..conversation._store.write_guards import _guarded_ids, _write_guards_reject
 from ..gateway._routes import _sql_session_last_active
+from ._compaction import compact_ended_sessions as _compact_ended_sessions
 from ._portability import SessionPortability
 from ._retirement import prune_retired_tombstones
 
@@ -76,6 +77,13 @@ def _one(clause: str, conv=None):
     return lambda v: ([clause], [conv(v) if conv else v])
 
 
+def _exclude_sources_filter(value) -> tuple[list[str], list]:
+    sources = tuple(dict.fromkeys(str(s) for s in value if s))
+    if not sources:
+        return [], []
+    return [f"COALESCE(s.source, '') NOT IN ({_placeholders(sources)})"], list(sources)
+
+
 # Prune/archive filters in evaluation order: (kwarg, applies-when, builder -> (clauses, params)).
 # ``applies-when``: "notnone" (numeric/time bounds; 0 is a real bound) or "truthy" ("" = unset).
 _PRUNE_FILTERS = (
@@ -88,6 +96,7 @@ _PRUNE_FILTERS = (
     ("started_before", "notnone", _one("s.started_at < ?")),
     ("started_after", "notnone", _one("s.started_at >= ?")),
     ("source", "truthy", _one("s.source = ?")),
+    ("exclude_sources", "truthy", _exclude_sources_filter),
     ("title_like", "truthy", _one("LOWER(COALESCE(s.title, '')) LIKE ? ESCAPE '\\'", _like)),
     ("end_reason", "truthy", _one("s.end_reason = ?")),
     ("cwd_prefix", "truthy", _cwd_prefix_filter),
@@ -370,6 +379,18 @@ class SQLiteSessionMaintenance(SessionPortability):
         with translated():
             holder = self._store.holder()
             return tuple(SessionId(sid) for sid in holder._execute_write(_do) or [])
+
+    def compact_ended_sessions(
+        self, *, older_than_hours: float = 24.0, policy_older_than_days: Optional[float] = None,
+        policy_sources: Optional[tuple[str, ...]] = None,
+    ) -> CompactEndedResult:
+        with translated():
+            return _compact_ended_sessions(
+                self._store.holder(),
+                older_than_hours=older_than_hours,
+                policy_older_than_days=policy_older_than_days,
+                policy_sources=policy_sources,
+            )
 
     # ── selection reads and the idle archive ──────────────────────────────
 

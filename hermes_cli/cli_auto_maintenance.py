@@ -61,12 +61,16 @@ def _run_state_db_auto_maintenance(session_db) -> None:
 
         if not cfg.get("auto_prune", False):
             return
+        extra = {}
+        if cfg.get("retention_days_by_source"):
+            extra["retention_days_by_source"] = cfg["retention_days_by_source"]
         session_db.maybe_auto_prune_and_vacuum(
             retention_days=int(cfg.get("retention_days", 90)),
             min_interval_hours=int(cfg.get("min_interval_hours", 24)),
             min_vacuum_interval_days=int(cfg.get("min_vacuum_interval_days", 30)),
             vacuum=bool(cfg.get("vacuum_after_prune", True)),
             sessions_dir=_hermes_home_maint / "sessions",
+            **extra,
         )
     except Exception as exc:
         logger.debug("state.db auto-maintenance skipped: %s", exc)

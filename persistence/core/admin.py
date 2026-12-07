@@ -155,6 +155,10 @@ class StoreAdmin(Protocol):
         """Rewrite the file to reclaim free pages; returns the number of search indexes optimized first."""
         ...
 
+    def incremental_vacuum(self, pages: int = 0) -> int:
+        """Reclaim up to ``pages`` free pages (0 = all) without rewriting the store; no-op returning 0 unless ``auto_vacuum=INCREMENTAL``."""
+        ...
+
     def freelist_ratio(self) -> Optional[float]:
         """Fraction of pages a vacuum would give back; None when it cannot be read."""
         ...

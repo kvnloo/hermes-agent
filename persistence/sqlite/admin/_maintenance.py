@@ -24,13 +24,13 @@ from .._schema import (
     _ensure_fts_schema, _fts_external_index_empty_with_messages, _has_fts_trash, _meta_row, _present_fts_tables,
 )
 from .._schema_ddl import (
-    FTS_SQL, FTS_STORAGE_VERSION, FTS_TOOL_CONTENT_PREFIX_CHARS, FTS_TRIGRAM_SQL, SCHEMA_VERSION, fts_layout_current,
-    fts_layout_drift,
+    FTS_SQL, FTS_STORAGE_VERSION, FTS_TOOL_CONTENT_PREFIX_CHARS, SCHEMA_VERSION, fts_layout_current,
+    fts_layout_drift, trigram_ddl_for,
 )
 from ..conversation._store.search import (
     _BASE_BOUNDARY_SWEEP_SQL, _CHUNK_INSERT_SQL, _HOLDER_SCAN_INTERVAL_S, _OPTIMIZE_CHUNK_ATTEMPTS,
-    _TRIGRAM_BOUNDARY_SWEEP_SQL, _TRIGRAM_CHUNK_INSERT_SQL, _VACUUM_TICK_S, _backfill_progress, _BackfillProgress,
-    fts_rebuild_status,
+    _VACUUM_TICK_S, _backfill_progress, _BackfillProgress,
+    fts_rebuild_status, trigram_boundary_sweep_sql, trigram_chunk_insert_sql,
 )
 from . import _reconcile
 from ._base import AdminFile
@@ -186,7 +186,8 @@ class _FtsStorageOptimizer:
                 hw = int(hw_row[0])
                 conn.execute(_BASE_BOUNDARY_SWEEP_SQL, (FTS_TOOL_CONTENT_PREFIX_CHARS, hw - 1000, hw + 1000))
                 if self._holder._trigram_available:
-                    conn.execute(_TRIGRAM_BOUNDARY_SWEEP_SQL, (hw - 1000, hw + 1000))
+                    cjk_only = getattr(self._holder, "_trigram_mode", "all") == "cjk_only"
+                    conn.execute(trigram_boundary_sweep_sql(cjk_only=cjk_only), (hw - 1000, hw + 1000))
             _delete_meta(conn, "fts_rebuild_high_water", "fts_rebuild_progress")
         self._holder._execute_write(_do)
         logger.info("Deferred FTS rebuild complete — all messages indexed.")
@@ -200,7 +201,8 @@ class _FtsStorageOptimizer:
             return False
         inserts = [_CHUNK_INSERT_SQL]
         if self._holder._trigram_available:
-            inserts.append(_TRIGRAM_CHUNK_INSERT_SQL)
+            cjk_only = getattr(self._holder, "_trigram_mode", "all") == "cjk_only"
+            inserts.append(trigram_chunk_insert_sql(cjk_only=cjk_only))
         high_water_raw = self._holder.get_meta("fts_rebuild_high_water")
         if high_water_raw is None:
             return False
@@ -444,7 +446,8 @@ class _FtsStorageOptimizer:
         holder = self._holder
         with holder._lock:
             base_ok = _ensure_fts_schema(holder, holder._conn, "messages_fts", FTS_SQL)
-            trigram_ok = _ensure_fts_schema(holder, holder._conn, "messages_fts_trigram", FTS_TRIGRAM_SQL)
+            trigram_sql = trigram_ddl_for(False, getattr(holder, "_trigram_mode", "all"))
+            trigram_ok = trigram_sql is not None and _ensure_fts_schema(holder, holder._conn, "messages_fts_trigram", trigram_sql)
             holder._trigram_available = bool(trigram_ok)
             if not base_ok:
                 raise sqlite3.OperationalError(failure_message)
@@ -645,6 +648,12 @@ class MaintenanceAdmin(AdminFile):
                 # PASSIVE, not TRUNCATE: a manual `hermes sessions vacuum` runs in a transient CLI
                 # process; a TRUNCATE reset here would race a live gateway writer.
                 _try_checkpoint(holder, "PASSIVE", "WAL checkpoint (PASSIVE) before VACUUM failed: %s")
+                # Upgrade legacy auto_vacuum=NONE stores to INCREMENTAL as part of the full rewrite
+                # so later maintenance passes can reclaim freed pages without blocking live writers.
+                with contextlib.suppress(sqlite3.OperationalError):
+                    av_row = holder._conn.execute("PRAGMA auto_vacuum").fetchone()
+                    if av_row is not None and int(av_row[0]) == 0:
+                        holder._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
                 holder._conn.execute("VACUUM")
                 # VACUUM rewrites every page THROUGH the WAL; without this TRUNCATE a 3 GB DB leaves a 3 GB -wal.
                 _try_checkpoint(holder, "TRUNCATE", "WAL checkpoint (TRUNCATE) after VACUUM failed: %s")
@@ -652,6 +661,45 @@ class MaintenanceAdmin(AdminFile):
                 # write-path generation guard does not halt this connection.
                 holder._record_db_file_identity()
             return optimized
+
+    def incremental_vacuum(self, pages: int = 0) -> int:
+        """Reclaim up to *pages* free pages (0 = all) via ``PRAGMA incremental_vacuum``.
+
+        Safe while sibling writers hold the store (unlike full ``VACUUM``, it runs as a regular
+        write transaction and never retires the WAL generation). Only checkpoints with ``TRUNCATE``
+        when no other holder is attached; otherwise uses non-blocking ``PASSIVE``. Returns the
+        number of freelist pages reclaimed (0 when ``auto_vacuum`` is not ``INCREMENTAL`` or the
+        freelist is empty).
+        """
+        if pages < 0:
+            raise ValueError(f"pages must be >= 0, got {pages!r}")
+        with self._writer("incremental_vacuum") as holder:
+            holder._raise_if_db_corrupt()
+            with holder._lock:
+                holder._raise_if_db_replaced()
+                if holder._conn is None:
+                    holder._reopen_after_close_locked(context="write")
+                av_row = holder._conn.execute("PRAGMA auto_vacuum").fetchone()
+                if av_row is None or int(av_row[0]) != 2:
+                    return 0
+                before = int(holder._conn.execute("PRAGMA freelist_count").fetchone()[0])
+                if before <= 0:
+                    return 0
+                stmt = f"PRAGMA incremental_vacuum({int(pages)})" if pages > 0 else "PRAGMA incremental_vacuum"
+                holder._conn.execute(stmt)
+                after = int(holder._conn.execute("PRAGMA freelist_count").fetchone()[0])
+                reclaimed = max(0, before - after)
+                if reclaimed > 0:
+                    has_holders = bool(
+                        foreign_state_db_holders(self.db_path)
+                        or in_process_state_db_holders(self.db_path, exclude=holder)
+                    )
+                    if has_holders:
+                        _try_checkpoint(holder, "PASSIVE", "WAL checkpoint (PASSIVE) after incremental_vacuum failed: %s")
+                    else:
+                        _try_checkpoint(holder, "TRUNCATE", "WAL checkpoint (TRUNCATE) after incremental_vacuum failed: %s")
+                        holder._record_db_file_identity()
+                return reclaimed
 
     def _page_pragmas(self, names: tuple[str, ...], fail_msg: str) -> Optional[list]:
         """Integer PRAGMAs over the store's connection (never a byte probe); None + debug log on failure."""

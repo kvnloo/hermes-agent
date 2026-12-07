@@ -3,7 +3,7 @@
 import logging
 import re
 import sqlite3
-from typing import Sequence
+from typing import Optional, Sequence
 
 from persistence.housekeeping.maintenance import SESSION_PROJECTION_FIELDS
 from persistence.sqlite._state.keys import CRON_PRINCIPAL_ID
@@ -805,13 +805,35 @@ def fts_trigram_session_sql(alias: str = "") -> str:
 
 FTS_TRIGRAM_SESSION_SQL = fts_trigram_session_sql()
 
+# Pure-SQLite Unicode CJK/Hangul GLOB covering CJK symbols/kana (U+3000-U+30FF), Extension A
+# (U+3400-U+4DBF), Unified Ideographs (U+4E00-U+9FFF), Hangul Syllables (U+AC00-U+D7AF), and
+# Extension B (U+20000-U+2A6DF). Evaluated natively inside SQLite views/triggers with no Python UDF.
+_FTS_TRIGRAM_CJK_GLOB = "*[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\U00020000-\U0002a6df]*"
 
-FTS_TRIGRAM_SQL = f"""
+
+def fts_trigram_cjk_sql(alias: str = "") -> str:
+    """SQL predicate matching rows whose indexed text contains at least one CJK/Hangul character."""
+    q = f"{alias}." if alias else ""
+    return f"(COALESCE({q}content, '') GLOB '{_FTS_TRIGRAM_CJK_GLOB}' OR COALESCE({q}tool_name, '') GLOB '{_FTS_TRIGRAM_CJK_GLOB}')"
+
+
+def fts_trigram_ddl(*, cjk_only: bool = False) -> str:
+    """Build the v23 external-content trigram view, vtable and sync triggers.
+
+    With ``cjk_only=False`` returns the exact full-coverage :data:`FTS_TRIGRAM_SQL`.
+    With ``cjk_only=True`` restricts the view and sync triggers to messages containing
+    CJK/Hangul characters (keeping the exact same virtual-table schema)."""
+    view_cjk = f" AND {fts_trigram_cjk_sql('m')}" if cjk_only else ""
+    new_cjk = f"\n   AND {fts_trigram_cjk_sql('new')}" if cjk_only else ""
+    old_cjk = f"\n   AND {fts_trigram_cjk_sql('old')}" if cjk_only else ""
+    upd_old_cjk = f"\n      AND {fts_trigram_cjk_sql('old')}" if cjk_only else ""
+    upd_new_cjk = f"\n      AND {fts_trigram_cjk_sql('new')}" if cjk_only else ""
+    return f"""
 CREATE VIEW IF NOT EXISTS messages_fts_trigram_src AS
     SELECT m.id, m.role, m.content, m.tool_name
     FROM messages AS m
     JOIN sessions AS s ON s.id = m.session_id
-    WHERE m.role <> 'tool' AND {fts_trigram_session_sql('s')};
+    WHERE m.role <> 'tool' AND {fts_trigram_session_sql('s')}{view_cjk};
 
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts_trigram USING fts5(
     content,
@@ -822,7 +844,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts_trigram USING fts5(
 );
 
 CREATE TRIGGER IF NOT EXISTS messages_fts_trigram_insert AFTER INSERT ON messages
-WHEN new.role <> 'tool'
+WHEN new.role <> 'tool'{new_cjk}
    AND EXISTS (SELECT 1 FROM sessions
                WHERE id = new.session_id AND {FTS_TRIGRAM_SESSION_SQL})
    AND (new.id > COALESCE((SELECT CAST(value AS INTEGER) FROM state_meta
@@ -835,7 +857,7 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS messages_fts_trigram_delete AFTER DELETE ON messages
-WHEN old.role <> 'tool'
+WHEN old.role <> 'tool'{old_cjk}
    AND EXISTS (SELECT 1 FROM sessions
                WHERE id = old.session_id AND {FTS_TRIGRAM_SESSION_SQL})
    AND (old.id > COALESCE((SELECT CAST(value AS INTEGER) FROM state_meta
@@ -859,16 +881,19 @@ WHEN (old.content IS NOT new.content
 BEGIN
     INSERT INTO messages_fts_trigram(messages_fts_trigram, rowid, content, tool_name)
     SELECT 'delete', old.id, old.content, old.tool_name
-    WHERE old.role <> 'tool'
+    WHERE old.role <> 'tool'{upd_old_cjk}
       AND EXISTS (SELECT 1 FROM sessions
                   WHERE id = old.session_id AND {FTS_TRIGRAM_SESSION_SQL});
     INSERT INTO messages_fts_trigram(rowid, content, tool_name)
     SELECT new.id, new.content, new.tool_name
-    WHERE new.role <> 'tool'
+    WHERE new.role <> 'tool'{upd_new_cjk}
       AND EXISTS (SELECT 1 FROM sessions
                   WHERE id = new.session_id AND {FTS_TRIGRAM_SESSION_SQL});
 END;
 """
+
+
+FTS_TRIGRAM_SQL = fts_trigram_ddl(cjk_only=False)
 
 # Set when a base/trigram FTS index was detached after runtime corruption; startup must rebuild the complete
 # index before reinstalling sync triggers (rows written while they were absent leave an unknown gap).
@@ -1054,6 +1079,40 @@ def base_source_view_is_stale(cursor: sqlite3.Cursor) -> bool:
     replaces it)."""
     row = cursor.execute("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'messages_fts_src'").fetchone()
     return row is not None and _stored_form(row[0]) != _expected_stored_sql(FTS_SQL, "VIEW", "messages_fts_src")
+
+
+def trigram_ddl_for(legacy: bool, mode: str) -> Optional[str]:
+    """Return the trigram DDL for (*legacy*, *mode*), or ``None`` when trigram indexing is ``"off"``."""
+    if mode == "off":
+        return None
+    if legacy:
+        return LEGACY_FTS_TRIGRAM_SQL
+    return fts_trigram_ddl(cjk_only=(mode == "cjk_only"))
+
+
+def trigram_source_view_matches(cursor: sqlite3.Cursor, mode: str) -> bool:
+    """True when ``messages_fts_trigram_src`` matches the configured v23 trigram *mode*."""
+    row = cursor.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'messages_fts_trigram_src'"
+    ).fetchone()
+    expected = _expected_stored_sql(fts_trigram_ddl(cjk_only=(mode == "cjk_only")), "VIEW", "messages_fts_trigram_src")
+    return row is not None and _stored_form(row[0]) == expected
+
+
+def drop_trigram_index_if_present(cursor: sqlite3.Cursor, trigram_triggers: Sequence[str]) -> bool:
+    """Drop ``messages_fts_trigram``, its view and its triggers when any exist; read-only no-op otherwise."""
+    names = ("messages_fts_trigram", "messages_fts_trigram_src", *trigram_triggers)
+    marks = ",".join("?" for _ in names)
+    present = cursor.execute(
+        f"SELECT 1 FROM sqlite_master WHERE name IN ({marks}) LIMIT 1", names,
+    ).fetchone()
+    if present is None:
+        return False
+    for name in trigram_triggers:
+        cursor.execute(f"DROP TRIGGER IF EXISTS {name}")
+    cursor.execute("DROP TABLE IF EXISTS messages_fts_trigram")
+    cursor.execute("DROP VIEW IF EXISTS messages_fts_trigram_src")
+    return True
 
 
 # FTS5 shadow tables the virtual-table engine owns. `sqlite3 .recover` re-emits them

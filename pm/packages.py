@@ -1106,20 +1106,40 @@ def npm_env(cache_dir: Path, base_env: Optional[dict] = None) -> dict[str, str]:
     return env
 
 
+def _env_value_ci(env: dict[str, str], *names: str) -> Optional[str]:
+    """First non-empty env value matching any of *names* case-insensitively (preferring exact spelling)."""
+    for name in names:
+        exact = env.get(name)
+        if exact is not None and exact.strip():
+            return exact.strip()
+        target = name.upper()
+        for key, value in env.items():
+            if key.upper() == target and value is not None and value.strip():
+                return value.strip()
+    return None
+
+
 def pnpm_env(base_env: Optional[dict] = None) -> dict[str, str]:
     """pnpm's store, metadata cache and state default to the user's XDG dirs. Keep them
-    Hermes-owned beside the uv cache: shared by every profile, gone with the Hermes root."""
+    Hermes-owned beside the uv cache (shared by every profile, gone with the Hermes root)
+    only when the environment has not already configured them via ``pnpm_config_*_dir``,
+    ``npm_config_*_dir``, ``PNPM_STORE_DIR``, or ``PNPM_HOME``."""
     from hermes_constants import get_default_hermes_root
 
     env = dict(os.environ if base_env is None else base_env)
     root = get_default_hermes_root() / "cache" / "pnpm"
+    pnpm_home = _env_value_ci(env, "PNPM_HOME")
     for name in ("store", "cache", "state"):
         key = f"pnpm_config_{name}_dir"
+        candidates = (key, f"npm_config_{name}_dir", "PNPM_STORE_DIR") if name == "store" else (key, f"npm_config_{name}_dir")
+        existing = _env_value_ci(env, *candidates)
+        if existing is None and name == "store" and pnpm_home:
+            existing = str(Path(pnpm_home) / "store")
         # Windows env names are case-insensitive and Python upper-cases inherited ones:
-        # a surviving PNPM_CONFIG_* twin would leave the child's pick between the two undefined.
+        # collapse case twins onto the canonical lowercase key so the child sees one spelling.
         for twin in [k for k in env if k.upper() == key.upper() and k != key]:
             del env[twin]
-        env[key] = str(root / name)
+        env[key] = existing if existing is not None else str(root / name)
     return env
 
 

@@ -356,6 +356,7 @@ class StoreHolder:
         self._db_corrupt, self._db_corrupt_reason = False, ""  # sticky quarantine (StateDbCorruptError)
         self._fts_usermerge_floor_applied = False  # one-shot usermerge-floor write guard
         self._fts_enabled = self._fts_stale = self._trigram_available = False
+        self._trigram_mode = "all"
         self._fts_unavailable_warned = False
         # The read connection each thread's open ``transcript_read_snapshot`` pinned.
         self._snapshot_pins = threading.local()
@@ -530,6 +531,14 @@ class StoreHolder:
         )
         try:
             conn.row_factory = sqlite3.Row
+            # Enable incremental auto-vacuum on brand-new 0-page stores BEFORE WAL activation
+            # writes page 1 (once page 1 exists, SQLite ignores auto_vacuum until VACUUM).
+            with contextlib.suppress(OSError, sqlite3.OperationalError):
+                is_empty = str(self.db_path) == ":memory:" or (
+                    self.db_path.exists() and self.db_path.stat().st_size == 0
+                )
+                if is_empty and int(conn.execute("PRAGMA page_count").fetchone()[0]) == 0:
+                    conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
             mode = apply_wal_with_fallback(conn, db_label="state.db")
             # "wal" is also the *assumed* mode when the on-disk probe was blocked by a concurrent opener
             # (#86515): the lock-free mode=ro read pool needs a confirmed WAL header, so confirm it here.

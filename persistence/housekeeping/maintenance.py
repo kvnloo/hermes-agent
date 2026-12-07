@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 from datetime import timedelta
-from typing import Mapping, Optional, Protocol, Sequence, runtime_checkable
+from typing import Any, Mapping, Optional, Protocol, Sequence, runtime_checkable
 
 from ..conversation.messages import TranscriptRow
 from ..core.identity import JsonValue, SessionId
 
 __all__ = [
     "AUTO_PRUNE_STALE_OPEN_SOURCES",
+    "ENDED_LOCAL_POLICY_PRUNE_SOURCES",
     "GHOST_SESSION_MIN_AGE",
     "GHOST_SESSION_SOURCE",
     "IMPORT_MAX_MESSAGES_PER_SESSION",
@@ -26,6 +27,7 @@ __all__ = [
     "ORPHAN_REAP_END_REASON",
     "PRUNE_FILTER_NAMES",
     "SESSION_PROJECTION_FIELDS",
+    "CompactEndedResult",
     "ExportedMessage",
     "ForeignImportResult",
     "ForeignOrigin",
@@ -40,6 +42,7 @@ __all__ = [
     "SessionLineageExport",
     "SessionMaintenance",
     "TreeServeFacts",
+    "strip_reasoning_signatures",
 ]
 
 #: ``end_reason`` stamped on rows the orphan sweep ends.
@@ -65,11 +68,16 @@ STALE_OPEN_EMPTY_MIN_AGE = timedelta(hours=24)
 STALE_OPEN_EMPTY_SOURCES: tuple[str, ...] = ("cron", "kanban", "subagent", "tool", "recovered")
 
 #: Sources whose stale open rows the automatic prune reaps.
-AUTO_PRUNE_STALE_OPEN_SOURCES: tuple[str, ...] = ("cli", "cron", "kanban", "acp", "api_server", "subagent", "tool", "recovered")
+AUTO_PRUNE_STALE_OPEN_SOURCES: tuple[str, ...] = ("cli", "cron", "kanban", "oneshot", "acp", "api_server", "subagent", "tool", "recovered")
+
+#: Automated/fire-and-forget sources whose ended ``gateway.local_policy.v1:*`` receipts are pruned
+#: after the compaction grace window (interactive chats keep their launch policy until deleted or
+#: past an explicit ``policy_older_than_days`` window).
+ENDED_LOCAL_POLICY_PRUNE_SOURCES: tuple[str, ...] = ("cron", "kanban", "oneshot", "subagent", "tool")
 
 #: Keyword names the prune filters accept.
 PRUNE_FILTER_NAMES = frozenset({
-    "last_active_before", "last_active_after", "started_before", "started_after", "source", "title_like", "end_reason", "cwd_prefix",
+    "last_active_before", "last_active_after", "started_before", "started_after", "source", "exclude_sources", "title_like", "end_reason", "cwd_prefix",
     "min_messages", "max_messages", "model_like", "provider", "user_id", "chat_id", "chat_type", "branch_like", "min_tokens", "max_tokens",
     "min_cost", "max_cost", "min_tool_calls", "max_tool_calls", "archived", "include_pinned", "lineage_tips_only",
 })
@@ -121,6 +129,7 @@ class PruneCriteria:
     include_pinned: bool = False
     lineage_tips_only: bool = False
     include_open: bool = False
+    exclude_sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +153,51 @@ class PruneResult:
 
     count: int
     deleted_ids: tuple[SessionId, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CompactEndedResult:
+    """Outcome of ``compact_ended_sessions``: rows compacted/pruned and raw bytes reclaimed."""
+
+    stripped_messages: int = 0
+    compacted_results: int = 0
+    pruned_policies: int = 0
+    bytes_reclaimed: int = 0
+
+
+_OPAQUE_TOOL_INPUT_KEYS = frozenset({"input", "arguments"})
+
+
+def strip_reasoning_signatures(value: Any) -> tuple[Any, bool]:
+    """Recursively drop expired cryptographic string ``signature`` keys from decoded
+    ``reasoning_details`` JSON, returning ``(cleaned, changed)``. Preserves all readable
+    thinking prose, text, summaries, and ``tool_use`` inputs verbatim."""
+    if isinstance(value, dict):
+        is_tool_block = value.get("type") in ("tool_use", "function")
+        changed = False
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if k == "signature" and isinstance(v, str) and not is_tool_block:
+                changed = True
+                continue
+            if is_tool_block and k in _OPAQUE_TOOL_INPUT_KEYS:
+                out[k] = v
+                continue
+            cleaned_v, child_changed = strip_reasoning_signatures(v)
+            if child_changed:
+                changed = True
+            out[k] = cleaned_v
+        return (out, True) if changed else (value, False)
+    if isinstance(value, list):
+        changed = False
+        out_list: list[Any] = []
+        for item in value:
+            cleaned_item, child_changed = strip_reasoning_signatures(item)
+            if child_changed:
+                changed = True
+            out_list.append(cleaned_item)
+        return (out_list, True) if changed else (value, False)
+    return value, False
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,6 +384,16 @@ class SessionMaintenance(Protocol):
 
     def prune_stale_open_empty_sessions(self, *, media_root: str) -> tuple[SessionId, ...]:
         """Delete every OPEN row of a ``STALE_OPEN_EMPTY_SOURCES`` source that started more than ``STALE_OPEN_EMPTY_MIN_AGE`` ago, has been equally idle, is untitled and holds no message row, in one write; return the deleted ids. Spared: pinned rows (and continuations of a pinned segment), rows a live turn lease or compression lock guards (expired guards are reclaimed), and rows whose ledger holds work; a local reset/compression conversation is swept only whole, as ``retire_prunable`` fences it. The sources are the fire-driven lifecycles only — a ``cli``/``api_server``/``acp`` row can be a live process's own empty session between turns, so those keep the orphan sweep's close-after-retention semantics. An empty row of a reaped source holds nothing to resume, so unlike the orphan sweep it is deleted outright rather than closed to age another retention window. ``media_root`` as for ``SessionRepository.delete``."""
+        ...
+
+    def compact_ended_sessions(
+        self,
+        *,
+        older_than_hours: float = 24.0,
+        policy_older_than_days: Optional[float] = None,
+        policy_sources: Optional[tuple[str, ...]] = None,
+    ) -> CompactEndedResult:
+        """Idempotently reclaim ended-session bloat older than ``older_than_hours``: strip expired cryptographic ``signature`` fields from ``reasoning_details`` JSON (preserving thinking text and tool_use), compact terminal ``gateway.admission.result.v1.*`` rows, and prune orphaned or aged ended ``gateway.local_policy.v1:*`` rows."""
         ...
 
     def sweep_orphaned_sessions(self, *, max_idle_seconds: float, sources: tuple[str, ...] = ('tui', 'desktop', 'subagent'), exclude_ids: tuple[str, ...] = (), exclude_pinned: bool = False, heartbeat_staleness_seconds: Optional[float] = None, heartbeat_ownership_grace_seconds: Optional[float] = None, respect_gateway_heartbeats: bool = True) -> tuple[SessionId, ...]:

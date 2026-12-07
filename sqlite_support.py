@@ -175,6 +175,32 @@ def resolve_journal_mode() -> str:
     return mode if mode in ("wal", "delete") else "wal"
 
 
+_TRIGRAM_OFF_VALUES = frozenset({"off", "false", "none", "disabled", "0"})
+_TRIGRAM_CJK_VALUES = frozenset({"cjk_only", "cjk"})
+
+
+def resolve_trigram_fts_mode() -> str:
+    """The configured ``sessions.trigram_fts`` indexing mode: ``"all"`` (default, full
+    substring + CJK coverage), ``"cjk_only"`` (index only messages containing CJK/Hangul
+    characters), or ``"off"`` (disable ``messages_fts_trigram``; CJK queries fall back to
+    LIKE). Invalid or unreadable config fails safe to ``"all"``."""
+    try:
+        from hermes_cli.config import load_config_readonly
+        sessions = (load_config_readonly() or {}).get("sessions", {})
+        raw = sessions.get("trigram_fts", "all") if isinstance(sessions, dict) else "all"
+    except Exception:  # health: allow BLE001 -- an unreadable config keeps the default
+        return "all"
+    if raw is False:
+        return "off"
+    if isinstance(raw, str):
+        mode = raw.strip().lower()
+        if mode in _TRIGRAM_OFF_VALUES:
+            return "off"
+        if mode in _TRIGRAM_CJK_VALUES:
+            return "cjk_only"
+    return "all"
+
+
 def routed_sessions_setting(key: str, env_var: str) -> Any:
     """``sessions.<key>`` for the profile whose state.db this process is touching.
 

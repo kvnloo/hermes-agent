@@ -21,6 +21,7 @@ from persistence import Conflict, ExportTooLarge, ProfileScope, RowVisibility, S
 from persistence.conversation.messages import NewMessage, TranscriptRead, TranscriptRow, TranscriptView
 from persistence.conversation.sessions import CANONICAL_BOT_CHAT_TITLE, END_REASON_COMPRESSION, SessionLineageKind, SessionRecord
 from persistence.housekeeping.maintenance import (
+    ENDED_LOCAL_POLICY_PRUNE_SOURCES,
     GHOST_SESSION_MIN_AGE,
     GHOST_SESSION_SOURCE,
     IMPORT_MAX_SESSIONS,
@@ -28,6 +29,7 @@ from persistence.housekeeping.maintenance import (
     STALE_OPEN_EMPTY_MIN_AGE,
     STALE_OPEN_EMPTY_SOURCES,
     SESSION_PROJECTION_FIELDS,
+    CompactEndedResult,
     ForeignImportResult,
     ForeignOrigin,
     ForeignTurn,
@@ -40,6 +42,7 @@ from persistence.housekeeping.maintenance import (
     SessionExportRow,
     SessionLineageExport,
     TreeServeFacts,
+    strip_reasoning_signatures,
 )
 from session_rules.imports import IMPORT_MESSAGE_JSON_FIELDS, validate_import_payload
 from session_rules.session_ids import new_session_id
@@ -265,6 +268,7 @@ class InMemoryMaintenance:
     def _text_match(record: SessionRecord, c: PruneCriteria, source: Optional[str]) -> bool:
         return not (
             (source and record.source != source)
+            or (c.exclude_sources and record.source in c.exclude_sources)
             or (c.title_like and not _like(record.title, c.title_like))
             or (c.end_reason and record.end_reason != c.end_reason)
             or (c.cwd_prefix and not _under(record.cwd, c.cwd_prefix))
@@ -460,6 +464,94 @@ class InMemoryMaintenance:
         for row in victims:
             row.update(ended_at=stamp, end_reason=ORPHAN_REAP_END_REASON)
         return tuple(SessionId(row["session_id"]) for row in victims)
+
+    def _compact_ended_signatures(self, grace_cutoff: float) -> tuple[int, int]:
+        table = self._rows()
+        transcripts = _messages_namespace(self._backend, self._scope)["transcripts"]
+        stripped = reclaimed = 0
+        for sid, row in table.items():
+            ended = _epoch(row.get("ended_at"))
+            if ended is None or ended >= grace_cutoff or self._guarded(sid):
+                continue
+            transcript = transcripts.get(sid)
+            if transcript is None:
+                continue
+            for stored in transcript.rows:
+                details = stored.message.reasoning_details
+                if details is None:
+                    continue
+                cleaned, changed = strip_reasoning_signatures(details)
+                if not changed:
+                    continue
+                before = len(json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                after = len(json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                if before > after:
+                    stored.message = dataclasses.replace(stored.message, reasoning_details=cleaned)
+                    stripped += 1
+                    reclaimed += before - after
+        return stripped, reclaimed
+
+    def _compact_ended_policies(self, grace_cutoff: float, policy_cutoff: Optional[float], auto_sources: frozenset[str]) -> tuple[int, int]:
+        table = self._rows()
+        meta = state_meta_table(self._backend, self._scope)
+        pruned = reclaimed = 0
+        prefix = "gateway.local_policy.v1:"
+        for key in [k for k in meta if k.startswith(prefix)]:
+            raw = meta.get(key)
+            if not isinstance(raw, str):
+                continue
+            try:
+                receipt = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(receipt, dict):
+                continue
+            lineage, entry = receipt.get("lineage"), receipt.get("entry")
+            ids = tuple(dict.fromkeys(x for x in (
+                key[len(prefix):], receipt.get("session_id"), *(lineage if isinstance(lineage, list) else ()),
+                entry.get("session_id") if isinstance(entry, dict) else None,
+            ) if isinstance(x, str) and x))
+            if any(self._guarded(sid) for sid in ids):
+                continue
+            existing = [table[sid] for sid in ids if sid in table]
+            if not existing:
+                meta.pop(key, None)
+                pruned += 1
+                reclaimed += len(raw.encode("utf-8"))
+                continue
+            if (isinstance(lineage, list) and len(lineage) > 1) or str(receipt.get("request_id") or "").startswith(("bot-chat:", "a2a:")):
+                continue
+            if any(r.get("ended_at") is None or r.get("pinned") for r in existing):
+                continue
+            latest_ended = max(r["ended_at"].timestamp() for r in existing)
+            srcs = {str(r.get("source") or "") for r in existing}
+            should_prune = latest_ended < grace_cutoff if srcs.issubset(auto_sources) else (
+                policy_cutoff is not None and latest_ended < policy_cutoff
+            )
+            if should_prune:
+                meta.pop(key, None)
+                pruned += 1
+                reclaimed += len(raw.encode("utf-8"))
+        return pruned, reclaimed
+
+    def compact_ended_sessions(
+        self, *, older_than_hours: float = 24.0, policy_older_than_days: Optional[float] = None,
+        policy_sources: Optional[tuple[str, ...]] = None,
+    ) -> CompactEndedResult:
+        if older_than_hours < 0:
+            raise ValueError(f"older_than_hours must be >= 0, got {older_than_hours!r}")
+        if policy_older_than_days is not None and policy_older_than_days < 0:
+            raise ValueError(f"policy_older_than_days must be >= 0, got {policy_older_than_days!r}")
+        now = time.time()
+        grace_cutoff = now - float(older_than_hours) * 3600.0
+        policy_cutoff = None if policy_older_than_days is None else now - float(policy_older_than_days) * _DAY
+        auto_sources = frozenset(ENDED_LOCAL_POLICY_PRUNE_SOURCES if policy_sources is None else policy_sources)
+        stripped, sig_bytes = self._compact_ended_signatures(grace_cutoff)
+        pruned_policies, pol_bytes = self._compact_ended_policies(grace_cutoff, policy_cutoff, auto_sources)
+        return CompactEndedResult(
+            stripped_messages=stripped, compacted_results=0, pruned_policies=pruned_policies,
+            bytes_reclaimed=sig_bytes + pol_bytes,
+        )
 
     # ── idle archive ──────────────────────────────────────────────────────
 

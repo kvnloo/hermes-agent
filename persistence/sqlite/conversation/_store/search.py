@@ -15,7 +15,8 @@ from storage_errors import is_fts_scoped_corruption_error, is_malformed_db_error
 from persistence.sqlite._holder import StoreHolder
 from persistence.sqlite._schema import _enter_fts_fail_open, _mark_fts_detached, _present_fts_tables
 from persistence.sqlite._schema_ddl import (
-    FTS_STALE_KEY, FTS_TOOL_CONTENT_PREFIX_CHARS, FTS_TRIGRAM_EXCLUDED_SOURCES, fts_trigram_session_sql,
+    FTS_STALE_KEY, FTS_TOOL_CONTENT_PREFIX_CHARS, FTS_TRIGRAM_EXCLUDED_SOURCES,
+    fts_trigram_cjk_sql, fts_trigram_session_sql,
 )
 from persistence.sqlite.conversation._store.messages import _decode_content, _row_to_message_dict, get_messages_around
 from persistence.sqlite.conversation._store.sessions import list_sessions_rich
@@ -266,12 +267,26 @@ _BASE_BOUNDARY_SWEEP_SQL = (
 )
 
 
-_TRIGRAM_BOUNDARY_SWEEP_SQL = (
-    "INSERT INTO messages_fts_trigram(rowid, content, tool_name) "
-    "SELECT m.id, m.content, m.tool_name FROM messages m JOIN sessions s ON s.id = m.session_id "
-    f"WHERE m.id > ? AND m.id <= ? AND m.role <> 'tool' AND {fts_trigram_session_sql('s')} "
-    "AND NOT EXISTS (SELECT 1 FROM messages_fts_trigram_docsize d WHERE d.id = m.id)"
-)
+def trigram_boundary_sweep_sql(*, cjk_only: bool = False) -> str:
+    cjk = f" AND {fts_trigram_cjk_sql('m')}" if cjk_only else ""
+    return (
+        "INSERT INTO messages_fts_trigram(rowid, content, tool_name) "
+        "SELECT m.id, m.content, m.tool_name FROM messages m JOIN sessions s ON s.id = m.session_id "
+        f"WHERE m.id > ? AND m.id <= ? AND m.role <> 'tool' AND {fts_trigram_session_sql('s')}{cjk} "
+        "AND NOT EXISTS (SELECT 1 FROM messages_fts_trigram_docsize d WHERE d.id = m.id)"
+    )
+
+
+def trigram_chunk_insert_sql(*, cjk_only: bool = False) -> str:
+    cjk = f" AND {fts_trigram_cjk_sql('m')}" if cjk_only else ""
+    return (
+        "INSERT INTO messages_fts_trigram(rowid, content, tool_name) "
+        "SELECT m.id, m.content, m.tool_name FROM messages m JOIN sessions s ON s.id = m.session_id "
+        f"WHERE m.id > ? AND m.id <= ? AND m.role <> 'tool' AND {fts_trigram_session_sql('s')}{cjk}"
+    )
+
+
+_TRIGRAM_BOUNDARY_SWEEP_SQL = trigram_boundary_sweep_sql(cjk_only=False)
 
 
 _CHUNK_INSERT_SQL = (
@@ -282,11 +297,7 @@ _CHUNK_INSERT_SQL = (
 )
 
 
-_TRIGRAM_CHUNK_INSERT_SQL = (
-    "INSERT INTO messages_fts_trigram(rowid, content, tool_name) "
-    "SELECT m.id, m.content, m.tool_name FROM messages m JOIN sessions s ON s.id = m.session_id "
-    f"WHERE m.id > ? AND m.id <= ? AND m.role <> 'tool' AND {fts_trigram_session_sql('s')}"
-)
+_TRIGRAM_CHUNK_INSERT_SQL = trigram_chunk_insert_sql(cjk_only=False)
 
 
 def _backfill_progress(holder: StoreHolder, phase: str) -> Optional[_BackfillProgress]:
