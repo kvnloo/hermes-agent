@@ -165,6 +165,62 @@ class SessionPersistenceMixin:
             if len(kept) < len(data):
                 atomic_json_write(sessions_file, kept, mode=0o600)
 
+    def _strip_stale_mirror_routes(
+        self,
+        dropped_routes: dict[str, Optional[str]],
+        repointed_routes: Optional[dict[str, tuple[str, dict[str, Any]]]] = None,
+    ) -> None:
+        """Drop pruned keys and update repointed entries in an existing ``sessions.json`` mirror.
+
+        Used when ``write_sessions_json`` is False (so ``_save()`` updated ``state.db`` only) and
+        never creates the file: leaving dropped keys in an older mirror causes every subsequent
+        load to re-import and re-prune them forever.
+        """
+        if not dropped_routes and not repointed_routes:
+            return
+        sessions_file = self.sessions_dir / "sessions.json"
+        if not sessions_file.exists():
+            return
+        with self._lazy("_save_lock", threading.Lock):  # never interleaves with a full save's write
+            if not sessions_file.exists():
+                return
+            with open(sessions_file, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return
+            changed = False
+            for key, expected_sid in dropped_routes.items():
+                if key.startswith("_") or key not in data:
+                    continue
+                cur = data[key]
+                cur_sid = cur.get("session_id") if isinstance(cur, dict) else None
+                if expected_sid is None or cur_sid == expected_sid:
+                    del data[key]
+                    changed = True
+            for key, (expected_sid, replacement) in (repointed_routes or {}).items():
+                if key.startswith("_") or key not in data:
+                    continue
+                cur = data[key]
+                cur_sid = cur.get("session_id") if isinstance(cur, dict) else None
+                if cur_sid == expected_sid:
+                    data[key] = replacement
+                    changed = True
+            if changed:
+                atomic_json_write(sessions_file, data, mode=0o600)
+
+    def _cleanup_mirror_routes(
+        self,
+        dropped_routes: dict[str, Optional[str]],
+        repointed_routes: Optional[dict[str, tuple[str, dict[str, Any]]]] = None,
+    ) -> None:
+        """Best-effort mirror cleanup after a DB-only save when ``write_sessions_json`` is False."""
+        if getattr(self, "_write_sessions_json", True) or (not dropped_routes and not repointed_routes):
+            return
+        try:
+            self._strip_stale_mirror_routes(dropped_routes, repointed_routes)
+        except Exception:
+            logger.warning("gateway.session: could not strip stale routes from sessions.json", exc_info=True)
+
     def _open_persistence_for_active_scope(self, home: Optional[Path] = None):
         """Storage interface handle for the active profile scope's store. ``home`` pins the profile;
         otherwise the scope follows the context-local HERMES_HOME (resolved per call so multiplexed
@@ -570,13 +626,15 @@ class SessionPersistenceMixin:
         return retired
 
     def _prune_stale_sessions_locked(self) -> None:
-        """Remove routing entries whose session has ended in state.db (startup, lock held). Stale ==
-        ``end_reason IS NOT NULL``; rows absent from the DB are kept; a ``None`` DB handle is a
-        no-op; DB errors are non-fatal."""
+        """Remove routing entries whose session has ended or been retired in state.db (startup, lock held).
+        Stale == ``end_reason IS NOT NULL`` or ``row is None`` with an active retirement marker in the
+        owning store; unretired rows absent from the DB are kept; a ``None`` DB handle is a no-op;
+        DB errors are non-fatal."""
         if not self._entries:
             return
-        stale_keys: list = []
-        recovered_keys = 0
+        stale_routes: dict[str, Optional[str]] = {}
+        repointed_routes: dict[str, tuple[str, dict[str, Any]]] = {}
+        retired_pruned = 0
         try:
             for key, entry in self._entries.items():
                 # Ask the store that owns the key, not the ambient handle, or a live
@@ -585,20 +643,33 @@ class SessionPersistenceMixin:
                 if store is None:
                     continue
                 row = store.sessions.get(entry.session_id)
-                if row is None or row.end_reason is None:
+                if row is None:
+                    retired_fn = getattr(getattr(store, "runtime", None), "retired_session", None)
+                    if callable(retired_fn) and retired_fn(entry.session_id) is True:
+                        stale_routes[key] = entry.session_id
+                        retired_pruned += 1
+                    continue
+                if row.end_reason is None:
                     continue
                 verdict = self._stale_entry_verdict(key, entry, row)
                 if verdict == "prune":
-                    stale_keys.append(key)
+                    stale_routes[key] = entry.session_id
                 elif verdict is not None:
+                    repointed_routes[key] = (entry.session_id, verdict.to_dict())
                     self._entries[key] = verdict
-                    recovered_keys += 1
         except Exception as exc:
             logger.warning("gateway.session: stale-entry pruning skipped due to DB error: %s", exc)
             return
-        self._drop_routes_locked(stale_keys)
-        if stale_keys or recovered_keys:
+        if retired_pruned:
+            logger.info(
+                "gateway.session: pruned %d retired sessions.json entr%s deleted in their owning store",
+                retired_pruned,
+                "y" if retired_pruned == 1 else "ies",
+            )
+        self._drop_routes_locked(stale_routes)
+        if stale_routes or repointed_routes:
             self._save()
+            self._cleanup_mirror_routes(stale_routes, repointed_routes)
 
     def _stale_entry_verdict(self, key: str, entry, row):
         """For a routing entry whose row has ended: ``"prune"``, a replacement entry (repoint), or
