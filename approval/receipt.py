@@ -19,6 +19,20 @@ logger = logging.getLogger("approval.gate")
 _DEFAULT_CORE = "~/workspace/repos/home/tools/grant_receipt.py"
 
 
+def _configured_receipt_core() -> str:
+    env = os.environ.get("HERMES_GRANT_RECEIPT_CORE") or os.environ.get("GRANT_RECEIPT_CORE")
+    if env:
+        return env
+    try:
+        from hermes_cli.config import cfg_get
+        val = cfg_get("approvals.grant_receipt_core")
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    except Exception:
+        pass
+    return _DEFAULT_CORE
+
+
 def exact_receipt_covers(command: str) -> bool:
     """True when a live exact grant receipt names this very command for the current kanban card or session."""
     task = os.environ.get("HERMES_KANBAN_TASK") or ""
@@ -26,8 +40,7 @@ def exact_receipt_covers(command: str) -> bool:
     if not command or not (task or session):
         return False
     try:
-        path = os.path.expanduser(os.environ.get("HERMES_GRANT_RECEIPT_CORE") or os.environ.get("GRANT_RECEIPT_CORE")
-                                  or _DEFAULT_CORE)
+        path = os.path.expanduser(_configured_receipt_core())
         spec = importlib.util.spec_from_file_location("grant_receipt_approval", path)
         if spec is None or spec.loader is None:
             return False

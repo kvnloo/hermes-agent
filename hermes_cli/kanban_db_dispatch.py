@@ -1830,18 +1830,45 @@ def configured_max_in_progress() -> Optional[int]:
 
 
 def count_running_tasks(conn: sqlite3.Connection) -> int:
-    """Number of tasks in ``status='running'``.
+    """Number of Hermes-managed tasks in ``status='running'``.
 
     Used by the multi-board sweep to count OTHER boards' workers against the
     host-level budget — the memory-derived cap bounds the machine, not the
-    board. Fails open to 0 so a broken board doesn't brick dispatch on healthy ones.
+    board. When ``kanban.dispatch_profiles`` is configured, external
+    non-spawnable control-plane cards (e.g. ``agy`` or ``orion-cc`` with
+    ``worker_pid IS NULL``) do not consume Hermes worker slots. Fails open to 0
+    so a broken board doesn't brick dispatch on healthy ones.
     """
     try:
-        return int(
-            conn.execute(
-                "SELECT COUNT(*) FROM tasks WHERE status = 'running'"
-            ).fetchone()[0]
-        )
+        try:
+            from hermes_cli.profiles import normalize_profile_name
+            allowlist = _dispatch_profile_allowlist(normalize_profile_name)
+        except Exception:
+            allowlist = None
+        if allowlist is None:
+            return int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM tasks WHERE status = 'running'"
+                ).fetchone()[0]
+            )
+        rows = conn.execute(
+            "SELECT assignee, worker_pid FROM tasks WHERE status = 'running'"
+        ).fetchall()
+        count = 0
+        for row in rows:
+            if row["worker_pid"] is not None:
+                count += 1
+                continue
+            assignee = row["assignee"]
+            if assignee is None:
+                count += 1
+                continue
+            try:
+                if normalize_profile_name(assignee) in allowlist:
+                    count += 1
+            except ValueError:
+                continue
+        return count
     except Exception:
         return 0
 
