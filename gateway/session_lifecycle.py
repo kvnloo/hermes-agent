@@ -382,9 +382,14 @@ class SessionLifecycleMixin:
             # A held route (platform not registered yet) expires on the same clock, or it outlives every peer.
             removed_keys += [key for key, data in held.items()
                              if key not in self._entries and _idle(key, _held_row_entry(data))]
+            removed_routes = {
+                key: (self._entries[key].session_id if key in self._entries else held[key].get("session_id"))
+                for key in removed_keys
+            }
             self._drop_routes_locked(removed_keys)
             if removed_keys:
                 self._save()
+                self._cleanup_mirror_routes(removed_routes)
         if removed_keys:
             logger.info("SessionStore pruned %d entries older than %d days",
                         len(removed_keys), max_age_days)
