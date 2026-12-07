@@ -8,6 +8,7 @@ late-bound via ``_kb`` (import-cycle breaking) so monkeypatching
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 import signal
@@ -2062,6 +2063,7 @@ def _dispatch_lane_task(
     guard_reason = check_respawn_guard(conn, task_id, lane=lane)
     if guard_reason is not None:
         result.respawn_guarded.append((task_id, guard_reason))
+        _warn_long_guard_hold(conn, task_id, guard_reason)
         # Event so ``hermes kanban tail`` shows why the task looks stuck.
         # Honour kanban.default_assignee: when the dispatcher hits an unassigned ready task and an
         # operator-configured fallback exists, persist the assignment and proceed. This removes the
@@ -2962,6 +2964,27 @@ def run_daemon(
             import traceback
             traceback.print_exc()
         stop_event.wait(timeout=interval)
+
+
+_GUARD_HOLD_WARN_SECONDS = 7200
+_guard_hold_warned: dict[str, float] = {}
+
+
+def _warn_long_guard_hold(conn: sqlite3.Connection, task_id: str, reason: str) -> None:
+    """Log (at most hourly per card) when a guard has held a ready card over 2 h."""
+    now = time.time()
+    if now - _guard_hold_warned.get(task_id, 0) < 3600:
+        return
+    row = conn.execute(
+        "SELECT MIN(created_at) FROM task_events WHERE task_id = ? AND kind = 'respawn_guarded' "
+        "AND created_at > COALESCE((SELECT MAX(created_at) FROM task_events WHERE task_id = ? "
+        "AND kind IN ('unblocked','promoted','promoted_manual','status','assigned','created')), 0)",
+        (task_id, task_id)).fetchone()
+    first = _kb._to_epoch(row[0]) if row and row[0] is not None else None
+    if first is not None and now - first > _GUARD_HOLD_WARN_SECONDS:
+        _guard_hold_warned[task_id] = now
+        logging.getLogger(__name__).warning(
+            "kanban: card %s held by respawn guard %r for %.1f h", task_id, reason, (now - first) / 3600)
 
 
 # Late-bound origin namespace (see module docstring); imported LAST so this

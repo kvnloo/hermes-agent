@@ -109,3 +109,51 @@ def test_respawn_guard_cleared_stamp_lets_operator_retry(kanban_home):
         assert kb.unblock_task(conn, tid)
         assert kb.get_task(conn, tid).status == "ready"
         assert kbd.check_respawn_guard(conn, tid) is None
+
+
+_PR = "see https://github.com/example/repo/pull/{n}"
+
+
+def test_active_pr_ignores_pr_url_from_another_author(kanban_home):
+    """A PR URL pasted by an unrelated bot must not hold the card forever."""
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="t", assignee="poteto")
+        kb.add_comment(conn, tid, author="NEON", body=_PR.format(n=636))
+        assert kbd.check_respawn_guard(conn, tid) is None
+
+
+def test_active_pr_still_holds_for_cards_own_pr(kanban_home):
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="t", assignee="poteto")
+        kb.add_comment(conn, tid, author="poteto", body=_PR.format(n=1))
+        assert kbd.check_respawn_guard(conn, tid) == "active_pr"
+
+
+def test_active_pr_counts_a_profile_that_ran_the_card(kanban_home):
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="t", assignee="a")
+        _seed_ended_run(conn, tid, outcome="crashed")
+        with kb.write_txn(conn):
+            conn.execute("UPDATE task_runs SET profile='ranner' WHERE task_id=?", (tid,))
+            conn.execute("UPDATE tasks SET status='ready', current_run_id=NULL, claim_lock=NULL WHERE id=?", (tid,))
+        kb.add_comment(conn, tid, author="ranner", body=_PR.format(n=2))
+        assert kbd.check_respawn_guard(conn, tid) == "active_pr"
+
+
+def test_long_guard_hold_warns_naming_the_card(kanban_home, caplog, monkeypatch):
+    import logging
+    import hermes_cli.profiles as profmod
+    monkeypatch.setattr(profmod, "profile_exists", lambda name: True)
+    kbd._guard_hold_warned.clear()
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="t", assignee="poteto")
+        kb.add_comment(conn, tid, author="poteto", body=_PR.format(n=3))
+        old = int(__import__("time").time()) - 3 * 3600
+        with kb.write_txn(conn):
+            conn.execute("UPDATE task_events SET created_at=? WHERE task_id=?", (old - 10, tid))
+        kb._append_event(conn, tid, "respawn_guarded", {"reason": "active_pr"})
+        with kb.write_txn(conn):
+            conn.execute("UPDATE task_events SET created_at=? WHERE task_id=? AND kind='respawn_guarded'", (old, tid))
+        with caplog.at_level(logging.WARNING):
+            kbd.dispatch_once(conn, dry_run=True)
+    assert any(tid in r.getMessage() and "held by respawn guard" in r.getMessage() for r in caplog.records)

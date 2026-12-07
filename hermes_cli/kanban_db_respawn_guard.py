@@ -162,9 +162,13 @@ def check_respawn_guard(
     #    again" step 3 honours: the card was parked on that PR and was put back
     #    on purpose to finish or merge it. A crash/reclaim is neither, so the
     #    worker that opened the PR is still not re-spawned against it.
+    #    Only the card's own people count: a PR URL pasted by someone else (another
+    #    bot linking an unrelated PR) is not evidence this card already opened one.
+    own = _own_authors(conn, task_id)
     pr_times = [t for t, c in _rows_since(conn, "task_comments", task_id, now - _RESPAWN_GUARD_PR_WINDOW,
-                                          cols=", body", unreadable=now)  # duplicate-PR risk: fail closed
-                if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")]
+                                          cols=", body, author", unreadable=now)  # duplicate-PR risk: fail closed
+                if _RESPAWN_GUARD_PR_URL_RE.search(_kb._lossy_text(c["body"]) or "")
+                and (_kb._lossy_text(c["author"]) or "").strip().lower() in own]
     if pr_times:
         # Strictly after: a same-second tie stays guarded (fail closed).
         if any(_lifts_active_pr(e["kind"], e["payload"]) for _, e in _rows_since(
@@ -174,6 +178,20 @@ def check_respawn_guard(
         return "active_pr"
 
     return None
+
+
+def _own_authors(conn: sqlite3.Connection, task_id: str) -> set[str]:
+    """Lower-cased names whose PR comments count: the card's assignee every
+    profile that ran it, and past assignees."""
+    names = {r[0] for r in conn.execute("SELECT assignee FROM tasks WHERE id = ?", (task_id,))}
+    names |= {r[0] for r in conn.execute("SELECT DISTINCT profile FROM task_runs WHERE task_id = ?", (task_id,))}
+    # Past owners too: an unassign or handoff must not turn the implementer's own PR comment foreign.
+    for (payload,) in conn.execute(
+            "SELECT payload FROM task_events WHERE task_id = ? AND kind IN ('created', 'assigned')", (task_id,)):
+        data = _kb._json_or(payload, {})
+        if isinstance(data, dict):
+            names |= {data.get("assignee"), data.get("from")}
+    return {str(n).strip().lower() for n in names if n}
 
 
 _GUARD_TIME_COLS = {"task_runs": "ended_at", "task_events": "created_at", "task_comments": "created_at"}
