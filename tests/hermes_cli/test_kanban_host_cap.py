@@ -168,6 +168,27 @@ def test_count_running_tasks_other_boards_fails_open(
     assert kbd.count_running_tasks_other_boards() == 0
 
 
+def test_nonspawnable_external_running_cards_do_not_starve_host_cap(
+    kanban_home, monkeypatch,
+):
+    """External control-plane cards (e.g. agy worktrees with worker_pid=None,
+    excluded from kanban.dispatch_profiles) must not consume Hermes max_in_progress."""
+    monkeypatch.setattr(kbd, "_dispatch_profile_allowlist", lambda _norm: frozenset({"alice"}))
+    monkeypatch.setattr(kbd, "_profile_exists_fn", lambda: (lambda name: name == "alice"))
+    spawns: list = []
+    with kbc.connect() as conn:
+        for i in range(5):
+            tid = kb.create_task(conn, title=f"agy-wt-{i}", assignee="agy")
+            assert kb.claim_task(conn, tid) is not None
+        kb.create_task(conn, title="real-work", assignee="alice")
+        assert kbd.count_running_tasks(conn) == 0
+        res = kbd.dispatch_once(
+            conn, spawn_fn=_fake_spawn_factory(spawns), max_in_progress=2,
+        )
+    assert len(spawns) == 1
+    assert len(res.spawned) == 1
+
+
 def test_max_spawn_stays_per_board(kanban_home, all_assignees_spawnable):
     """``max_spawn`` keeps its historical per-board semantics."""
     kb.create_board("second")
