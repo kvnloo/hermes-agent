@@ -37,7 +37,12 @@ def unavailable_task_skills(assignee: str | None, skills: Iterable[str] | None) 
         logger.debug("skill check skipped for %s: %s", assignee, exc)
         return {}
     try:
-        return _classify(names)
+        # A kanban worker's frozen config snapshot is the *creator's* config; checking the
+        # assignee's skills under set_hermes_home_override must read the assignee's config.yaml
+        # via a context-local bypass (thread-safe; never mutates module globals).
+        from agent.safe_worker_policy import _bypass_worker_config_snapshot
+        with _bypass_worker_config_snapshot():
+            return _classify(names)
     except Exception as exc:
         logger.debug("skill check failed open for %s: %s", assignee, exc)
         return {}
