@@ -9,6 +9,8 @@ sandbox or a public launch switch: only the managed worker bootstrap consumes
 the owner's validated assignment. No environment flag grants this policy and
 no reset exists; helper threads see the same immutable snapshot.
 """
+import contextlib
+import contextvars
 from dataclasses import dataclass
 import json
 import os
@@ -26,6 +28,9 @@ class _SafeWorkerPolicy:
 
 _policy: _SafeWorkerPolicy | None = None
 _bind_lock = Lock()
+_bypass_snapshot: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "safe_worker_bypass_snapshot", default=False
+)
 _RUNTIME_IMPORTS = frozenset({
     "run_agent", "tools.schemas", "hermes_cli.config", "hermes_cli.env_loader",
     "hermes_cli.plugins", "providers", "agent.agent_init",
@@ -74,7 +79,19 @@ def safe_worker_enabled() -> bool:
     return policy is not None and policy.safe_mode
 
 
+@contextlib.contextmanager
+def bypass_worker_config_snapshot():
+    """Temporarily let the current thread/task read another profile's config."""
+    token = _bypass_snapshot.set(True)
+    try:
+        yield
+    finally:
+        _bypass_snapshot.reset(token)
+
+
 def worker_config_snapshot() -> dict | None:
     """Return detached explicit config; None means the ordinary loader owns it."""
+    if _bypass_snapshot.get():
+        return None
     policy = _current_policy()
     return json.loads(policy.config_json) if policy is not None else None

@@ -64,8 +64,22 @@ def state_path() -> Path:
 
 # ------------------------------------------------------------------ routing.json
 
+def _configured_policy_path() -> str:
+    env = os.environ.get("HERMES_ROUTING_POLICY")
+    if env:
+        return env
+    try:
+        from hermes_cli.config import cfg_get
+        val = cfg_get("kanban.seat_policy_path")
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    except Exception:
+        pass
+    return DEFAULT_POLICY
+
+
 def _policy() -> dict:
-    path = os.path.expanduser(os.environ.get("HERMES_ROUTING_POLICY") or DEFAULT_POLICY)
+    path = os.path.expanduser(_configured_policy_path())
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
