@@ -365,11 +365,38 @@ def test_removing_codex_native_compaction_restores_false(monkeypatch):
     assert session["agent"].codex_responses_native_compaction is False
 
 
-def test_removing_codex_native_threshold_restores_default(monkeypatch):
+def test_removing_codex_native_threshold_restores_default(monkeypatch, caplog):
+    import logging
+
     session, _ = _neutral_session()
     session["agent"].codex_responses_compact_threshold = 120_000
-    _sync_with_cfg(monkeypatch, session, {"compression": {}})
-    assert session["agent"].codex_responses_compact_threshold == 200_000
+    with caplog.at_level(logging.WARNING):
+        _sync_with_cfg(monkeypatch, session, {"compression": {}})
+    assert session["agent"].codex_responses_compact_threshold is None
+    assert not [r for r in caplog.records if "codex_responses_compact_threshold" in r.getMessage()]
+
+
+def test_explicit_null_codex_native_threshold_keeps_auto_without_warning(monkeypatch, caplog):
+    import logging
+
+    session, _ = _neutral_session()
+    session["agent"].codex_responses_compact_threshold = 120_000
+    with caplog.at_level(logging.WARNING):
+        _sync_with_cfg(monkeypatch, session, {"compression": {"codex_responses_compact_threshold": None}})
+    assert session["agent"].codex_responses_compact_threshold is None
+    assert not [r for r in caplog.records if "codex_responses_compact_threshold" in r.getMessage()]
+
+
+@pytest.mark.parametrize("bad_val", [0, -100, True, 0.8, "bogus"])
+def test_invalid_codex_native_threshold_warns_and_falls_back_to_auto(monkeypatch, caplog, bad_val):
+    import logging
+
+    session, _ = _neutral_session()
+    session["agent"].codex_responses_compact_threshold = 120_000
+    with caplog.at_level(logging.WARNING):
+        _sync_with_cfg(monkeypatch, session, {"compression": {"codex_responses_compact_threshold": bad_val}})
+    assert session["agent"].codex_responses_compact_threshold is None
+    assert any("codex_responses_compact_threshold" in r.getMessage() for r in caplog.records)
 
 
 def test_apply_live_compression_config_is_self_contained():
