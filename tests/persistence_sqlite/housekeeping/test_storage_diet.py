@@ -323,6 +323,10 @@ def test_compact_ended_sessions_compacts_admission_results_and_prunes_local_poli
             "INSERT INTO gateway_routing(scope, session_key, entry_json, updated_at) VALUES ('', ?, ?, ?)",
             (route, json.dumps({"session_id": sid}), now - 3 * DAY),
         )
+        db._conn.execute(
+            "INSERT INTO gateway_routing(scope, session_key, entry_json, updated_at) VALUES ('/sessions', ?, ?, ?)",
+            (route, json.dumps({"session_id": sid}), now - 3 * DAY),
+        )
 
     raw_cron_res = _insert_admission_result("aid-cron", "cron-old", final_text="Cron finished")
     _insert_admission_result("aid-gui", "gui-old", final_text="GUI finished")
@@ -356,6 +360,7 @@ def test_compact_ended_sessions_compacts_admission_results_and_prunes_local_poli
     # Automated & orphaned policies and their routes are pruned; interactive, open & derived survive.
     assert db._conn.execute("SELECT 1 FROM state_meta WHERE key = ?", (POLICY_PREFIX + "cron-old",)).fetchone() is None
     assert db._conn.execute("SELECT 1 FROM gateway_routing WHERE scope = '' AND session_key = 'route:cron:old'").fetchone() is None
+    assert db._conn.execute("SELECT 1 FROM gateway_routing WHERE scope = '/sessions' AND session_key = 'route:cron:old'").fetchone() is None
     assert db._conn.execute("SELECT 1 FROM state_meta WHERE key = ?", (POLICY_PREFIX + "ghost-deleted",)).fetchone() is None
     assert db._conn.execute("SELECT 1 FROM state_meta WHERE key = ?", (POLICY_PREFIX + "gui-old",)).fetchone() is not None
     assert db._conn.execute("SELECT 1 FROM state_meta WHERE key = ?", (POLICY_PREFIX + "bot-old",)).fetchone() is not None

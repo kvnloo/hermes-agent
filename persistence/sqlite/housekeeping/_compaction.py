@@ -290,7 +290,7 @@ def _prune_stale_local_policies(
             if keys_to_delete:
                 conn.executemany("DELETE FROM state_meta WHERE key = ?", keys_to_delete)
             if routes_to_delete:
-                conn.executemany("DELETE FROM gateway_routing WHERE scope = '' AND session_key = ?", routes_to_delete)
+                conn.executemany("DELETE FROM gateway_routing WHERE session_key = ?", routes_to_delete)
             return last_key, len(keys_to_delete), reclaimed, has_more
 
         after_key, count, reclaimed, has_more = holder._execute_write(_do)

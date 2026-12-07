@@ -268,3 +268,230 @@ class TestEnsureLoadedCallsPrune:
         store._ensure_loaded()
 
         assert "dm_key" not in store._entries
+
+    def test_write_sessions_json_false_strips_pruned_and_repointed_entries_permanently(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """With ``write_sessions_json=False``, startup stale pruning must still strip dropped keys
+        and update repointed entries in an existing ``sessions.json`` mirror.
+
+        Otherwise ``_save()`` persists only to ``state.db`` and leaves the stale keys in
+        ``sessions.json``, so every subsequent ``SessionStore`` load re-imports them via
+        ``_import_legacy_sessions_json`` and repeats the stale-entry prune warnings forever.
+        """
+        import logging
+
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        sessions_dir = tmp_path / "sessions"
+        sessions_dir.mkdir()
+        db = storage_handle(tmp_path)
+
+        # 1. Ended stale session with no recovery candidate -> must be pruned.
+        stale_key = "agent:main:local:dm:local-stale-1"
+        seed_session(db, "local-stale-1", "local", session_key=stale_key)
+        db.sessions.end("local-stale-1", "ws_orphan_reap")
+
+        # 2. Compression-ended parent with a live child -> must be repointed to sid_child.
+        repoint_key = "agent:main:telegram:dm:5140768830"
+        peer = {
+            "user_id": "5140768830",
+            "session_key": repoint_key,
+            "chat_id": "5140768830",
+            "chat_type": "dm",
+        }
+        seed_session(db, "sid_parent", "telegram", **peer)
+        db.sessions.end("sid_parent", "compression")
+        seed_session(db, "sid_child", "telegram", **peer)
+        seed_messages(db, "sid_child", {"role": "user", "content": "continued"})
+
+        # 3. Live open session -> must be preserved intact.
+        live_key = "agent:main:telegram:dm:live-999"
+        seed_session(db, "sid_live", "telegram", session_key=live_key, chat_id="live-999", user_id="live-999", chat_type="dm")
+
+        stale_entry = _make_entry(stale_key, "local-stale-1")
+        repoint_entry = _make_entry_with_origin(repoint_key, "sid_parent")
+        live_entry = _make_entry(live_key, "sid_live")
+        mirror_path = sessions_dir / "sessions.json"
+        mirror_path.write_text(
+            json.dumps(
+                {
+                    "_README": "legacy mirror sentinel",
+                    stale_key: stale_entry.to_dict(),
+                    repoint_key: repoint_entry.to_dict(),
+                    live_key: live_entry.to_dict(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+        # Pass 1: prunes stale_key, repoints repoint_key, strips/updates sessions.json.
+        cfg = GatewayConfig(sessions_dir=sessions_dir, write_sessions_json=False)
+        with caplog.at_level(logging.WARNING, logger="gateway.session"):
+            store1 = SessionStore(sessions_dir=sessions_dir, config=cfg)
+            store1._ensure_loaded()
+            store1.close_all_db_handles()
+
+        pass1_prunes = [r.message for r in caplog.records if "pruning stale sessions.json" in r.message]
+        pass1_repoints = [r.message for r in caplog.records if "repointing stale sessions.json" in r.message]
+        assert len(pass1_prunes) == 1
+        assert len(pass1_repoints) == 1
+        assert stale_key not in store1._entries
+        assert store1._entries[repoint_key].session_id == "sid_child"
+        assert store1._entries[live_key].session_id == "sid_live"
+
+        mirror_after = json.loads(mirror_path.read_text(encoding="utf-8"))
+        assert mirror_after["_README"] == "legacy mirror sentinel"
+        assert stale_key not in mirror_after
+        assert mirror_after[repoint_key]["session_id"] == "sid_child"
+        assert mirror_after[live_key]["session_id"] == "sid_live"
+
+        # Pass 2: reloads cleanly with 0 stale-entry prunes and 0 warnings.
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="gateway.session"):
+            store2 = SessionStore(sessions_dir=sessions_dir, config=cfg)
+            store2._ensure_loaded()
+            store2.close_all_db_handles()
+
+        assert [r.message for r in caplog.records if "stale sessions.json" in r.message] == []
+        assert stale_key not in store2._entries
+        assert store2._entries[repoint_key].session_id == "sid_child"
+        assert store2._entries[live_key].session_id == "sid_live"
+
+    def test_strip_stale_mirror_routes_never_creates_file_and_preserves_newer_sid(self, tmp_path):
+        """Mirror stripping is a no-op when sessions.json does not exist and never drops a key
+        whose mirror entry has already moved to a newer session_id."""
+        cfg = GatewayConfig(sessions_dir=tmp_path, write_sessions_json=False)
+        with patch("gateway.session.SessionStore._ensure_loaded"):
+            store = SessionStore(sessions_dir=tmp_path, config=cfg)
+        store._db = None
+        store._loaded = True
+
+        mirror_path = tmp_path / "sessions.json"
+        store._strip_stale_mirror_routes({"k_missing": "sid_old"})
+        assert not mirror_path.exists()
+
+        newer_entry = _make_entry("k_moved", "sid_newer")
+        stale_entry = _make_entry("k_stale", "sid_old")
+        mirror_path.write_text(
+            json.dumps(
+                {
+                    "_README": "keep",
+                    "k_moved": newer_entry.to_dict(),
+                    "k_stale": stale_entry.to_dict(),
+                }
+            ),
+            encoding="utf-8",
+        )
+        store._strip_stale_mirror_routes({"k_moved": "sid_old", "k_stale": "sid_old"})
+        after = json.loads(mirror_path.read_text(encoding="utf-8"))
+        assert after["_README"] == "keep"
+        assert "k_stale" not in after
+        assert after["k_moved"]["session_id"] == "sid_newer"
+
+    def test_prunes_retired_missing_session_from_owning_store_and_strips_mirror(
+        self, tmp_path, monkeypatch
+    ):
+        """A routing entry whose session row was hard-deleted in its owning store (leaving a
+        ``retired_session`` marker there) is pruned on startup and stripped from ``sessions.json``."""
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        sessions_dir = tmp_path / "sessions"
+        sessions_dir.mkdir()
+        root_db = storage_handle(tmp_path)
+
+        secondary_home = tmp_path / "secondary"
+        secondary_home.mkdir()
+        secondary_db = storage_handle(secondary_home)
+        seed_session(secondary_db, "local-retired-1", "kanban")
+        secondary_db.sessions.end("local-retired-1", "ws_orphan_reap")
+        secondary_db.sessions.delete("local-retired-1", media_root=str(secondary_home / "media"))
+        assert secondary_db.sessions.get("local-retired-1") is None
+        assert secondary_db.runtime.retired_session("local-retired-1") is True
+
+        retired_key = "agent:secondary:local:dm:local-retired-1"
+        live_key = "agent:main:telegram:dm:live-1"
+        seed_session(root_db, "sid_live", "telegram", session_key=live_key)
+
+        mirror_path = sessions_dir / "sessions.json"
+        mirror_path.write_text(
+            json.dumps(
+                {
+                    retired_key: _make_entry(retired_key, "local-retired-1").to_dict(),
+                    live_key: _make_entry(live_key, "sid_live").to_dict(),
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        cfg = GatewayConfig(sessions_dir=sessions_dir, write_sessions_json=False, multiplex_profiles=True)
+        store = SessionStore(sessions_dir=sessions_dir, config=cfg)
+        monkeypatch.setattr(
+            store,
+            "_persistence_for_key",
+            lambda key: secondary_db if key == retired_key else root_db,
+        )
+        store._ensure_loaded()
+        assert retired_key not in store._entries
+        assert live_key in store._entries
+        mirror_after = json.loads(mirror_path.read_text(encoding="utf-8"))
+        assert retired_key not in mirror_after
+        assert live_key in mirror_after
+
+        # Pass 2: retired_key is permanently gone from both state.db and sessions.json.
+        store2 = SessionStore(sessions_dir=sessions_dir, config=cfg)
+        monkeypatch.setattr(
+            store2,
+            "_persistence_for_key",
+            lambda key: secondary_db if key == retired_key else root_db,
+        )
+        store2._ensure_loaded()
+        assert retired_key not in store2._entries
+        assert live_key in store2._entries
+        store.close_all_db_handles()
+        store2.close_all_db_handles()
+
+    def test_write_sessions_json_false_prune_old_entries_strips_existing_mirror(
+        self, tmp_path, monkeypatch
+    ):
+        """Sibling drop path: ``prune_old_entries`` with ``write_sessions_json=False`` strips
+        dropped keys from an existing ``sessions.json`` so the next restart does not resurrect them."""
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        sessions_dir = tmp_path / "sessions"
+        sessions_dir.mkdir()
+        now = datetime.now()
+        old_entry = SessionEntry(
+            session_key="agent:main:telegram:dm:old",
+            session_id="sid_old",
+            created_at=now - timedelta(days=200),
+            updated_at=now - timedelta(days=120),
+            platform=Platform.TELEGRAM,
+            chat_type="dm",
+        )
+        fresh_entry = SessionEntry(
+            session_key="agent:main:telegram:dm:fresh",
+            session_id="sid_fresh",
+            created_at=now - timedelta(days=5),
+            updated_at=now - timedelta(days=1),
+            platform=Platform.TELEGRAM,
+            chat_type="dm",
+        )
+        mirror_path = sessions_dir / "sessions.json"
+        mirror_path.write_text(
+            json.dumps({old_entry.session_key: old_entry.to_dict(), fresh_entry.session_key: fresh_entry.to_dict()}),
+            encoding="utf-8",
+        )
+
+        cfg = GatewayConfig(sessions_dir=sessions_dir, write_sessions_json=False)
+        store = SessionStore(sessions_dir=sessions_dir, config=cfg)
+        assert store.prune_old_entries(max_age_days=30) == 1
+        store.close_all_db_handles()
+
+        mirror_after = json.loads(mirror_path.read_text(encoding="utf-8"))
+        assert old_entry.session_key not in mirror_after
+        assert fresh_entry.session_key in mirror_after
+
+        restarted = SessionStore(sessions_dir=sessions_dir, config=cfg)
+        restarted._ensure_loaded()
+        assert old_entry.session_key not in restarted._entries
+        assert fresh_entry.session_key in restarted._entries
+        restarted.close_all_db_handles()
