@@ -373,10 +373,15 @@ class SessionLifecycleMixin(SessionStoreHost):
             # A held route (platform not registered yet) expires on the same clock, or it outlives every peer.
             removed_keys += [key for key, data in held.items()
                              if key not in self._entries and _idle(key, _held_row_entry(data))]
+            removed_routes = {
+                key: (self._entries[key].session_id if key in self._entries else held[key].get("session_id"))
+                for key in removed_keys
+            }
             self._state.drop_routes_locked(removed_keys)
             save = self._routing_save_locked() if removed_keys else None
         if save is not None:
             self._persist_routing_data(*save)
+            self._cleanup_mirror_routes(removed_routes)
             self._ensure_loaded()  # a fallback-only load reconciles now: state.db drops the routes too
         if removed_keys:
             logger.info("SessionStore pruned %d entries older than %d days",

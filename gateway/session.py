@@ -1351,6 +1351,10 @@ class SessionStore(
                 raise ValueError(
                     f"profile routing collision while renaming {old!r} to {new!r}: "
                     f"{collisions[0]!r} already exists")
+            moved_old_routes = {
+                **{key: self._entries[key].session_id for key in moving},
+                **{key: held[key].get("session_id") for key in moving_held},
+            }
             for key in moving:
                 new_key = new_ns + key[len(old_ns):]
                 entry = self._entries.pop(key)
@@ -1368,6 +1372,7 @@ class SessionStore(
             save = self._routing_save_locked(*(new_ns + key[len(old_ns):] for key in moving)) if moving or moving_held else None
         if save is not None:
             self._persist_routing_data(*save)
+            self._cleanup_mirror_routes(moved_old_routes)
         return len(moving) + len(moving_held)
 
     def purge_profile_routing(self, profile: str) -> int:
@@ -1387,10 +1392,15 @@ class SessionStore(
             held = self._state.unparsed_routes
             dropped = [key for key in self._entries if key.startswith(ns)]
             dropped += [key for key in held if key.startswith(ns) and key not in self._entries]
+            dropped_routes = {
+                key: (self._entries[key].session_id if key in self._entries else held[key].get("session_id"))
+                for key in dropped
+            }
             self._state.drop_routes_locked(dropped)
             save = self._routing_save_locked() if dropped else None
         if save is not None:
             self._persist_routing_data(*save)
+            self._cleanup_mirror_routes(dropped_routes)
         return len(dropped)
 
     def remove_by_session_id(self, session_id: str) -> int:
@@ -1415,6 +1425,7 @@ class SessionStore(
                 save = self._routing_save_locked()
         if save is not None:
             self._persist_routing_data(*save)
+            self._cleanup_mirror_routes({key: session_id for key in dropped})
         if dropped:
             logger.info("SessionStore removed %d routing entr%s for deleted session %s",
                         len(dropped), "y" if len(dropped) == 1 else "ies", session_id)
@@ -1432,6 +1443,7 @@ class SessionStore(
             self._state.drop_routes_locked([session_key])
             save = self._routing_save_locked()
         self._persist_routing_data(*save)
+        self._cleanup_mirror_routes({session_key: session_id})
         return True
 
     def restore_route(self, entry: SessionEntry, *, expected_session_id: str) -> bool:
