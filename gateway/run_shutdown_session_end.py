@@ -64,8 +64,15 @@ class GatewaySessionEndMixin:
 
         def _call() -> None:
             from hermes_cli.lifecycle import finalize_session, session_end_messages
-            messages.extend(session_end_messages(
-                finalize_session(session_id=session_id, platform=platform, reason=reason, **extra)))
+            try:
+                messages.extend(session_end_messages(
+                    finalize_session(session_id=session_id, platform=platform, reason=reason, **extra)))
+            finally:
+                # Managed-worker turns keep background jobs between turns and hand them on only
+                # through the checkpoint, so no AIAgent.close here matches them. Reap what an
+                # ended session left running (never persist_on_release, never still-open rows).
+                from terminal_backends.process_registry import process_registry
+                process_registry.reap_ended_session_jobs()
 
         try:
             await asyncio.wait_for(

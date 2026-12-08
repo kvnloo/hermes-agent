@@ -668,8 +668,16 @@ def _teardown_session(session: dict | None, *, end_reason: str = "tui_close") ->
     # agent.close() → shutdown_memory_provider reads the provider's config/credentials at call time; same
     # scope rule as _finalize_session (every caller here is an unscoped reaper/atexit/pool thread).
     with contextlib.suppress(Exception), _session_profile_runtime_scope(session):
-        if hasattr(agent := session.get("agent"), "close"):
-            agent.close()
+        try:
+            if hasattr(agent := session.get("agent"), "close"):
+                agent.close()
+        finally:
+            # agent.close() kills only the jobs its own turns started. Managed-worker turns hand theirs
+            # on through the checkpoint, so reap whatever an ended session left running — never a
+            # persist_on_release job, never one whose row is still open (the row decides).
+            if not session.get("_lease_taken_over"):
+                from terminal_backends.process_registry import process_registry
+                process_registry.reap_ended_session_jobs()
 
 
 def _attach_worker(sid: str, session: dict, worker) -> None:
