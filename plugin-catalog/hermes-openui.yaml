@@ -1,0 +1,22 @@
+name: hermes-openui
+repo: https://github.com/kvnloo/hermes-openui
+sha: a1c453ca1aeb55f12d5be7457bafb73ff7d67965
+title: Hermes OpenUI
+description: "Compact OpenUI Lang response cards rendered inline in the Hermes Desktop transcript. Choose a follow-up or submit a short note in the chat that owns the card; the assistant includes a complete plain-text answer for the TUI and messaging. Ships the openui_card tool and the hermes-openui:reply-card skill. Disclosure — encodes card data into inline transcript directives and submits explicit user actions through the Desktop composer as ordinary chat messages; no network calls, no account sign-in, no telemetry, no credentials, no tool override, no shell commands, no background processes, and no eval of generated JavaScript. GPL-3.0; bundles the Ephemeral UI card shell and theme (GPL-3.0), the Glide static program gate (MIT), and OpenUI Lang (MIT)."
+maintainer: kvnloo
+tier: community
+category: desktop
+requires_hermes: ">=0.23.5"
+version: "0.1.0"
+docs_url: https://github.com/kvnloo/hermes-openui/blob/a1c453ca1aeb55f12d5be7457bafb73ff7d67965/README.md
+image: https://raw.githubusercontent.com/kvnloo/hermes-openui/a1c453ca1aeb55f12d5be7457bafb73ff7d67965/docs/proof/desktop.png
+screenshots:
+  - https://raw.githubusercontent.com/kvnloo/hermes-openui/a1c453ca1aeb55f12d5be7457bafb73ff7d67965/docs/proof/desktop.png
+readme: true
+platforms: []
+capabilities:
+  provides_tools:
+    - openui_card
+  provides_hooks: []
+  provides_middleware: []
+  requires_env: []
