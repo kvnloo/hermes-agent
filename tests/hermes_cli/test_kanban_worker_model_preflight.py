@@ -535,3 +535,44 @@ def test_a_providers_own_base_url_override_decides_locality(provider, env_var, u
     monkeypatch.setenv(env_var, url)
     monkeypatch.setattr(models, "get_default_model_for_provider", lambda name: "cloud-model")
     assert task_model(_card(), {"model": {"provider": provider}}) == expected
+
+
+def test_worker_pin_resolves_dynamic_routing_spec_and_fails_open(tmp_path, monkeypatch):
+    """``kanban.worker_model: routing:<tier>|<fallback>`` queries local routing_core without network I/O
+    and fails open to the declared fallback when unavailable or disabled."""
+    import sys
+    from hermes_cli.kanban_worker_preflight import task_model, worker_pin
+
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "routing_core.py").write_text(
+        "def pick(tier, public=False):\n"
+        "    return {'model': f'routed-{tier}', 'provider': 'openai-codex', 'reasoning_effort': 'medium'}\n"
+        "def pick_kind(kind, public=False):\n"
+        "    return {'model': f'kind-{kind}', 'provider': 'claude-subscription-directsdk-experimental', 'reasoning_effort': 'low'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HERMES_ROUTING_TOOLS_DIR", str(tools))
+    monkeypatch.delenv("HERMES_KANBAN_ROUTING_PICK", raising=False)
+    monkeypatch.delitem(sys.modules, "routing_core", raising=False)
+
+    cfg = {"kanban": {"worker_model": "routing:standard|claude-sonnet-5-5", "worker_provider": "fallback-prov"}}
+    assert worker_pin(cfg) == {"model": "routed-standard", "provider": "openai-codex", "reasoning": "medium"}
+    assert task_model(_card(), cfg) == ("routed-standard", False)
+
+    cfg_kind = {"kanban": {"worker_model": "routing:kind:public_scout|claude-haiku-5-5"}}
+    assert worker_pin(cfg_kind) == {
+        "model": "kind-public_scout",
+        "provider": "claude-subscription-directsdk-experimental",
+        "reasoning": "low",
+    }
+
+    # Explicit rollback env var fails open cleanly to fallback model + provider
+    monkeypatch.setenv("HERMES_KANBAN_ROUTING_PICK", "0")
+    assert worker_pin(cfg) == {"model": "claude-sonnet-5-5", "provider": "fallback-prov"}
+
+    # Missing tools dir fails open cleanly
+    monkeypatch.setenv("HERMES_KANBAN_ROUTING_PICK", "1")
+    monkeypatch.setenv("HERMES_ROUTING_TOOLS_DIR", str(tmp_path / "missing"))
+    assert worker_pin(cfg) == {"model": "claude-sonnet-5-5", "provider": "fallback-prov"}
+

@@ -1,21 +1,87 @@
 """A claimed card's model, resolved once for the dispatcher's pre-spawn refusal and the owner's launch
 policy, and the refusal itself. Imports no gateway runner: the dispatcher reads config only."""
 import logging
+import os
+import sys
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+_ROUTING_PREFIX = 'routing:'
+_DEFAULT_ROUTING_TOOLS = Path('~/workspace/repos/home/tools')
+
+
+def _resolve_routing_pin(spec: str, fallback_provider: str = '', fallback_reasoning: str = '') -> dict:
+    """Resolve ``routing:<tier>[|<fallback_model>]`` or ``routing:kind:<kind>[|<fallback_model>]``
+    via the local ``routing_core`` ledger without network I/O; always fails open to the fallback."""
+    body = spec[len(_ROUTING_PREFIX):].strip()
+    target, _, fallback = body.partition('|')
+    target = target.strip()
+    fallback = fallback.strip()
+    fallback_pin = {'model': fallback} if fallback else {}
+    if fallback_pin and fallback_provider:
+        fallback_pin['provider'] = fallback_provider
+    if fallback_pin and fallback_reasoning:
+        fallback_pin['reasoning'] = fallback_reasoning
+
+    if os.environ.get('HERMES_KANBAN_ROUTING_PICK', '1').strip().lower() in ('0', 'false', 'no', 'off'):
+        return fallback_pin
+
+    tools_dir = Path(os.path.expanduser(
+        os.environ.get('HERMES_ROUTING_TOOLS_DIR') or str(_DEFAULT_ROUTING_TOOLS)
+    ))
+    if not target or not (tools_dir / 'routing_core.py').is_file():
+        return fallback_pin
+
+    try:
+        tools_str = str(tools_dir)
+        if tools_str not in sys.path:
+            sys.path.insert(0, tools_str)
+        import routing_core as rc  # type: ignore[import-not-found]
+        if target.startswith('kind:'):
+            kind = target[len('kind:'):].strip()
+            route = rc.pick_kind(kind, public=False)
+        else:
+            route = rc.pick(target, public=False)
+        model = str((route or {}).get('model') or '').strip()
+        if not model or model == 'inherit':
+            return fallback_pin
+        pin = {'model': model}
+        prov = str((route or {}).get('provider') or '').strip()
+        if prov and prov not in ('inherit', 'custom'):
+            pin['provider'] = prov
+        elif fallback_provider:
+            pin['provider'] = fallback_provider
+        effort = str((route or {}).get('reasoning_effort') or '').strip()
+        if effort and effort != '-':
+            pin['reasoning'] = effort
+        elif fallback_reasoning:
+            pin['reasoning'] = fallback_reasoning
+        return pin
+    except Exception as exc:
+        logger.debug('kanban worker routing_core lookup failed for %r; falling back: %s', spec, exc)
+        return fallback_pin
 
 
 def worker_pin(config) -> dict:
     """The profile's card-worker route: ``kanban.worker_model`` with its optional ``worker_provider`` and
     ``worker_reasoning_effort``, as launch params (``model``/``provider``/``reasoning``). Empty when no
-    worker model is set. It pins cards without their own ``--model`` and leaves ``model.default`` (the
-    profile's chat model) alone."""
+    worker model is set. Supports dynamic ``routing:<tier>|<fallback>`` pins via ``routing_core`` while
+    leaving ``model.default`` (the profile's chat model) alone."""
     block = config.get('kanban') if isinstance(config, dict) else None
     block = block if isinstance(block, dict) else {}
     named = {name: block.get(key) for name, key in (
         ('model', 'worker_model'), ('provider', 'worker_provider'), ('reasoning', 'worker_reasoning_effort'))}
     pin = {name: value.strip() for name, value in named.items() if isinstance(value, str) and value.strip()}
-    return pin if 'model' in pin else {}
+    if 'model' not in pin:
+        return {}
+    if pin['model'].startswith(_ROUTING_PREFIX):
+        return _resolve_routing_pin(
+            pin['model'],
+            fallback_provider=pin.get('provider', ''),
+            fallback_reasoning=pin.get('reasoning', ''),
+        )
+    return pin
 
 
 def task_model(task, config) -> tuple[str, bool]:
