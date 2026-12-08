@@ -9,6 +9,7 @@ records and arguments is the order argparse renders in ``--help``.
 from __future__ import annotations
 
 import argparse
+import re
 
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_dispatch as kbd
@@ -74,8 +75,39 @@ def _triage_sweep_args(verb: str, Verb: str, noun: str):
     )
 
 
+_TASK_ID_SHAPE = re.compile(r"t_[0-9a-f]{4,}")
+
+
+class _BulkIdsAction(argparse.Action):
+    """Split greedy ``--ids`` tokens at the first non-task-id so trailing reason words are kept.
+
+    ``argparse`` with ``nargs="+"`` consumes trailing positional reason tokens after ``--ids``
+    (e.g. ``schedule t_a --ids t_b t_c "why"``), which leaves ``reason`` empty and attempts to
+    treat the reason words as task ids. Tokens from the first non-task-id onward are stashed on
+    ``namespace._bulk_reason_tail`` and appended to ``args.reason`` in ``kanban_command``.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        items = list(values or []) if isinstance(values, (list, tuple)) else ([values] if values else [])
+        cut = next((i for i, v in enumerate(items) if not _TASK_ID_SHAPE.fullmatch(str(v))), len(items))
+        ids, tail = items[:cut], items[cut:]
+        if not ids:
+            parser.error(f"{option_string} needs at least one task id (t_<hex>); got {tail[0]!r}")
+        existing = list(getattr(namespace, self.dest, None) or [])
+        setattr(namespace, self.dest, existing + ids)
+        if tail:
+            # argparse fills the positional ``reason`` after this runs; kanban_command merges it.
+            existing_tail = list(getattr(namespace, "_bulk_reason_tail", None) or [])
+            namespace._bulk_reason_tail = existing_tail + tail
+
+
 def _bulk_ids(verb: str):
-    return _arg("--ids", nargs="+", help=f"Additional task ids to {verb} with the same reason (bulk mode)")
+    return _arg(
+        "--ids",
+        nargs="+",
+        action=_BulkIdsAction,
+        help=f"Additional task ids to {verb} with the same reason (bulk mode)",
+    )
 
 
 _TASK_ID = _arg("task_id")
