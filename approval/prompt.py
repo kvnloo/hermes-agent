@@ -253,7 +253,7 @@ def _present_with_selected_transport(*, command: str, description: str, pattern_
     return _attempt(name, result.choice, result.failure, fallback)
 
 
-def _transport_choice(attempt: dict, *, pattern_key: str, description: str):
+def _transport_choice(attempt: dict, *, pattern_key: str, description: str, noun: str = "command"):
     """Interpret a ``_present_with_selected_transport`` attempt into
     ``(choice, denied_result)``: both None when the built-in surfaces should run
     (no transport selected, or a failure with the explicit builtin fallback); a
@@ -268,12 +268,12 @@ def _transport_choice(attempt: dict, *, pattern_key: str, description: str):
                        attempt.get("name"), failure)
         return None, None
     from approval import gate as _a
-    breaker_addendum = _a._denial_breaker_addendum(_ctx.get_current_session_key())
+    breaker_addendum = "" if noun == "action" else _a._denial_breaker_addendum(_ctx.get_current_session_key())
     return None, _a._denied(
         f"BLOCKED: Selected approval transport failed ({failure}); the user "
-        "has NOT consented to this action. Do NOT retry this command or "
+        f"has NOT consented to this action. Do NOT retry this {noun} or "
         f"attempt the same outcome through another route.{breaker_addendum}",
-        pattern_key=pattern_key, description=description, outcome=f"transport_{failure}",
+        pattern_key=pattern_key, description=description, outcome=f"transport_{failure}", noun=noun,
     )
 
 
