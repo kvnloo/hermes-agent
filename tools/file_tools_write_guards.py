@@ -271,6 +271,32 @@ _APPROVAL_UNAVAILABLE = "requires approval but the approval subsystem is unavail
 _NO_HUMAN = "requires approval but no interactive user or gateway is present to approve it."
 
 
+_FALLBACK_TO_BUILTIN = object()
+
+
+def _try_protected_instruction_transport(approval_prompt, *, display: str, description: str, session_key: str,
+                                         surface: str, blocked: str, timed_out: str, denied: str):
+    """Present a one-shot protected-instruction write through the selected approval transport.
+
+    Returns ``None`` on an exact ``"once"`` approval, an error string on denial/failure, or
+    ``_FALLBACK_TO_BUILTIN`` when no transport is selected or explicit builtin fallback applies.
+    """
+    attempt = approval_prompt._present_with_selected_transport(
+        command=display, description=description, pattern_key="protected_instruction_file",
+        pattern_keys=["protected_instruction_file"], session_key=session_key,
+        surface=surface, allow_session=False, allow_permanent=False,
+    )
+    choice, transport_denied = approval_prompt._transport_choice(
+        attempt, pattern_key="protected_instruction_file", description=description, noun="action",
+    )
+    if transport_denied is not None:
+        return blocked.format(why=f"Selected approval transport failed ({attempt.get('failure')}).")
+    if choice is None:
+        return _FALLBACK_TO_BUILTIN
+    # Protected writes are strictly one-operation; never honor wider scopes or persist grants.
+    return None if choice == "once" else (timed_out if choice == "timeout" else denied)
+
+
 def _request_protected_instruction_approval(reasons: list[str], task_id: str = "default") -> str | None:
     """Ask the human to approve a write to protected instruction file(s); ``None`` when approved.
 
@@ -294,17 +320,36 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
 
     try:
         import approval.gate as _approval
-        from approval.context import _fire_approval_hook, get_current_session_key
+        from approval import context as _approval_context, prompt as _approval_prompt  # health: allow PLC0415 -- lazy import avoids approval config I/O at file_tools import time and fails closed if approval subsystem is unavailable
         from approval.gateway_wait import _await_gateway_decision
-        from approval.prompt import prompt_dangerous_approval
     except Exception:
         return blocked.format(why=_APPROVAL_UNAVAILABLE)
+
+    if detached_fork_origin():
+        return blocked.format(why="requires approval, but a background task cannot ask the user.")
 
     # Gateway surface: block on the button round-trip when a notify callback
     # is registered for this session, or a background child's lease carries one
     # past its parent turn (#133514). One-operation only — no scope buttons.
-    session_key = get_current_session_key()
+    session_key = _approval_context.get_current_session_key()
     notify_cb = _approval._gateway_notify_cb(session_key)
+    callback, is_cli, is_gateway, is_ask = _approval._presence()
+    # Cron, -q, and notifier-blind unattended platforms fail closed before any transport or prompt;
+    # a truly headless process with no human channel also fails closed immediately.
+    if (_approval_context._no_user_can_answer() and not is_ask) or (
+        notify_cb is None and callback is None and not (is_cli or is_gateway or is_ask)
+    ):
+        return blocked.format(why=_NO_HUMAN)
+
+    transport_surface = (
+        _approval_context.gateway_approval_surface() if (notify_cb is not None or is_gateway or is_ask) else "cli"
+    )
+    transport_result = _try_protected_instruction_transport(
+        _approval_prompt, display=display, description=description, session_key=session_key,
+        surface=transport_surface, blocked=blocked, timed_out=timed_out, denied=denied,
+    )
+    if transport_result is not _FALLBACK_TO_BUILTIN:
+        return transport_result
 
     if notify_cb is not None:
         approval_data = {
@@ -321,29 +366,18 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
             return blocked.format(why=f"approval was withdrawn before the user answered ({decision['cancelled']}).")
         choice, timed = decision.get("choice"), not decision.get("resolved")
     else:
-        # CLI surface: per-thread approval callback (prompt_toolkit panel).
-        try:
-            from tools.terminal_tool import _get_approval_callback
-            callback = _get_approval_callback()
-        except Exception:
-            callback = None
         if callback is None:
             # No human channel (script, cron, background thread): fail closed —
             # auto-approving here would recreate the persistence vector.
-            return blocked.format(why=_NO_HUMAN)
-        # -q (every kanban worker), cron and unattended platforms can have a callback registered that nobody
-        # answers: fail closed now, and never auto-approve, whatever approvals.<context>_mode says.
-        from approval.context import _no_user_can_answer
-        if _no_user_can_answer():
             return blocked.format(why=_NO_HUMAN)
         # Same observer payload as the gateway branch (#131876), fired like the
         # dangerous-command CLI prompt in approval/gate.py.
         hook_kwargs = dict(command=display, description=description, pattern_key="protected_instruction_file",
                            pattern_keys=["protected_instruction_file"], session_key=session_key, surface="cli")
-        _fire_approval_hook("pre_approval_request", **hook_kwargs)
-        choice = prompt_dangerous_approval(
+        _approval_context._fire_approval_hook("pre_approval_request", **hook_kwargs)
+        choice = _approval_prompt.prompt_dangerous_approval(
             display, description, allow_permanent=False, allow_session=False, approval_callback=callback)
-        _fire_approval_hook("post_approval_response", **hook_kwargs, choice=choice)
+        _approval_context._fire_approval_hook("post_approval_response", **hook_kwargs, choice=choice)
         if choice == "cancelled":
             return blocked.format(why="approval prompt could not be delivered or was not answered "
                                       f"({getattr(choice, 'cause', 'no answer')}).")

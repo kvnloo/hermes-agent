@@ -1015,14 +1015,20 @@ _EXECUTE_CODE_GATE = _GateSpec(
     ),
     smart_log="Smart approval: auto-approved execute_code for session {session_key}",
 )
-# Plugin-escalated tool calls / protected writes: no transport, no breaker,
-# no user_approved marker (parity with the historical gate).
+# Plugin-escalated tool calls / protected writes: no breaker, no user_approved
+# marker, but a selected approval transport applies like every other gate — an
+# operator routing approvals to an external transport must not miss plugin-required
+# or write-gate escalations (#133946).
 _ACTION_GATE = _GateSpec(
-    noun="action", transport=False, user_approved=False, redact_cli=False, pending_keys=False,
+    noun="action", transport=True, user_approved=False, redact_cli=False, pending_keys=False,
     notify_failed="BLOCKED: Failed to send approval request to user. Do NOT retry.",
     gateway_refused="BLOCKED: Action {reason}.{reason_addendum}" + _STOP_ACTION
                     + "{timeout_addendum}",
-    transport_denied="",
+    transport_denied=(
+        "BLOCKED: User denied this action through the selected approval "
+        "transport. The user has NOT consented to this action. Do NOT retry or "
+        "attempt the same outcome through another route."
+    ),
     cli_timeout="BLOCKED: Action timed out without user response." + _STOP_ACTION
                 + " Silence is not consent.",
     cli_denied=(
@@ -1077,6 +1083,28 @@ def _human_decision(spec: _GateSpec, *, description: str, pattern_key: str, **as
         return _denied(_FORK_DENIED.format(description=description), pattern_key=pattern_key,
                        description=description, outcome="blocked", noun=spec.noun)
     return _ask_human(spec, description=description, pattern_key=pattern_key, **ask)
+
+
+def _ask_via_transport(spec: _GateSpec, *, command: str, description: str, pattern_key: str,
+                       pattern_keys: list[str], session_key: str, one_shot: bool,
+                       allow_permanent: bool, is_gateway: bool, is_ask: bool,
+                       deny, grant) -> dict | None:
+    """Try the selected plugin transport; return a decision dict, or None to use builtin surfaces."""
+    attempt = _present_with_selected_transport(
+        command=command, description=description, pattern_key=pattern_key, pattern_keys=pattern_keys,
+        session_key=session_key, allow_session=not one_shot, allow_permanent=allow_permanent,
+        surface=approval_context.gateway_approval_surface() if (is_gateway or is_ask) else "cli",
+    )
+    choice, denied = _transport_choice(attempt, pattern_key=pattern_key, description=description, noun=spec.noun)
+    if denied is not None:
+        return denied
+    if choice is None:
+        return None
+    if choice == "deny":
+        if "{breaker}" in spec.transport_denied:
+            _record_denial(session_key)
+        return deny(spec.transport_denied, "denied")
+    return grant(choice)
 
 
 def _ask_human(spec: _GateSpec, *, command: str, description: str,
@@ -1139,19 +1167,14 @@ def _ask_human(spec: _GateSpec, *, command: str, description: str,
         return _approved()
 
     if spec.transport:
-        attempt = _present_with_selected_transport(
-            command=command, description=description, pattern_key=pattern_key, pattern_keys=pattern_keys,
-            session_key=session_key, allow_session=not one_shot, allow_permanent=allow_permanent,
-            surface=approval_context.gateway_approval_surface() if (is_gateway or is_ask) else "cli",
+        transport_result = _ask_via_transport(
+            spec, command=command, description=description, pattern_key=pattern_key,
+            pattern_keys=pattern_keys, session_key=session_key, one_shot=one_shot,
+            allow_permanent=allow_permanent, is_gateway=is_gateway, is_ask=is_ask,
+            deny=deny, grant=grant,
         )
-        choice, denied = _transport_choice(attempt, pattern_key=pattern_key, description=description)
-        if denied is not None:
-            return denied
-        if choice is not None:
-            if choice == "deny":
-                _record_denial(session_key)
-                return deny(spec.transport_denied, "denied")
-            return grant(choice)
+        if transport_result is not None:
+            return transport_result
 
     # Gateway/async approval: block the agent thread until /approve or /deny, mirroring the CLI's synchronous input()
     # flow. The agent never sees "approval_required" here — it gets output or a definitive BLOCKED.
