@@ -195,6 +195,10 @@ _HERMES_BEHAVIORAL_VARS = frozenset({
     "HERMES_KANBAN_RUN_ID",
     "HERMES_KANBAN_CLAIM_LOCK",
     "HERMES_KANBAN_DISPATCH_IN_GATEWAY",
+    # pre_llm_call turn-inject cap (hermes_cli.turn_inject_cap): a developer's
+    # policy path or opt-out must not change hook-result assertions.
+    "HERMES_PROMPT_BUDGET_POLICY",
+    "HERMES_TURN_INJECT_CAP",
     # Pytest is routinely launched from a delegated worker.  The worker
     # lineage marker must not make parent-state tests run as delegated
     # children; tests that exercise child behavior set it explicitly.

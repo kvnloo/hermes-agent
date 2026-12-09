@@ -46,6 +46,8 @@ class PluginRegistration:
     # Staged change applied only once the plugin's load succeeded (``_publish_staged_registrations``); a failed
     # or timed-out load disposes the handle first, so the change is never applied.
     publish: Optional[Callable[[], Any]] = None
+    # A hook registration's callback, so ``pre_llm_call`` turn-inject budgets attribute results to their plugin.
+    callback: Optional[Callable[..., Any]] = field(default=None, repr=False, compare=False)
     _disposed: bool = field(default=False, init=False, repr=False)
     _on_dispose: Optional[Callable[[PluginRegistration], None]] = field(default=None, init=False, repr=False)
 
@@ -207,6 +209,7 @@ class PluginLedgerMixin:
                     ledger[plugin_key] = remaining
                 else:
                     ledger.pop(plugin_key, None)
+        self._rebuild_hook_owner_snapshot()
 
     # -- dual-kind hook ownership -------------------------------------------------------------
     # A plugin dir loaded by general discovery AND as the configured memory provider calls
@@ -327,6 +330,7 @@ class PluginLedgerMixin:
             self._platform_handler_factories,
         ):
             container.clear()
+        self._rebuild_hook_owner_snapshot()
         self._context_engine = None
         with self._hook_timeout_lock:
             self._hook_running_callbacks.clear()

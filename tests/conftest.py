@@ -366,6 +366,11 @@ def _hermetic_environment(tmp_path, tmp_path_factory, monkeypatch):
     # And never let a developer-shell (or leaked child) bypass disarm the
     # guard for in-process code under test.
     monkeypatch.delenv("HERMES_STATE_DB_GUARD_BYPASS", raising=False)
+    # HOME is real, so the turn-inject cap would find the developer's default policy file
+    # and clip pre_llm_call results; tests opt back in via turn_inject_cap.DEFAULT_POLICY_PATH.
+    from hermes_cli import turn_inject_cap
+
+    monkeypatch.setattr(turn_inject_cap, "DEFAULT_POLICY_PATH", str(tmp_path / "no-prompt-budget.json"))
 
     # 3b. hermes_state computes ``DEFAULT_DB_PATH = get_hermes_home() / "state.db"``
     #     at import time. When the module is first imported at collection (any
