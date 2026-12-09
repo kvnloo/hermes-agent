@@ -418,6 +418,16 @@ def test_mutating_str_context_is_measured_once_and_returned_as_plain_str(policy_
     assert len(str(result["context"]).encode("utf-8")) <= 400  # the consumer's own str() sees the same text
 
 
+def test_falsy_non_str_contexts_are_never_injected(policy_file):  # P0-H1 follow-up
+    mgr = PluginManager()
+    _plugin(mgr, "recall", {"context": 0, "extra": 1})
+    _plugin(mgr, "northstar", {"context": []})
+    _plugin(mgr, "limitless", {"context": False})
+    results = mgr.invoke_hook("pre_llm_call", **TURN)
+    assert _joined(results) == ""
+    assert results == [{"extra": 1}]
+
+
 def test_lone_surrogates_are_normalized_and_measured(policy_file):  # P1-4
     mgr = PluginManager()
     _plugin(mgr, "recall", {"context": "\ud800" * 300})

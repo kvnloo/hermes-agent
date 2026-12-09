@@ -239,8 +239,10 @@ class TurnInjectCap:
             if result.get("action") == "block" or "context" not in result:
                 return result
             raw = result["context"]
-            if raw is None or (type(raw) is str and not raw):
-                return result  # the consumer skips it
+            if not raw:  # truthiness read once: the consumer skips falsy contexts
+                # None / "" pass as-is; any other falsy object is stripped so its truthiness or
+                # str() is never re-evaluated downstream.
+                return result if raw is None or type(raw) is str else self._with_text(result, "")
             # str() exactly once, then hand back only the normalized text that was measured: the
             # consumer's own str()/truthiness must never see the plugin's object again.
             norm = normalize(raw if isinstance(raw, str) else str(raw))
