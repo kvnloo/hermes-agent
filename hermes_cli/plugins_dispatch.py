@@ -19,6 +19,7 @@ import types
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Union
 
+from hermes_cli import turn_inject_cap
 from hermes_cli.middleware import OBSERVER_SCHEMA_VERSION
 
 logger = logging.getLogger("hermes_cli.plugins")
@@ -336,6 +337,7 @@ class PluginDispatchMixin:
         fail_closed = hook_name in _HOOK_TIMEOUT_FAIL_CLOSED_HOOKS
         skip_fails_closed = fail_closed and kwargs.get("tool_name") not in _PRE_TOOL_CALL_FAIL_OPEN_TOOLS
         timings: Optional[list[tuple[Any, float]]] = [] if hook_name in _TIMED_HOOKS else None
+        cap = turn_inject_cap.begin(hook_name, kwargs)  # pre_llm_call only; None when no policy
         for cb in callbacks:
             started = time.monotonic()
             try:
@@ -349,6 +351,8 @@ class PluginDispatchMixin:
                         continue
                 else:
                     ret = self._invoke_hook_callback(cb, kwargs)
+                if ret is not None and cap is not None:
+                    ret = cap.apply(self._turn_inject_owner(cb), ret)
                 if ret is not None:
                     results.append(ret)
             except (Exception, SystemExit) as exc:  # health: allow BLE001 -- moved from invoke_hook: plugin callbacks are untrusted; each failure is reported and isolated
@@ -614,12 +618,26 @@ class PluginDispatchMixin:
         from hermes_cli.plugins import VALID_HOOKS
 
         handle = context._track_callback("hook", hook_name, callback, self._hooks, VALID_HOOKS)
+        handle.callback = callback  # owner attribution for the pre_llm_call turn-inject cap
         if hold_stream and hook_name != STREAM_HOLDING_HOOK:
             logger.warning("Plugin '%s' set hold_stream on '%s'; only %s rewrites the reply, ignored",
                            context.manifest.name, hook_name, STREAM_HOLDING_HOOK)
         else:
             handle.hold_stream = hold_stream
         return handle
+
+    def _turn_inject_owner(self, cb: Callable) -> Optional[str]:
+        """The budget owner of a ``pre_llm_call`` callback: a shell hook's stamped script dir, else the
+        plugin key whose active ledger registration holds ``cb``; ``None`` (unregistered) otherwise."""
+        stamped = getattr(cb, "turn_inject_component", None)
+        if stamped:
+            return str(stamped)
+        with self._discovery_lock:
+            for plugin_key, owned in self._ownership_ledger.items():
+                if any(r.kind == "hook" and r.key == turn_inject_cap.HOOK_NAME and r.active
+                       and getattr(r, "callback", None) is cb for r in owned):
+                    return plugin_key
+        return None
 
     def holds_stream(self) -> bool:
         """True while a loaded plugin's ``transform_llm_output`` registration declared ``hold_stream``.
@@ -671,12 +689,15 @@ class PluginDispatchMixin:
         timeout = _resolve_hook_callback_timeout()
         use_timeout = _hook_uses_callback_timeout(hook_name, timeout)
         fail_closed = hook_name in _HOOK_TIMEOUT_FAIL_CLOSED_HOOKS
+        cap = turn_inject_cap.begin(hook_name, kwargs)  # pre_llm_call only; None when no policy
         for cb in self._hooks.get(hook_name, []):
             callback_name = getattr(cb, "__name__", repr(cb))
             try:
                 ret = cb(**self._hook_callback_kwargs(cb, kwargs))
                 if inspect.isawaitable(ret):
                     ret = await (asyncio.wait_for(ret, timeout) if use_timeout else ret)
+                if ret is not None and cap is not None:
+                    ret = cap.apply(self._turn_inject_owner(cb), ret)
                 if ret is not None:
                     results.append(ret)
             except TimeoutError:
