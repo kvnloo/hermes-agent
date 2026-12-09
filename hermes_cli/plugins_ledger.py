@@ -209,6 +209,7 @@ class PluginLedgerMixin:
                     ledger[plugin_key] = remaining
                 else:
                     ledger.pop(plugin_key, None)
+        self._rebuild_hook_owner_snapshot()
 
     # -- dual-kind hook ownership -------------------------------------------------------------
     # A plugin dir loaded by general discovery AND as the configured memory provider calls
@@ -329,6 +330,7 @@ class PluginLedgerMixin:
             self._platform_handler_factories,
         ):
             container.clear()
+        self._rebuild_hook_owner_snapshot()
         self._context_engine = None
         with self._hook_timeout_lock:
             self._hook_running_callbacks.clear()

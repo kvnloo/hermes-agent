@@ -14,7 +14,10 @@ that file exists, else the cap is a no-op (so upstream/CI without the policy is 
 explicit path that is missing, unreadable or malformed fails closed: every injection is dropped.
 While a policy is active the only opt-out is ``HERMES_TURN_INJECT_CAP=0`` (logged).
 
-Vetoes (``{"action": "block"}``), non-context dict keys and every other hook are never touched.
+The text is normalized once to a plain ``str`` (UTF-8 ``replace``) and that exact text is what is
+measured and returned, so the consumer can never re-render something larger. The 2-byte ``"\\n\\n"``
+the consumer puts between kept pieces is charged to the turn cap, so the joined context never exceeds
+it. Vetoes (``{"action": "block"}``), non-context dict keys and every other hook are never touched.
 Each clip or drop emits one structured JSON warning on this module's logger.
 """
 from __future__ import annotations
@@ -23,6 +26,7 @@ import json
 import logging
 import os
 import threading
+import weakref
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -34,6 +38,7 @@ OPT_OUT_ENV = "HERMES_TURN_INJECT_CAP"
 # Resolved at call time (tests repoint it); a missing default file means "no policy", not an error.
 DEFAULT_POLICY_PATH = "~/workspace/repos/home/policy/prompt-budget.json"
 DEFAULT_INTERACTIVE_BYTES = 600
+SEPARATOR_BYTES = len("\n\n")  # agent.turn_context joins kept pieces with a blank line
 BACKGROUND_PLATFORMS = frozenset({"cron", "subagent"})
 
 INTERACTIVE = "interactive"
@@ -104,7 +109,9 @@ def _resolve_policy_path() -> Optional[str]:
     if explicit:
         return os.path.expanduser(explicit)
     default = os.path.expanduser(DEFAULT_POLICY_PATH)
-    return default if os.path.isfile(default) else None
+    # lexists, not isfile: a dangling symlink or a directory at the default path is a broken policy
+    # (fails closed in load_policy), not "no policy configured".
+    return default if os.path.lexists(default) else None
 
 
 def load_policy() -> Optional[Policy]:
@@ -159,14 +166,41 @@ def classify_turn(kwargs: dict[str, Any]) -> str:
 
 
 def utf8_len(text: str) -> int:
-    return len(text.encode("utf-8", "replace"))
+    return len(str.encode(text, "utf-8", "replace"))
+
+
+def normalize(text: str) -> str:
+    """A plain ``str`` holding exactly what gets measured: unbound ``str.encode`` ignores subclass
+    overrides, and lone surrogates become ``?`` so the consumer's own encode sees the same bytes."""
+    return str.encode(text, "utf-8", "replace").decode("utf-8")
 
 
 def clip_utf8(text: str, max_bytes: int) -> str:
     """Longest prefix of ``text`` within ``max_bytes`` UTF-8 bytes, never splitting a code point."""
     if max_bytes <= 0:
         return ""
-    return text.encode("utf-8", "replace")[:max_bytes].decode("utf-8", "ignore")
+    return str.encode(text, "utf-8", "replace")[:max_bytes].decode("utf-8", "ignore")
+
+
+# Callbacks built by ``agent.shell_hooks``; only these may attribute themselves via the
+# ``turn_inject_component`` stamp (any other callable could set the attribute to borrow a budget).
+_shell_hook_callbacks: "weakref.WeakSet[Any]" = weakref.WeakSet()
+
+
+def mark_shell_hook_callback(cb: Any) -> Any:
+    _shell_hook_callbacks.add(cb)
+    return cb
+
+
+def stamped_component(cb: Any) -> Optional[str]:
+    """The ``turn_inject_component`` stamp, honoured only for registered shell-hook callbacks."""
+    try:
+        if cb not in _shell_hook_callbacks:
+            return None
+    except TypeError:  # unhashable / not weak-referenceable
+        return None
+    stamped = getattr(cb, "turn_inject_component", None)
+    return str(stamped) if stamped else None
 
 
 class TurnInjectCap:
@@ -176,7 +210,8 @@ class TurnInjectCap:
         self.policy = policy
         self.mode = classify_turn(kwargs)
         self.turn_cap = 0 if (self.mode == BACKGROUND or policy.error) else policy.interactive
-        self.used = 0
+        self.used = 0  # bytes of kept text plus the "\n\n" separators between kept pieces
+        self.kept_count = 0
         self.used_by_component: dict[str, int] = {}
 
     def component_cap(self, owner: Optional[str]) -> tuple[Optional[str], Optional[int]]:
@@ -201,34 +236,47 @@ class TurnInjectCap:
 
     def _apply(self, owner: Optional[str], result: Any) -> Any:
         if isinstance(result, dict):
-            if result.get("action") == "block" or not result.get("context"):
+            if result.get("action") == "block" or "context" not in result:
                 return result
-            text = str(result["context"])
+            raw = result["context"]
+            if raw is None or (type(raw) is str and not raw):
+                return result  # the consumer skips it
+            # str() exactly once, then hand back only the normalized text that was measured: the
+            # consumer's own str()/truthiness must never see the plugin's object again.
+            norm = normalize(raw if isinstance(raw, str) else str(raw))
+            if not norm:
+                return self._with_text(result, "")
         elif isinstance(result, str):
-            if not result.strip():
-                return result
-            text = result
+            norm = normalize(result)
+            if not norm.strip():
+                return norm  # the consumer skips blank strings
         else:
             return result
 
-        original = utf8_len(text)
+        original = utf8_len(norm)
         name, comp_cap = self.component_cap(owner)
-        turn_left = max(0, self.turn_cap - self.used)
+        # The consumer joins kept pieces with "\n\n": every piece after the first costs 2 more bytes.
+        sep = SEPARATOR_BYTES if self.kept_count else 0
+        turn_room = max(0, self.turn_cap - self.used)
+        turn_left = max(0, turn_room - sep)
         comp_left = 0 if comp_cap is None else max(0, comp_cap - self.used_by_component.get(name, 0))
         allowed = min(comp_left, turn_left)
-        if original <= allowed:
-            self._spend(name, original)
-            return result
+        if 0 < original <= allowed:
+            self._spend(name, original, sep)
+            return self._with_text(result, norm)
 
-        kept_text = clip_utf8(text, allowed)
+        kept_text = clip_utf8(norm, allowed)
         kept = utf8_len(kept_text)
-        self._spend(name, kept)
+        if kept:
+            self._spend(name, kept, sep)
         if self.policy.error:
             reason = "policy_malformed"
         elif comp_cap is None:
             reason = "unregistered_component"
         elif self.mode == BACKGROUND:
             reason = "background_turn"
+        elif self.kept_count and turn_room <= sep and comp_left > 0 and not kept:
+            reason = "total_cap_exhausted"
         elif comp_left <= turn_left:
             reason = "component_cap"
         else:
@@ -237,18 +285,24 @@ class TurnInjectCap:
                 "original_bytes": original, "kept_bytes": kept, "turn_mode": self.mode,
                 "action": "clip" if kept_text else "drop", "component_cap": comp_cap,
                 "turn_cap": self.turn_cap, "policy": self.policy.source})
+        return self._with_text(result, kept_text)
 
+    @staticmethod
+    def _with_text(result: Any, text: str) -> Any:
+        """``text`` in place of the original injection: a plain str, a shallow dict copy, or ``None``."""
         if isinstance(result, str):
-            return kept_text or None
-        clipped = dict(result)
-        if kept_text:
-            clipped["context"] = kept_text
+            return text or None
+        out = dict(result)
+        if text:
+            out["context"] = text
         else:
-            del clipped["context"]
-        return clipped or None
+            del out["context"]
+        return out or None
 
-    def _spend(self, name: Optional[str], nbytes: int) -> None:
-        self.used += nbytes
+    def _spend(self, name: Optional[str], nbytes: int, sep: int) -> None:
+        # The separator is charged to the turn only; component caps cover the component's own text.
+        self.used += sep + nbytes
+        self.kept_count += 1
         if name is not None:
             self.used_by_component[name] = self.used_by_component.get(name, 0) + nbytes
 

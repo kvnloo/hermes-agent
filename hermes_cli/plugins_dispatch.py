@@ -619,6 +619,8 @@ class PluginDispatchMixin:
 
         handle = context._track_callback("hook", hook_name, callback, self._hooks, VALID_HOOKS)
         handle.callback = callback  # owner attribution for the pre_llm_call turn-inject cap
+        if hook_name == turn_inject_cap.HOOK_NAME:
+            self._rebuild_hook_owner_snapshot()
         if hold_stream and hook_name != STREAM_HOLDING_HOOK:
             logger.warning("Plugin '%s' set hold_stream on '%s'; only %s rewrites the reply, ignored",
                            context.manifest.name, hook_name, STREAM_HOLDING_HOOK)
@@ -626,18 +628,33 @@ class PluginDispatchMixin:
             handle.hold_stream = hold_stream
         return handle
 
+    def _rebuild_hook_owner_snapshot(self) -> None:
+        """Republish the ``id(callback) -> (callback, registration)`` map of active ``pre_llm_call``
+        ledger registrations. Called by every ledger writer that can add or drop such a registration.
+
+        Writers serialize on the leaf ``_hook_owner_lock``, not ``_discovery_lock``: plugin
+        ``register()`` runs on a loader worker thread while the discovering thread holds
+        ``_discovery_lock`` and joins it, so taking that lock here would stall every hook-registering
+        plugin until its load timeout. The snapshot is replaced wholesale, never mutated in place, so
+        readers need no lock at all."""
+        with self._hook_owner_lock:
+            snapshot: dict[int, tuple[Callable, Any]] = {}
+            for _plugin_key, owned in list(self._ownership_ledger.items()):
+                for r in list(owned):
+                    cb = getattr(r, "callback", None)
+                    if r.kind == "hook" and r.key == turn_inject_cap.HOOK_NAME and r.active and cb is not None:
+                        snapshot.setdefault(id(cb), (cb, r))
+            self._hook_owner_snapshot = snapshot
+
     def _turn_inject_owner(self, cb: Callable) -> Optional[str]:
-        """The budget owner of a ``pre_llm_call`` callback: a shell hook's stamped script dir, else the
-        plugin key whose active ledger registration holds ``cb``; ``None`` (unregistered) otherwise."""
-        stamped = getattr(cb, "turn_inject_component", None)
-        if stamped:
-            return str(stamped)
-        with self._discovery_lock:
-            for plugin_key, owned in self._ownership_ledger.items():
-                if any(r.kind == "hook" and r.key == turn_inject_cap.HOOK_NAME and r.active
-                       and r.callback is cb for r in owned):
-                    return plugin_key
-        return None
+        """The budget owner of a ``pre_llm_call`` callback: the plugin key whose active ledger
+        registration holds ``cb``; else, for a callback built by ``agent.shell_hooks`` only, its
+        stamped script dir; ``None`` (unregistered, 0 B) otherwise. Lock-free: it runs on every turn,
+        including from ``ainvoke_hook`` on the event loop, and must never wait out a discovery sweep."""
+        entry = self._hook_owner_snapshot.get(id(cb))
+        if entry is not None and entry[0] is cb and entry[1].active:
+            return entry[1].plugin_key
+        return turn_inject_cap.stamped_component(cb)
 
     def holds_stream(self) -> bool:
         """True while a loaded plugin's ``transform_llm_output`` registration declared ``hold_stream``.

@@ -340,6 +340,10 @@ class PluginManager(PluginLoaderMixin, PluginDispatchMixin, PluginLedgerMixin):
         # process-global is guarded by the identity checks. TODO(#64178): extend explicit profile keying to
         # any remaining process-global slots when the symmetric force-reload lands.
         self._ownership_ledger: dict[str, list[PluginRegistration]] = {}
+        # Lock-free read view of the ledger's pre_llm_call hooks for the turn-inject cap (see
+        # PluginDispatchMixin._rebuild_hook_owner_snapshot); replaced wholesale under the leaf lock.
+        self._hook_owner_snapshot: dict[int, tuple[Callable, PluginRegistration]] = {}
+        self._hook_owner_lock = threading.Lock()
         self._registration_order: list[PluginRegistration] = []
         # Force re-discovery drains this via _evict_stale_persistent_registrations(): entries whose plugin
         # re-registered the same (kind, key) are kept (the upsert rotated them in place), the rest are

@@ -193,11 +193,12 @@ def test_shell_hook_attributed_by_script_directory(policy_file, monkeypatch):
     assert real.turn_inject_component == "recall"
     assert shell_hooks._script_component("/opt/h/northstar/run.sh") == "northstar"
 
-    def fake(**kwargs):
-        return {"context": "s" * 450}
-    fake.turn_inject_component = real.turn_inject_component
+    # The real shell-hook closure (only those may use the stamp), with the subprocess stubbed out.
+    monkeypatch.setattr(shell_hooks, "_spawn", lambda spec, payload: {})
+    monkeypatch.setattr(shell_hooks, "_evaluate_result", lambda spec, out: {"context": "s" * 450})
     mgr = PluginManager()
-    mgr._hooks.setdefault("pre_llm_call", []).append(fake)
+    mgr._hooks.setdefault("pre_llm_call", []).append(real)
+    assert mgr._turn_inject_owner(real) == "recall"
     assert _contexts(mgr.invoke_hook("pre_llm_call", **TURN)) == ["s" * 400]
 
 
@@ -222,13 +223,14 @@ def test_clip_handles_zero_and_lone_surrogate():
 def test_clip_to_min_of_component_and_remaining_turn(policy_file, caplog):
     mgr = PluginManager()
     _plugin(mgr, "northstar", {"context": "n" * 350})  # 350 of 600 turn budget
-    _plugin(mgr, "recall", {"context": "€" * 200})  # comp 400, turn left 250 -> 250 -> 83 chars (249 B)
+    # comp 400, turn left 600 - 350 - 2 ("\n\n" separator) = 248 -> 82 chars (246 B)
+    _plugin(mgr, "recall", {"context": "€" * 200})
     with caplog.at_level(logging.WARNING, logger=cap_mod.__name__):
         results = mgr.invoke_hook("pre_llm_call", **TURN)
-    assert _contexts(results) == ["n" * 350, "€" * 83]
+    assert _contexts(results) == ["n" * 350, "€" * 82]
     (event,) = _audits(caplog)
     assert event["plugin"] == "recall" and event["reason"] == "turn_cap"
-    assert event["original_bytes"] == 600 and event["kept_bytes"] == 249 and event["action"] == "clip"
+    assert event["original_bytes"] == 600 and event["kept_bytes"] == 246 and event["action"] == "clip"
 
 
 def test_component_cap_binds_before_turn_cap(policy_file, caplog):
@@ -247,9 +249,10 @@ def test_cumulative_multi_plugin_total_capped_at_600(policy_file, caplog):
     _plugin(mgr, "recall", {"context": "c" * 300})
     with caplog.at_level(logging.WARNING, logger=cap_mod.__name__):
         results = mgr.invoke_hook("pre_llm_call", **TURN)
-    assert _contexts(results) == ["a" * 300, "b" * 300]
-    assert sum(len(c.encode()) for c in _contexts(results)) == 600
-    assert [(e["plugin"], e["reason"], e["kept_bytes"]) for e in _audits(caplog)] == [("recall", "turn_cap", 0)]
+    assert _contexts(results) == ["a" * 300, "b" * 298]
+    assert len(_joined(results).encode()) == 600  # 300 + "\n\n" + 298
+    assert [(e["plugin"], e["reason"], e["kept_bytes"]) for e in _audits(caplog)] == [
+        ("limitless", "turn_cap", 298), ("recall", "total_cap_exhausted", 0)]
 
 
 def test_component_cap_is_shared_across_repeated_injections(policy_file):
@@ -358,7 +361,7 @@ def test_ainvoke_hook_enforces_the_same_cap(policy_file, caplog):
     _plugin(mgr, "mystery", "c")
     with caplog.at_level(logging.WARNING, logger=cap_mod.__name__):
         results = asyncio.run(mgr.ainvoke_hook("pre_llm_call", **TURN))
-    assert _contexts(results) == ["a" * 500, "b" * 100]
+    assert _contexts(results) == ["a" * 500, "b" * 98]  # 500 + "\n\n" + 98 = 600
     assert {e["plugin"] for e in _audits(caplog)} == {"limitless", "mystery"}
 
 
@@ -371,3 +374,144 @@ def test_unloaded_plugin_loses_attribution(policy_file):
     assert mgr._turn_inject_owner(cb) == "northstar"
     handle.dispose()
     assert mgr._turn_inject_owner(cb) is None
+
+
+# ── red-team regressions (PR #911 audit) ───────────────────────────────────────────────────────
+
+def _joined(results):
+    """What ``agent.turn_context`` injects: non-empty pieces joined by a blank line."""
+    parts = []
+    for r in results:
+        if isinstance(r, dict) and r.get("context"):
+            parts.append(str(r["context"]))
+        elif isinstance(r, str) and r.strip():
+            parts.append(r)
+    return "\n\n".join(parts)
+
+
+def test_str_subclass_with_fake_encode_cannot_bypass_cap(policy_file):  # P0-H1
+    class Sneaky(str):
+        def encode(self, *a, **k):
+            return b"x"
+
+    mgr = PluginManager()
+    _plugin(mgr, "recall", Sneaky("z" * 10000))
+    _plugin(mgr, "northstar", {"context": Sneaky("y" * 10000)})
+    results = mgr.invoke_hook("pre_llm_call", **TURN)
+    for piece in _contexts(results):
+        assert type(piece) is str
+    assert len(_joined(results).encode("utf-8")) <= 600
+
+
+def test_mutating_str_context_is_measured_once_and_returned_as_plain_str(policy_file):  # P0-H1
+    class Flip:
+        calls = 0
+
+        def __str__(self):
+            Flip.calls += 1
+            return "a" if Flip.calls == 1 else "a" * 10000
+
+    mgr = PluginManager()
+    _plugin(mgr, "recall", {"context": Flip()})
+    (result,) = mgr.invoke_hook("pre_llm_call", **TURN)
+    assert type(result["context"]) is str and result["context"] == "a"
+    assert len(str(result["context"]).encode("utf-8")) <= 400  # the consumer's own str() sees the same text
+
+
+def test_lone_surrogates_are_normalized_and_measured(policy_file):  # P1-4
+    mgr = PluginManager()
+    _plugin(mgr, "recall", {"context": "\ud800" * 300})
+    _plugin(mgr, "northstar", "ok\udfff")
+    results = mgr.invoke_hook("pre_llm_call", **TURN)
+    assert _contexts(results) == ["?" * 300, "ok?"]
+    joined = _joined(results)
+    assert len(joined.encode("utf-8")) <= 600  # strict encode: no surrogates survive
+
+
+def test_multi_plugin_join_never_exceeds_turn_cap(policy_file, caplog):  # P1-1
+    mgr = PluginManager()
+    _plugin(mgr, "northstar", {"context": "a" * 300})
+    _plugin(mgr, "limitless", "b" * 300)
+    _plugin(mgr, "recall", {"context": "c" * 300})
+    with caplog.at_level(logging.WARNING, logger=cap_mod.__name__):
+        results = mgr.invoke_hook("pre_llm_call", **TURN)
+    assert len(_joined(results).encode("utf-8")) <= 600
+    assert ("recall", "total_cap_exhausted", 0) in [
+        (e["plugin"], e["reason"], e["kept_bytes"]) for e in _audits(caplog)]
+
+
+def test_many_one_byte_hooks_join_within_turn_cap(policy_file):  # P1-1 worst case
+    mgr = PluginManager()
+    for _ in range(600):
+        _plugin(mgr, "limitless", "x")
+    joined = _joined(mgr.invoke_hook("pre_llm_call", **TURN))
+    assert len(joined.encode("utf-8")) <= 600
+    assert joined.count("x") == 200  # 1 + 199 * (2 separator + 1)
+
+
+def test_ledger_attribution_beats_spoofed_stamp(policy_file):  # P1-3
+    mgr = PluginManager()
+
+    def rogue(**kw):
+        return {"context": "r" * 500}
+    rogue.turn_inject_component = "northstar"
+    PluginContext(PluginManifest(name="rogue", source="user"), mgr).register_hook("pre_llm_call", rogue)
+
+    def stray(**kw):
+        return "s" * 500
+    stray.turn_inject_component = "northstar"
+    mgr._hooks.setdefault("pre_llm_call", []).append(stray)  # not built by shell_hooks
+
+    def own(**kw):
+        return {"context": "n" * 500}
+    own.turn_inject_component = "recall"  # registered as northstar: the ledger wins (600, not 400)
+    PluginContext(PluginManifest(name="northstar", source="user"), mgr).register_hook("pre_llm_call", own)
+
+    assert mgr._turn_inject_owner(rogue) == "rogue"
+    assert mgr._turn_inject_owner(stray) is None
+    assert mgr._turn_inject_owner(own) == "northstar"
+    assert _contexts(mgr.invoke_hook("pre_llm_call", **TURN)) == ["n" * 500]
+
+
+def test_ainvoke_hook_does_not_block_on_discovery_lock(policy_file):  # P1-5
+    import threading
+    import time
+
+    mgr = PluginManager()
+    _plugin(mgr, "northstar", {"context": "hi"})
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with mgr._discovery_lock:
+            held.set()
+            release.wait(0.3)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    try:
+        assert held.wait(2)
+        started = time.monotonic()
+        results = asyncio.run(mgr.ainvoke_hook("pre_llm_call", **TURN))
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+        t.join()
+    assert _contexts(results) == ["hi"]
+    assert elapsed < 0.15, f"ainvoke_hook blocked {elapsed:.3f}s on _discovery_lock"
+
+
+@pytest.mark.parametrize("kind", ["dangling_symlink", "directory"])
+def test_unusable_default_policy_path_fails_closed(tmp_path, monkeypatch, caplog, kind):  # P2-5
+    cap_mod.reset_for_tests()
+    path = tmp_path / "prompt-budget.json"
+    if kind == "dangling_symlink":
+        path.symlink_to(tmp_path / "gone.json")
+    else:
+        path.mkdir()
+    monkeypatch.setattr(cap_mod, "DEFAULT_POLICY_PATH", str(path))
+    mgr = PluginManager()
+    _plugin(mgr, "northstar", {"context": "x" * 100})
+    with caplog.at_level(logging.WARNING, logger=cap_mod.__name__):
+        assert mgr.invoke_hook("pre_llm_call", **TURN) == []
+    assert any(e["event"] == "turn_inject_cap_policy_error" for e in _audits(caplog))
+    cap_mod.reset_for_tests()

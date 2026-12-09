@@ -552,8 +552,11 @@ def _make_callback(spec: ShellHookSpec) -> Callable[..., Optional[dict[str, Any]
     _callback.__name__ = _callback.__qualname__ = f"shell_hook[{spec.event}:{spec.command}]"
     _callback.hook_label = _script_basename(spec.command)  # type: ignore[attr-defined]  # timing logs: no args
     # pre_llm_call turn-inject cap budget row (hermes_cli.turn_inject_cap): the script's directory.
+    # The stamp is honoured only for callbacks marked here, so another callable cannot forge one.
     _callback.turn_inject_component = _script_component(spec.command)  # type: ignore[attr-defined]
-    return _callback
+    from hermes_cli.turn_inject_cap import mark_shell_hook_callback
+
+    return mark_shell_hook_callback(_callback)
 
 
 def _script_path(command: str) -> str:
