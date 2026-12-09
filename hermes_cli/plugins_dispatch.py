@@ -635,7 +635,7 @@ class PluginDispatchMixin:
         with self._discovery_lock:
             for plugin_key, owned in self._ownership_ledger.items():
                 if any(r.kind == "hook" and r.key == turn_inject_cap.HOOK_NAME and r.active
-                       and getattr(r, "callback", None) is cb for r in owned):
+                       and r.callback is cb for r in owned):
                     return plugin_key
         return None
 
