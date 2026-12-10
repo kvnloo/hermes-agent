@@ -1210,7 +1210,11 @@ def drift(*, include_venv: bool = True) -> dict[str, str]:
         venv = None
     if include_venv and venv is not None and (paths.runtime_facts_path().is_file() or facts.get("venv") is not None):
         try:
-            if not venv_is_current():
+            from pm import currency_receipt
+
+            # The launch already asked this question (default extras and plugins); a receipt that
+            # still holds is that answer, so the check does not repeat its ~1 s of work.
+            if not currency_receipt.holds(paths.repo_root()) and not venv_is_current():
                 problems["venv"] = "out of sync with uv.lock"
         except (OSError, RuntimeError, ValueError) as exc:
             problems["venv"] = str(exc)
