@@ -214,10 +214,20 @@ def _audit(event: str, args: tuple) -> None:
             # macOS's git-usable probe: ``-p`` only reads the selected developer dir, a symlink.
             recording.add("l", _XCODE_SELECT_LINK)
             recording.add("r", _XCODE_SELECT_LINK)
+        elif _is_marker_probe(argv):
+            # The target interpreter's PEP 508 markers: a pure function of that interpreter file.
+            recording.add("f", os.path.realpath(os.fsdecode(program)))
         else:
             recording.refuse(f"the check ran {os.fsdecode(program)}")
     elif event in ("os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile") and not _in_popen():
         recording.refuse(f"the check started a process ({event})")
+
+
+def _is_marker_probe(argv) -> bool:
+    workspace = sys.modules.get("pm.workspace")
+    probe = getattr(workspace, "_MARKER_ENVIRONMENT_PROBE", None)
+    return (probe is not None and not isinstance(argv, (str, bytes))
+            and [os.fsdecode(a) for a in argv[1:]] == ["-I", "-c", probe])
 
 
 def _in_popen() -> bool:
