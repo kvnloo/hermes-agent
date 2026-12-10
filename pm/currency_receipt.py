@@ -196,6 +196,8 @@ def _audit(event: str, args: tuple) -> None:
         if isinstance(path, int):
             return  # an already-open descriptor (os.fdopen); its path was recorded when it opened
         writes = any(c in mode for c in "wax+") if isinstance(mode, str) else bool((flags or 0) & _WRITE_FLAGS)
+        if writes and os.fsdecode(path) == os.devnull:
+            return  # ``subprocess.DEVNULL`` opens it read-write: it stores nothing, so it is no write
         if writes:
             recording.refuse(f"the check wrote {os.fsdecode(path)}")
         elif not os.fsdecode(path).endswith(".pyc"):  # bytecode follows its source, which is recorded
