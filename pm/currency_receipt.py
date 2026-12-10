@@ -32,6 +32,7 @@ import sys
 import threading
 
 _FORMAT = 1
+_XCODE_SELECT_LINK = "/var/db/xcode_select_link"
 _PREFIX = "venv-currency-"
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 
@@ -209,6 +210,10 @@ def _audit(event: str, args: tuple) -> None:
         program = argv if isinstance(argv, (str, bytes)) else (argv[0] if argv else "")
         if os.path.basename(os.fsdecode(program)) in ("git", "git.exe"):
             recording.add_git(cwd)
+        elif os.path.basename(os.fsdecode(program)) == "xcode-select" and list(argv[1:]) == ["-p"]:
+            # macOS's git-usable probe: ``-p`` only reads the selected developer dir, a symlink.
+            recording.add("l", _XCODE_SELECT_LINK)
+            recording.add("r", _XCODE_SELECT_LINK)
         else:
             recording.refuse(f"the check ran {os.fsdecode(program)}")
     elif event in ("os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile") and not _in_popen():
