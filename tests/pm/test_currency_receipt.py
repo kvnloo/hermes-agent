@@ -156,6 +156,16 @@ def test_discarding_child_output_is_not_a_write(tmp_path):
     assert recorded.refused is None
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="xcode-select exists on macOS only")
+def test_the_developer_dir_probe_is_an_input_not_a_refusal():
+    from pm import currency_receipt
+
+    with currency_receipt.recording() as recorded:
+        subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, check=False)
+    assert recorded.refused is None
+    assert ("l", currency_receipt._XCODE_SELECT_LINK) in recorded.inputs
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_git_answers_are_tied_to_head(tmp_path, monkeypatch):
     from pm import currency_receipt
