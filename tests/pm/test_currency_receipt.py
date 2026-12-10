@@ -166,6 +166,19 @@ def test_the_developer_dir_probe_is_an_input_not_a_refusal():
     assert ("l", currency_receipt._XCODE_SELECT_LINK) in recorded.inputs
 
 
+def test_the_marker_probe_is_an_input_of_the_interpreter_file():
+    from pm import currency_receipt, workspace
+
+    with currency_receipt.recording() as recorded:
+        subprocess.run([sys.executable, "-I", "-c", workspace._MARKER_ENVIRONMENT_PROBE],
+                       capture_output=True, check=True)
+    assert recorded.refused is None
+    assert ("f", os.path.realpath(sys.executable)) in recorded.inputs
+    with currency_receipt.recording() as other:
+        subprocess.run([sys.executable, "-I", "-c", "pass"], check=True)
+    assert other.refused
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_git_answers_are_tied_to_head(tmp_path, monkeypatch):
     from pm import currency_receipt
