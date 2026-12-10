@@ -145,6 +145,17 @@ def test_recording_refuses_writes_and_foreign_processes(tmp_path):
     assert {(kind, Path(path).name) for kind, path in read.inputs} >= {("f", "input"), ("s", "absent")}
 
 
+def test_discarding_child_output_is_not_a_write(tmp_path):
+    """git probes run with ``stdout=DEVNULL``; refusing that left every launch without a receipt."""
+    from pm import currency_receipt
+
+    with currency_receipt.recording() as recorded:
+        subprocess.run(["git", "--version"], cwd=tmp_path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        with open(os.devnull, "w", encoding="utf-8") as sink:
+            sink.write("discarded")
+    assert recorded.refused is None
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_git_answers_are_tied_to_head(tmp_path, monkeypatch):
     from pm import currency_receipt
