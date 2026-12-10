@@ -197,3 +197,33 @@ def test_settled_marker_fallback_spawns_for_unrecorded_home(install, tmp_path, m
     res = default_plugins.step_install_default_plugins()
     assert res == {"ok": True, "spawned": True, "owed": True}
     assert len(spawned) == 1
+
+
+def test_stale_cache_signature_is_restamped_so_the_next_start_takes_the_fast_path(install, tmp_path, monkeypatch):
+    """A marker whose live_cache_sig no longer matches this profile's catalog copy (another profile
+    re-stamped it, or an older mtime-based sig) is proven settled via the cached-entries path; that
+    path must re-stamp the marker, otherwise every start re-derives the catalog (git probes)."""
+    home = tmp_path / ".hermes"
+    monkeypatch.delenv("HERMES_DISABLE_LAZY_INSTALLS", raising=False)
+    monkeypatch.delenv("HERMES_CONFIG_BACKEND", raising=False)
+    monkeypatch.setattr(default_plugins, "_identity", lambda: "aaaa1111")
+    monkeypatch.setattr(pm.plugins_state, "dependency_homes", lambda: [home])
+    monkeypatch.setattr(pc, "get_catalog_dir", lambda: tmp_path / "empty-in-tree")
+    monkeypatch.setattr(pc, "_in_tree_catalog_time", None)
+    entry = {"name": "hermes-security", "repo": "https://github.com/NousResearch/hermes-official-plugins",
+             "sha": "a" * 40, "description": "x", "maintainer": "NousResearch", "tier": "official", "default": True}
+    cache_file = home / "cache" / "plugin-catalog.json"
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(json.dumps(
+        {"generated_at": "2099-01-01T00:00:00+00:00", "entries": [entry], "removed": []}), encoding="utf-8")
+    (home / "config.yaml").write_text("_default_plugins_installed:\n  - hermes-security\n", encoding="utf-8")
+    cached = default_plugins._cached_default_entries()
+    marker = home / "cache" / "default-plugins.settled"
+    default_plugins._write_settled(marker, "aaaa1111", default_plugins._defaults_hash(cached),
+                                   default_names=["hermes-security"], live_cache_sig="stale:1")
+    monkeypatch.setattr(default_plugins, "spawn_install",
+                        lambda h=None: pytest.fail("settled revision must not spawn an install"))
+
+    assert default_plugins._fast_settled_hit(home, [home]) is False
+    assert default_plugins.step_install_default_plugins() == {"ok": True}
+    assert default_plugins._fast_settled_hit(home, [home]) is True

@@ -735,6 +735,18 @@ def step_install_default_plugins() -> dict:
                     and saved_hash == _defaults_hash(cached_entries)
                     and _all_recorded(allowed_homes, cached_entries)
                 ):
+                    # Proven settled without the fast path (the marker's cache signature was stale or
+                    # absent): re-stamp it so the next launch takes the zero-parse fast path instead of
+                    # re-deriving the catalog (several git probes) every time.
+                    live_sig = _live_cache_signature()
+                    if live_sig is not None and allowed_homes:
+                        try:
+                            _write_settled(
+                                _state(root, "settled"), saved_id, saved_hash,
+                                default_names=[e.name for e in cached_entries], live_cache_sig=live_sig,
+                            )
+                        except OSError:
+                            pass
                     return {"ok": True}
         return {"ok": True, "spawned": spawn_install(), "owed": True}
     except (OSError, ValueError) as exc:  # unreadable profiles dir, failed spawn: still owed, retried next boot

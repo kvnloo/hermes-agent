@@ -702,15 +702,21 @@ def entries_from_live_payload(data: Any) -> Optional[list[PluginCatalogEntry]]:
 
 
 def live_cache_signature() -> Optional[str]:
-    """Fast freshness + file-stat signature of ``cache/plugin-catalog.json`` when present and within TTL."""
+    """Freshness (TTL by mtime) + CONTENT signature of ``cache/plugin-catalog.json``.
+
+    The signature is content-based, not mtime-based: the settled marker is shared by every profile
+    (one dependency home) while each profile keeps its own cache copy with its own mtime, so an
+    mtime signature made profiles invalidate each other's marker on every launch."""
+    import hashlib
     cache = _live_cache_path()
     try:
         st = cache.stat()
+        if time.time() - st.st_mtime >= LIVE_CATALOG_TTL_SECONDS:
+            return None
+        digest = hashlib.blake2b(cache.read_bytes(), digest_size=16).hexdigest()
     except OSError:
         return None
-    if time.time() - st.st_mtime >= LIVE_CATALOG_TTL_SECONDS:
-        return None
-    return f"{st.st_mtime_ns}:{st.st_size}"
+    return f"{digest}:{st.st_size}"
 
 
 def load_catalog_cached() -> Optional[list[PluginCatalogEntry]]:

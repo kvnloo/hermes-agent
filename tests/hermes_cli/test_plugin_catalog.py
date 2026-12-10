@@ -509,3 +509,25 @@ def test_load_catalog_cached_merges_like_live_without_network(tmp_path, monkeypa
     os.utime(cache, (expired, expired))
     assert pc.load_catalog_cached() is None
     assert pc.live_cache_signature() is None
+
+
+def test_live_cache_signature_is_content_based_across_profile_copies(tmp_path, monkeypatch):
+    """Per-profile cache copies with identical bytes but different mtimes share one signature,
+    so the shared settled marker is not invalidated by every other profile's launch."""
+    import os
+    import time
+
+    payload = {"generated_at": "2025-01-01T00:00:00+00:00", "entries": [], "removed": []}
+    sigs = []
+    for i, home in enumerate(("a", "b")):
+        monkeypatch.setattr(pc, "_live_cache_path", lambda h=home: tmp_path / h / "plugin-catalog.json")
+        path = tmp_path / home / "plugin-catalog.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps(payload))
+        now = time.time() - 10 * (i + 1)
+        os.utime(path, (now, now))
+        sigs.append(pc.live_cache_signature())
+    assert sigs[0] is not None and sigs[0] == sigs[1]
+
+    path.write_text(json.dumps({**payload, "removed": ["x"]}))
+    assert pc.live_cache_signature() != sigs[0]
