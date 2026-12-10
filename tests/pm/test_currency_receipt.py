@@ -47,6 +47,15 @@ def test_repeat_launch_answers_current_without_a_worker(client, workers, tmp_pat
     assert len(workers) == 1, f"unchanged launches still waited on a PM worker: {workers}"
 
 
+def test_the_startup_drift_check_reuses_the_launch_receipt(client, workers, tmp_path, monkeypatch):
+    from pm import install
+
+    _current_environment(tmp_path, monkeypatch, [])
+    assert client.venv_is_current()
+    monkeypatch.setattr(install, "venv_is_current", lambda **_: pytest.fail("the check was computed twice"))
+    assert install.drift().get("venv") is None
+
+
 def _change_lock(repo):
     (repo / "uv.lock").write_text("version = 2\n", encoding="utf-8")
 
