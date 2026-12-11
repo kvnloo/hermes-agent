@@ -207,6 +207,9 @@ _SPECS = [
                   "30m, 2h, 1d). When exceeded, the dispatcher SIGTERMs (then "
                   "SIGKILLs) the worker and re-queues the task."),
         _arg("--created-by", default="user", help="Author name recorded on the task (default: user)"),
+        _arg("--force-guard", action="store_true", dest="force_guard",
+             help="Owner override: skip the kanban-create-guard (OSS/PR card skill + reuse checks). "
+                  "Same as HERMES_SKIP_CREATE_GUARD=1."),
         _arg("--skill", action="append", default=[], dest="skills",
              help="Skill to force-load into the worker (repeatable). The kanban "
                   "lifecycle is already injected automatically. Example: --skill "
