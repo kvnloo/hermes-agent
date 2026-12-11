@@ -336,6 +336,33 @@ def _cmd_assignees(args: argparse.Namespace) -> int:
     return 0
 
 
+def _create_guard_reasons(args, body):
+    """kanban-create-guard (OSS/PR cards must force upstream-contribution; Gate A reuse check).
+
+    Loads tools/kanban_create_guard.py from the home repo (override: KANBAN_CREATE_GUARD_PATH).
+    Fail-open when the module is absent or errors. Owner escape hatch: --force-guard or
+    HERMES_SKIP_CREATE_GUARD=1. Returns the block message, or "" when allowed.
+    """
+    if getattr(args, "force_guard", False) or os.environ.get("HERMES_SKIP_CREATE_GUARD", "").strip() in ("1", "true", "yes"):
+        return ""
+    try:
+        import importlib.util
+        path = Path(os.environ.get("KANBAN_CREATE_GUARD_PATH")
+                    or Path.home() / "workspace/repos/home/tools/kanban_create_guard.py")
+        if not path.is_file():
+            return ""
+        spec = importlib.util.spec_from_file_location("kanban_create_guard", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        reasons = mod.check_kanban_create(
+            args.title or "", body or "", args.assignee or "",
+            tuple(getattr(args, "skills", None) or ()))
+        return mod.format_reasons(reasons) if reasons else ""
+    except Exception:
+        return ""
+
+
+
 def _cmd_create(args: argparse.Namespace) -> int:
     from agent.delegation_context import is_dispatcher_owned_worker_context
 
@@ -368,6 +395,9 @@ def _cmd_create(args: argparse.Namespace) -> int:
     unavailable = unavailable_task_skills(args.assignee, getattr(args, "skills", None))
     if unavailable:
         return _err(f"kanban: {unavailable_skills_message(args.assignee, unavailable)}", 2)
+    block = _create_guard_reasons(args, body)
+    if block:
+        return _err(block, 2)
     with kbc.connect_closing() as conn:
         task_id = kb.create_task(
             conn, title=args.title, body=body, assignee=args.assignee,
