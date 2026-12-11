@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 _PATH_RE = re.compile(r"(?<![\w/.-])(/[\w./-]*\w\.\w{1,8})\b")
-_VERB_RE = re.compile(r"\b(write|save|create|output|produce|store|generate|put|place)\b", re.I)
+_VERB_RE = re.compile(r"\b(write|save|create|output|produce|store|generate|put|place)\b", re.IGNORECASE)
 _NUDGE_AT = (0.5, 0.8, 0.92)
 _LEN_REASONS = ("length", "max_tokens", "max_output_tokens", "incomplete")
 _PARTS_HINT = (
