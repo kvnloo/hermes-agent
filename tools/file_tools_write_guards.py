@@ -16,6 +16,7 @@ import unicodedata
 from pathlib import Path
 
 from agent.file_safety import deny_key, get_nt_namespace_error, is_pseudo_filesystem_write_path
+from agent.turn_facade import detached_fork_origin
 from hermes_constants import get_hermes_home, named_profile_home
 from tools import file_state
 from tools.binary_extensions import (
