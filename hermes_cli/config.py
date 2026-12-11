@@ -2985,6 +2985,11 @@ def _validate_config_key(key: str) -> tuple[bool, Optional[str]]:
     return (True, None) if is_runtime_read_key(_split_key_path(key)) else (False, suggestion)
 
 
+# Keys nothing reads -> the key that is read. Effort resolves only from agent.reasoning_effort /
+# agent.reasoning_overrides (hermes_constants.resolve_reasoning_config).
+_DEAD_KEY_REPLACEMENTS = {"model.reasoning_effort": "agent.reasoning_effort"}
+
+
 def _validate_schema_key(key: str) -> tuple[bool, Optional[str]]:
     """#34067: ``gateway.discord.gateway_restart_notification`` was silently written; the correct path is
     ``discord.gateway_restart_notification`` (platform configs live at the top level)."""
@@ -2996,6 +3001,11 @@ def _validate_schema_key(key: str) -> tuple[bool, Optional[str]]:
     from hermes_cli.left_core_migration import LEFT_CORE_TERMINAL_KEYS
     if top.startswith("_") or top in _PLATFORM_CONTAINER_KEYS or key in LEFT_CORE_TERMINAL_KEYS:
         return True, None
+
+    # Dead keys: ``DEFAULT_CONFIG["model"]`` is a scalar leaf, so the walk below accepts any
+    # ``model.<x>``; these look live but no code reads them. Flag them (still written, with notice).
+    if key in _DEAD_KEY_REPLACEMENTS:
+        return False, _DEAD_KEY_REPLACEMENTS[key]
 
     known = _known_top_level_keys()
     if top not in known:
