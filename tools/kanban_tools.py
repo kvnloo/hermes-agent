@@ -1149,7 +1149,14 @@ def _handle_create(args: dict, **kw) -> str:
             created_by=_persisted_identity(), session_id=session_id)
         landed = _fields(kb.get_task(conn, new_tid), _CREATED_FIELDS)
         wait = [e for e in kb.list_events(conn, new_tid) if e.kind == "dependency_wait"]
-        gate = {"gated": True, "gated_by": wait[-1].payload["parent"]} if wait else {"gated": False}
+        # ``dependency_wait`` carries ``parent`` when a parent link gates the card, but a
+        # dependency block (block(kind="dependency")) writes only {reason, kind, source_status}.
+        # The card already exists here, so never fail the response over a missing key.
+        if wait:
+            payload = wait[-1].payload or {}
+            gate = {"gated": True, "gated_by": payload.get("parent") or payload.get("reason")}
+        else:
+            gate = {"gated": False}
         return _ok(task_id=new_tid, **landed, **gate,
                    subscribed=_maybe_auto_subscribe(conn, new_tid))
 
