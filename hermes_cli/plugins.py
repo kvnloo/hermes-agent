@@ -1311,17 +1311,45 @@ def _get_pre_tool_call_directive_details(
     human-approval gate; ``rule_key`` picks the ``[a]lways`` allowlist grain). Precedence is
     ``block`` > ``approve`` > none, not registration order: any plugin's valid veto wins over an
     earlier plugin's request for human confirmation (#87420); among approves the first valid one
-    wins. Irrelevant returns are ignored."""
+    wins. Irrelevant returns are ignored. When ``modify`` directives change the args, the hooks run
+    once more on the final args so a guard judges what will actually run."""
     allowed = getattr(_thread_tool_whitelist, "allowed", None)
     if allowed is not None and tool_name not in allowed:
         fmt = getattr(_thread_tool_whitelist, "fmt", "Tool '{tool_name}' denied")
         return _PreToolCallDirective(action="block", message=fmt.format(tool_name=tool_name))
     from hermes_cli.lifecycle import invoke_hook as invoke_lifecycle_hook
-    hook_results = invoke_lifecycle_hook(
-        "pre_tool_call", tool_name=tool_name, args=args if isinstance(args, dict) else {},
-        task_id=task_id, session_id=session_id, tool_call_id=tool_call_id, turn_id=turn_id,
-        api_request_id=api_request_id, middleware_trace=list(middleware_trace or []), conversation_id=conversation_id,
+    base_args = args if isinstance(args, dict) else {}
+    hook_kwargs = dict(
+        tool_name=tool_name, task_id=task_id, session_id=session_id, tool_call_id=tool_call_id,
+        turn_id=turn_id, api_request_id=api_request_id, conversation_id=conversation_id,
     )
+    details = _scan_pre_tool_call_results(
+        invoke_lifecycle_hook("pre_tool_call", args=base_args,
+                              middleware_trace=list(middleware_trace or []), **hook_kwargs),
+        base_args,
+    )
+    final_args = details.modified_args
+    if details.action == "block" or final_args is None or final_args == base_args:
+        return details
+    # A plugin rewrote the args, so every guard so far judged arguments that will not run. Ask the
+    # plugins once more about the final args; their modify directives are ignored (the args are
+    # settled). The plugin-only path keeps first-party observers from seeing one tool call twice.
+    recheck = _scan_pre_tool_call_results(
+        invoke_hook("pre_tool_call", args=dict(final_args),
+                    middleware_trace=list(middleware_trace or []), **hook_kwargs),
+        final_args, apply_modify=False,
+    )
+    if recheck.action is None and details.action == "approve":
+        recheck = details
+    return _PreToolCallDirective(action=recheck.action, message=recheck.message,
+                                 rule_key=recheck.rule_key, modified_args=final_args)
+
+
+def _scan_pre_tool_call_results(
+    hook_results: list[Any], args: dict[str, Any], *, apply_modify: bool = True,
+) -> _PreToolCallDirective:
+    """Fold one round of ``pre_tool_call`` results into a directive (see
+    :func:`_get_pre_tool_call_directive_details`)."""
     modified_args: Optional[dict[str, Any]] = None
     first_approve: Optional[tuple[Optional[str], Optional[str]]] = None  # (message, rule_key)
     for result in hook_results:
@@ -1333,9 +1361,8 @@ def _get_pre_tool_call_directive_details(
         # shallow-merges its keys into one accumulated dict built from the original args.
         if action == "modify":
             partial = result.get("args")
-            if isinstance(partial, dict) and partial:
-                modified_args = {**(modified_args if modified_args is not None else
-                                    (args if isinstance(args, dict) else {})), **partial}
+            if apply_modify and isinstance(partial, dict) and partial:
+                modified_args = {**(modified_args if modified_args is not None else args), **partial}
             continue
         if action not in ("block", "approve"):
             continue

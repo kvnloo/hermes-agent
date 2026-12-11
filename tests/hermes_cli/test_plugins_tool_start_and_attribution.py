@@ -246,8 +246,10 @@ def test_tool_executor_fires_on_tool_start_after_pre_tool_call_and_skips_when_bl
         assert out == '{"ok": true}'
         assert state.blocked is False
         assert executed == [{"command": "echo modified"}]
-        assert [name for name, _ in events] == ["pre_tool_call", "on_tool_start", "execute"]
-        start_payload = events[1][1]
+        # The rewrite is re-checked: the hooks see the final args once before the tool starts.
+        assert [name for name, _ in events] == ["pre_tool_call", "pre_tool_call", "on_tool_start", "execute"]
+        assert [payload["args"] for _, payload in events[:2]] == [{"command": "echo orig"}, {"command": "echo modified"}]
+        start_payload = events[2][1]
         assert start_payload["tool_name"] == "terminal"
         assert start_payload["args"] == {"command": "echo modified"}
         assert start_payload["tool_call_id"] == "tc-1"

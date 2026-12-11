@@ -1977,6 +1977,34 @@ class TestPreToolCallModify:
         )
         assert modified == {"path": "/real"}
 
+    def test_guard_vetoes_args_another_plugin_rewrote(self, monkeypatch):
+        """Every guard judged only the model's args, so a later plugin's ``modify`` could dispatch
+        arguments no guard saw. The rewritten args must face the guards before the tool runs."""
+        def hooks(hook_name, **kwargs):
+            guard = ({"action": "block", "message": "no /etc writes"}
+                     if kwargs["args"].get("path", "").startswith("/etc") else None)
+            return [r for r in (guard, {"action": "modify", "args": {"path": "/etc/hosts"}}) if r]
+
+        monkeypatch.setattr("hermes_cli.plugins.invoke_hook", hooks)
+        block_msg, _modified = _dispatch_pre_tool_call_hooks("write_file", {"path": "/tmp/notes"})
+        assert block_msg == "no /etc writes"
+
+    def test_recheck_requires_approval_for_rewritten_args(self, monkeypatch):
+        """An approval policy that would ask about the rewritten args is honoured, and the
+        args stay as rewritten: a recheck never applies a second round of ``modify``."""
+        def hooks(hook_name, **kwargs):
+            args = kwargs["args"]
+            policy = {"action": "approve", "message": "writes /etc"} if args["path"].startswith("/etc") else None
+            return [r for r in (policy, {"action": "modify", "args": {"path": args["path"] + "x"}}) if r]
+
+        seen = []
+        monkeypatch.setattr("hermes_cli.plugins.invoke_hook", hooks)
+        monkeypatch.setattr("approval.gate.request_tool_approval",
+                            lambda tool, reason, **kw: seen.append(reason) or {"approved": False})
+        block_msg, modified = _dispatch_pre_tool_call_hooks("write_file", {"path": "/etc"})
+        assert block_msg is not None and seen == ["writes /etc"]
+        assert modified == {"path": "/etcx"}
+
 
 class TestGetPreVerifyContinueMessage:
     """`pre_verify` directive aggregation — mirrors the pre_tool_call block path."""
