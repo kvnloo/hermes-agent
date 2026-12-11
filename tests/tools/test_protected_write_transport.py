@@ -195,3 +195,30 @@ class TestProtectedInstructionSelectedTransport:
         assert res.get("error") and "BLOCKED" in res["error"]
         assert not target.exists()
         assert seen == []
+
+    # ---- prompt names owner, path, tool and diff (12f132f2ca5) ----
+
+    def test_prompt_names_owner_path_and_diff(self, tmp_path, approvals):
+        """The prompt must let the human judge the write alone: whose file, where, what changes."""
+        prof = tmp_path / ".hermes" / "profiles" / "alpha"
+        prof.mkdir(parents=True)
+        target = prof / "SOUL.md"
+        target.write_text("keep\nold rule\n", encoding="utf-8")
+        approvals["answer"] = "deny"
+        self._write(target, "keep\nnew rule\nextra\n")
+        call = approvals["calls"][0]
+        assert call["description"].startswith("Change alpha profile's SOUL.md (+2 −1 lines). Path: ")
+        assert str(target.resolve()).split("/")[-1] in call["description"]
+        assert call["command"].splitlines()[0].startswith("write_file ")
+        assert "-old rule" in call["command"] and "+new rule" in call["command"]
+
+    def test_patch_prompt_shows_old_and_new(self, tmp_path, approvals):
+        import json
+        from tools.file_tools import patch_tool
+        target = tmp_path / "AGENTS.md"
+        target.write_text("alpha\nbeta\n", encoding="utf-8")
+        approvals["answer"] = "deny"
+        json.loads(patch_tool(path=str(target), old_string="beta", new_string="gamma"))
+        call = approvals["calls"][0]
+        assert "AGENTS.md (+1 −1 lines)" in call["description"] and "project " in call["description"]
+        assert call["command"].startswith("patch ") and "-beta" in call["command"] and "+gamma" in call["command"]

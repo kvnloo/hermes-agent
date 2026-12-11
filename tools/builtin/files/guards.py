@@ -298,7 +298,102 @@ def _try_protected_instruction_transport(approval_prompt, *, display: str, descr
     return None if choice == "once" else (timed_out if choice == "timeout" else denied)
 
 
-def _request_protected_instruction_approval(reasons: list[str], task_id: str = "default") -> str | None:
+_PREVIEW_MAX_CHARS = 3000
+
+
+def _tilde(path: str) -> str:
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if home and (path == home or path.startswith(home + os.sep)) else path
+
+
+def _instruction_owner(resolved: str) -> str:
+    """Whose behavior a protected file steers, in words: ``<name> profile``, ``default profile``,
+    or ``project ~/repo`` for a file outside any Hermes home."""
+    parts = Path(resolved).parts
+    # Only a file DIRECTLY in a Hermes home is that profile's own; a checkout nested anywhere
+    # under one (``~/.hermes/profiles/x/workspace/repo/AGENTS.md``) is a project.
+    if len(parts) >= 2 and parts[-2] == ".hermes":
+        return "default profile"
+    if len(parts) >= 4 and parts[-3] == "profiles" and parts[-4] == ".hermes":
+        return f"{parts[-2]} profile"
+    return f"project {_tilde(os.path.dirname(resolved))}"
+
+
+def _diff_counts(diff_lines: list[str]) -> tuple[int, int]:
+    added = sum(1 for ln in diff_lines if ln.startswith("+") and not ln.startswith("+++"))
+    removed = sum(1 for ln in diff_lines if ln.startswith("-") and not ln.startswith("---"))
+    return added, removed
+
+
+def _protected_change_preview(change: dict | None, resolved: str, task_id: str) -> tuple[str, str]:
+    """``(diff_text, counts)`` for the approval prompt: what the write would actually change.
+
+    ``change`` is ``{"tool": "write_file", "content": ...}``, ``{"tool": "patch", "old_string": ...,
+    "new_string": ..., "replace_all": ...}`` or ``{"tool": "patch", "patch": <V4A text>}``. Never
+    raises: when no preview can be built the prompt says so, and the gate still asks."""
+    import difflib
+    if not change:
+        return "", ""
+    try:
+        if change.get("tool") == "write_file":
+            new, old = change.get("content") or "", ""
+            exists = bool(resolved) and _writes_host_filesystem(task_id) and os.path.isfile(resolved)
+            if exists:
+                with open(resolved, encoding="utf-8-sig", errors="replace") as fh:
+                    old = fh.read()
+            if not old:
+                lines = [f"+{ln}" for ln in new.splitlines()]
+                head = ["(file is empty now)" if exists else "(new file)"]
+            else:
+                lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(), "before", "after",
+                                                  n=2, lineterm=""))
+                head = [] if lines else ["(no change: same as the file on disk)"]
+        elif change.get("patch"):
+            lines, head = change["patch"].splitlines(), []
+        else:
+            lines = list(difflib.unified_diff((change.get("old_string") or "").splitlines(),
+                                              (change.get("new_string") or "").splitlines(),
+                                              "before", "after", n=2, lineterm=""))
+            head = ["(replaces every match)"] if change.get("replace_all") else []
+        added, removed = _diff_counts(lines)
+        text = "\n".join(head + lines)
+        if len(text) > _PREVIEW_MAX_CHARS:
+            text = text[:_PREVIEW_MAX_CHARS] + f"\n[{len(text) - _PREVIEW_MAX_CHARS} more characters of the change not shown]"
+        return text, f"+{added} −{removed} lines"
+    except Exception:
+        return "(change preview unavailable)", ""
+
+
+def _protected_prompt_text(reasons: list[str], task_id: str, paths: list[str] | None,
+                           change: dict | None) -> tuple[str, str]:
+    """``(description, display)`` for the protected-instruction prompt. With the paths it names,
+    per file, whose behavior it steers (profile or project), the full path, the tool and the
+    change itself (line counts + diff), so the human can judge the write from the prompt alone."""
+    targets = ", ".join(dict.fromkeys(reasons))
+    resolved = list(dict.fromkeys(_resolved_or_raw(p, task_id) for p in (paths or [])))
+    if not resolved:
+        return (f"Write to protected agent-instruction file(s): {targets}. "
+                "These files steer future agent behavior; approval is always "
+                "required (not bypassed by auto-approve).", f"<write to {targets}>")
+    named = [f"{_instruction_owner(r)}'s {os.path.basename(r)}" for r in resolved]
+    single = len(resolved) == 1
+    # A multi-file write is only ever a V4A patch, whose text already is the per-file diff.
+    diff_text, counts = _protected_change_preview(
+        change if single or (change or {}).get("patch") else None, resolved[0] if single else "", task_id)
+    what = named[0] if single else f"{len(named)} agent-instruction files: " + ", ".join(named)
+    shown = ", ".join(_tilde(r) for r in resolved)
+    description = (
+        f"Change {what}{f' ({counts})' if counts else ''}. Path: {shown}. "
+        "Agent-instruction files steer every future turn of that agent, so each write needs your OK "
+        "(auto-approve never covers it).")
+    tool = (change or {}).get("tool") or "write"
+    display = f"{tool} {shown}" + (f"\n{diff_text}" if diff_text else "")
+    return description, display
+
+
+def _request_protected_instruction_approval(reasons: list[str], task_id: str = "default", *,
+                                            paths: list[str] | None = None,
+                                            change: dict | None = None) -> str | None:
     """Ask the human to approve a write to protected instruction file(s); ``None`` when approved.
 
     Deliberately NOT routed through ``_run_approval_gate`` (honors --yolo and
@@ -306,11 +401,7 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
     scope, fail-closed without a human channel.
     """
     targets = ", ".join(dict.fromkeys(reasons))
-    description = (
-        f"Write to protected agent-instruction file(s): {targets}. "
-        "These files steer future agent behavior; approval is always "
-        "required (not bypassed by auto-approve).")
-    display = f"<write to {targets}>"
+    description, display = _protected_prompt_text(reasons, task_id, paths, change)
     blocked = (
         f"BLOCKED: write to protected agent-instruction file(s) ({targets}) "
         "{why} The user has NOT consented to this write. Do NOT retry it or "
@@ -389,17 +480,20 @@ def _request_protected_instruction_approval(reasons: list[str], task_id: str = "
     return timed_out if timed else denied
 
 
-def _check_protected_instruction_write(paths: list[str], task_id: str = "default") -> str | None:
+def _check_protected_instruction_write(paths: list[str], task_id: str = "default",
+                                       change: dict | None = None) -> str | None:
     """Gate a write/patch touching protected instruction files. ONE protected file gates
-    the ENTIRE multi-file patch (one prompt, all-or-nothing)."""
+    the ENTIRE multi-file patch (one prompt, all-or-nothing). ``change`` (shape in
+    ``_protected_change_preview``) lets the prompt show the actual diff."""
     enabled, extra = _protected_instruction_config()
     if not enabled:
         return None
-    reasons = [r for r in (_protected_instruction_reason(p, task_id, enabled=enabled, extra_patterns=extra)
-                           for p in paths) if r]
-    if not reasons:
+    hits = [(p, r) for p, r in ((p, _protected_instruction_reason(p, task_id, enabled=enabled, extra_patterns=extra))
+                                for p in paths) if r]
+    if not hits:
         return None
-    return _request_protected_instruction_approval(reasons, task_id)
+    return _request_protected_instruction_approval([r for _, r in hits], task_id,
+                                                   paths=[p for p, _ in hits], change=change)
 
 
 # Approval key -> (prompt noun, why it is gated). One key per class so an approve-always for one
