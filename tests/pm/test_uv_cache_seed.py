@@ -263,3 +263,42 @@ def test_seed_publishes_archives_before_the_links_into_them(payload_cache_with_w
 
     assert not _seeded_link(machine).is_symlink(), "a wheel link was published before its archive"
     assert not (machine / ".seeded").exists()
+
+
+def test_seed_file_matches_bytes_and_leaves_no_staging_file(tmp_path):
+    """On macOS the seed is an APFS clone, elsewhere a copy; either way the bytes match."""
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"x" * 4096)
+    dst = tmp_path / "dst.bin"
+    packages._copy_seed_file(src, dst)
+    assert dst.read_bytes() == src.read_bytes()
+    assert not list(tmp_path.glob(".seed-*")), "a staging file was left behind"
+
+
+def test_seed_file_falls_back_to_copy_when_clone_fails(tmp_path, monkeypatch):
+    """A failed clone (other volume, no APFS) still seeds the file by copying it."""
+    monkeypatch.setattr(packages, "_clonefile", lambda src, staging: False)
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"payload")
+    dst = tmp_path / "dst.bin"
+    packages._copy_seed_file(src, dst)
+    assert dst.read_bytes() == b"payload"
+    assert not list(tmp_path.glob(".seed-*"))
+
+
+def test_clonefile_is_false_off_macos(tmp_path, monkeypatch):
+    monkeypatch.setattr(packages.sys, "platform", "linux")
+    src = tmp_path / "s"
+    src.write_bytes(b"1")
+    assert packages._clonefile(src, tmp_path / "d") is False
+
+
+@pytest.mark.skipif(__import__("sys").platform != "darwin", reason="clonefile is APFS-only")
+def test_clonefile_shares_blocks_on_apfs(tmp_path):
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"y" * 8192)
+    staging = tmp_path / "staging.bin"
+    staging.write_bytes(b"")
+    assert packages._clonefile(src, staging) is True
+    assert staging.read_bytes() == src.read_bytes()
+    assert not list(tmp_path.glob("*.clone"))
