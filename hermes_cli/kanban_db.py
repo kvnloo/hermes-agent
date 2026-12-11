@@ -1233,6 +1233,11 @@ def create_task(
         if row:
             return row["id"]
 
+    from hermes_cli.kanban_db_skills import forced_skill_error
+
+    if error := forced_skill_error(assignee, skills_list):
+        raise ValueError(error)
+
     now = int(time.time())
 
     # Only persistent kinds inherit the board ``default_workdir``: a scratch
