@@ -1,0 +1,11 @@
+name: run-control
+version: "0.1.0"
+description: "General run-control for long agent tasks: deliverable contract (early-draft nudge, last-good snapshot, rollback at session end), deadline-aware nudges, and a two-strike breaker for output-cap turns with a write-in-parts hint. Hooks only."
+author: "kvnloo / Hermes Agent"
+provides_hooks:
+  - pre_llm_call
+  - post_tool_call
+  - transform_tool_result
+  - post_api_request
+  - pre_verify
+  - on_session_end
