@@ -582,6 +582,15 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
                 kwargs["parent_agent"] = agent
         return registry.dispatch(tool_name, args, scope=self._manager.scope_key, **kwargs)
 
+    def nested_dispatch(self, task_id: str, **kwargs) -> Any:
+        """Open a guarded nested-dispatch scope (:class:`tools.code_execution_rpc.NestedDispatch`) for
+        a plugin script runtime. Unlike :meth:`dispatch_tool`, calls keep the turn identity, approval
+        context, hooks and call budget of an ``execute_code`` cell; ``delegate_task`` and
+        ``execute_code`` are never reachable. ``kwargs``: ``allowed_tools``, ``max_tool_calls``,
+        ``session_id``, ``turn_id``, ``conversation_id``. Use as a context manager."""
+        from tools.code_execution_rpc import NestedDispatch
+        return NestedDispatch(task_id, **kwargs)
+
     @_serialized_replacement
     def register_context_engine(self, engine) -> Optional[PluginRegistration]:
         """Register the (single) ``agent.context_engine.ContextEngine`` replacing the built-in
