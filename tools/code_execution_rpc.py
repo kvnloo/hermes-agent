@@ -36,6 +36,53 @@ def dispatch_sandbox_call(tool_name: str, tool_args: dict, task_id: str, **ident
     return result
 
 
+#: Tools no nested caller may reach, whatever allow-list it passes: a nested ``delegate_task`` or
+#: ``execute_code`` would spawn work outside the cell's budget and approval authority.
+NEVER_NESTABLE = frozenset({"delegate_task", "execute_code"})
+
+
+class NestedDispatch:
+    """The plugin-facing way to run tool calls from inside a script runtime: ``call`` goes through
+    the same allow-list, budget and ``dispatch_sandbox_call`` (turn identity, approval callbacks,
+    ``pre_tool_call`` / ``post_tool_call`` hooks) as an ``execute_code`` RPC. It is not a second
+    dispatch path. Build it on the thread that holds the turn's authority (a tool handler);
+    ``close`` (or leaving the ``with`` block) retires that authority so a late call is refused.
+    Refused calls are free; only a dispatched call consumes budget."""
+
+    def __init__(self, task_id: str, *, allowed_tools=None, max_tool_calls: int | None = None,
+                 session_id: str | None = None, turn_id: str | None = None,
+                 conversation_id: str | None = None):
+        from tools.code_execution_tool import DEFAULT_MAX_TOOL_CALLS, SANDBOX_ALLOWED_TOOLS
+        from tools.code_kernel import CellAuthority
+        requested = SANDBOX_ALLOWED_TOOLS if allowed_tools is None else frozenset(allowed_tools)
+        self.allowed_tools = (requested & SANDBOX_ALLOWED_TOOLS) - NEVER_NESTABLE
+        self.max_tool_calls = DEFAULT_MAX_TOOL_CALLS if max_tool_calls is None else max_tool_calls
+        self.tool_call_log: list = []
+        self._counter = [0]
+        self._started = time.monotonic()
+        self._authority = CellAuthority(task_id, session_id, turn_id, conversation_id)
+
+    @property
+    def tool_calls_made(self) -> int:
+        return self._counter[0]
+
+    def call(self, tool_name: str, tool_args: dict | None = None) -> str:
+        return _handle_rpc_request(
+            {"tool": tool_name, "args": dict(tool_args or {})}, allowed_tools=self.allowed_tools,
+            tool_call_counter=self._counter, max_tool_calls=self.max_tool_calls,
+            dispatch=self._authority.dispatch, tool_call_log=self.tool_call_log,
+            call_start=self._started, where="nested dispatch")
+
+    def close(self) -> None:
+        self._authority.retire()
+
+    def __enter__(self) -> "NestedDispatch":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
 def _default_dispatch(task_id, session_id=None, turn_id=None, conversation_id=None):
     def dispatch(tool_name, tool_args):
         return dispatch_sandbox_call(tool_name, tool_args, task_id, session_id=session_id,
