@@ -365,11 +365,38 @@ def test_removing_codex_native_compaction_restores_false(monkeypatch):
     assert session["agent"].codex_responses_native_compaction is False
 
 
-def test_removing_codex_native_threshold_restores_default(monkeypatch):
+def test_removing_codex_native_threshold_restores_default(monkeypatch, caplog):
+    import logging
+
     session, _ = _neutral_session()
     session["agent"].codex_responses_compact_threshold = 120_000
-    _sync_with_cfg(monkeypatch, session, {"compression": {}})
-    assert session["agent"].codex_responses_compact_threshold == 200_000
+    with caplog.at_level(logging.WARNING):
+        _sync_with_cfg(monkeypatch, session, {"compression": {}})
+    assert session["agent"].codex_responses_compact_threshold is None
+    assert not [r for r in caplog.records if "codex_responses_compact_threshold" in r.getMessage()]
+
+
+def test_explicit_null_codex_native_threshold_keeps_auto_without_warning(monkeypatch, caplog):
+    import logging
+
+    session, _ = _neutral_session()
+    session["agent"].codex_responses_compact_threshold = 120_000
+    with caplog.at_level(logging.WARNING):
+        _sync_with_cfg(monkeypatch, session, {"compression": {"codex_responses_compact_threshold": None}})
+    assert session["agent"].codex_responses_compact_threshold is None
+    assert not [r for r in caplog.records if "codex_responses_compact_threshold" in r.getMessage()]
+
+
+@pytest.mark.parametrize("bad_val", [0, -100, True, 0.8, "bogus"])
+def test_invalid_codex_native_threshold_warns_and_falls_back_to_auto(monkeypatch, caplog, bad_val):
+    import logging
+
+    session, _ = _neutral_session()
+    session["agent"].codex_responses_compact_threshold = 120_000
+    with caplog.at_level(logging.WARNING):
+        _sync_with_cfg(monkeypatch, session, {"compression": {"codex_responses_compact_threshold": bad_val}})
+    assert session["agent"].codex_responses_compact_threshold is None
+    assert any("codex_responses_compact_threshold" in r.getMessage() for r in caplog.records)
 
 
 def test_apply_live_compression_config_is_self_contained():
@@ -391,3 +418,252 @@ def test_apply_live_compression_config_is_self_contained():
     _apply_live_compression_config(agent, {"compression": {"enabled": True}})
     assert agent.compression_enabled is True
     assert agent.codex_responses_native_compaction is False
+
+
+# ── Pluggable ContextEngine support ──────────────────────────────────────
+
+
+def test_live_compression_config_updates_wrapper_context_engine_without_attribute_error(
+    monkeypatch, caplog
+):
+    """Wrapper ContextEngines (e.g. IdleCompactEngine) wrap a built-in ContextCompressor without
+    exposing private methods like ``_coerce_threshold_tokens_cap``. Live config reloads must apply
+    cleanly to the inner compressor without AttributeError or clobbering wrapper preflight bounds."""
+    import logging
+    from agent.context_engine import ContextEngine
+
+    class _IdleCompactShapedEngine(ContextEngine):
+        protect_first_n = 0
+        protect_last_n = 0
+
+        def __init__(self, inner: ContextCompressor):
+            self._compressor = inner
+            self.model_thresholds = dict(inner.model_thresholds)
+
+        @property
+        def name(self) -> str:
+            return "idle-compact"
+
+        @property
+        def threshold_tokens(self) -> int:
+            return self._compressor.threshold_tokens
+
+        @threshold_tokens.setter
+        def threshold_tokens(self, value: int) -> None:
+            self._compressor.threshold_tokens = value
+
+        @property
+        def threshold_percent(self) -> float:
+            return self._compressor.threshold_percent
+
+        @threshold_percent.setter
+        def threshold_percent(self, value: float) -> None:
+            self._compressor.threshold_percent = value
+
+        @property
+        def context_length(self) -> int:
+            return self._compressor.context_length
+
+        @context_length.setter
+        def context_length(self, value: int) -> None:
+            self._compressor.context_length = value
+
+        def update_from_response(self, usage):
+            self._compressor.update_from_response(usage)
+
+        def should_compress(self, prompt_tokens=None) -> bool:
+            return self._compressor.should_compress(prompt_tokens)
+
+        def compress(self, messages, current_tokens=None, focus_topic=None, force=False, memory_context=""):
+            return messages
+
+    inner = ContextCompressor(
+        model="unset-test-model",
+        threshold_percent=0.85,
+        config_context_length=272_000,
+        quiet_mode=True,
+    )
+    engine = _IdleCompactShapedEngine(inner)
+    assert not hasattr(engine, "_coerce_threshold_tokens_cap")
+    assert engine.threshold_tokens > 100_000
+
+    agent = SimpleNamespace(
+        model="unset-test-model",
+        provider="",
+        base_url="",
+        context_compressor=engine,
+        compression_enabled=True,
+        compression_idle_compact_after_seconds=0,
+        codex_responses_native_compaction=False,
+        codex_responses_compact_threshold=200_000,
+    )
+    session = {"agent": agent, "session_key": "8a944afa"}
+
+    with caplog.at_level(logging.WARNING, logger="tui_gateway.server"):
+        _sync_with_cfg(
+            monkeypatch,
+            session,
+            {
+                "model": {
+                    "default": "unset-test-model",
+                    "context_length": 272_000,
+                },
+                "compression": {
+                    "threshold_tokens": 100_000,
+                    "proactive_prune_tokens": 48_000,
+                    "tail_mode": "lean",
+                    "model_thresholds": {"unset-test-model": 0.65},
+                },
+            },
+        )
+
+    assert [r.message for r in caplog.records if "Could not apply live compression config" in r.message] == []
+    assert engine.threshold_tokens == 100_000
+    assert inner.threshold_tokens_cap == 100_000
+    assert inner.proactive_prune_tokens == 48_000
+    assert inner.tail_mode == "lean"
+    assert engine.protect_last_n == 0  # wrapper preflight bound must stay untouched
+    assert engine.model_thresholds == {"unset-test-model": 0.65}
+    assert inner._config_context_length == 272_000
+
+    # Clearing model.context_length and threshold_tokens propagates to the wrapped compressor too.
+    import agent.context_compressor as cc_mod
+
+    monkeypatch.setattr(cc_mod, "get_model_context_length", lambda *a, **k: 600_000)
+    _sync_with_cfg(monkeypatch, session, {"model": {}, "compression": {"threshold_tokens": None}})
+    assert inner._config_context_length is None
+    assert engine.context_length == 600_000
+    assert inner.threshold_tokens_cap is None
+    assert engine.threshold_tokens == 300_000
+
+
+def test_live_compression_config_updates_standalone_context_engine_without_attribute_error(
+    monkeypatch, caplog
+):
+    """A standalone pluggable ContextEngine (no inner ContextCompressor and no
+    ``_coerce_threshold_tokens_cap``) applies threshold and cap updates with 0 AttributeErrors."""
+    import logging
+    from agent.context_engine import ContextEngine
+
+    class _StandaloneEngine(ContextEngine):
+        def __init__(self):
+            self.context_length = 250_000
+            self.threshold_percent = 0.85
+            self.threshold_tokens = 212_500
+            self.model_thresholds = {}
+
+        @property
+        def name(self) -> str:
+            return "standalone-test"
+
+        def update_from_response(self, usage):
+            pass
+
+        def should_compress(self, prompt_tokens=None) -> bool:
+            return False
+
+        def compress(self, messages, current_tokens=None, focus_topic=None, force=False, memory_context=""):
+            return messages
+
+    engine = _StandaloneEngine()
+    assert not hasattr(engine, "_coerce_threshold_tokens_cap")
+    agent = SimpleNamespace(
+        model="unset-test-model",
+        provider="",
+        context_compressor=engine,
+        compression_enabled=True,
+        compression_idle_compact_after_seconds=0,
+        codex_responses_native_compaction=False,
+        codex_responses_compact_threshold=200_000,
+    )
+    session = {"agent": agent, "session_key": "sid-standalone"}
+
+    with caplog.at_level(logging.WARNING, logger="tui_gateway.server"):
+        _sync_with_cfg(
+            monkeypatch,
+            session,
+            {
+                "model": {"context_length": 250_000},
+                "compression": {"threshold": 0.60, "threshold_tokens": 90_000},
+            },
+        )
+
+    assert [r.message for r in caplog.records if "Could not apply live compression config" in r.message] == []
+    assert engine.threshold_percent == 0.60
+    assert engine.threshold_tokens_cap == 90_000
+    assert engine.threshold_tokens == 90_000
+
+    # Explicit null removes the cap and re-derives threshold_tokens from context_length * percent.
+    _sync_with_cfg(
+        monkeypatch,
+        session,
+        {
+            "model": {"context_length": 250_000},
+            "compression": {"threshold": 0.50, "threshold_tokens": None},
+        },
+    )
+    assert engine.threshold_tokens_cap is None
+    assert engine.threshold_tokens == 125_000
+
+
+def test_live_compression_config_tolerates_slotted_readonly_context_engine(monkeypatch, caplog):
+    """A slotted ContextEngine with read-only properties must not fail live compression reload."""
+    import logging
+    from agent.context_engine import ContextEngine
+
+    class _ReadOnlyEngine(ContextEngine):
+        __slots__ = ("_ctx", "_pct")
+
+        def __init__(self):
+            self._ctx = 200_000
+            self._pct = 0.75
+
+        @property
+        def name(self) -> str:
+            return "readonly-slotted"
+
+        @property
+        def context_length(self) -> int:
+            return self._ctx
+
+        @property
+        def threshold_percent(self) -> float:
+            return self._pct
+
+        @property
+        def threshold_tokens(self) -> int:
+            return int(self._ctx * self._pct)
+
+        def update_from_response(self, usage):
+            pass
+
+        def should_compress(self, prompt_tokens=None) -> bool:
+            return False
+
+        def compress(self, messages, current_tokens=None, focus_topic=None, force=False, memory_context=""):
+            return messages
+
+    engine = _ReadOnlyEngine()
+    agent = SimpleNamespace(
+        model="unset-test-model",
+        provider="",
+        context_compressor=engine,
+        compression_enabled=True,
+        compression_idle_compact_after_seconds=0,
+        codex_responses_native_compaction=False,
+        codex_responses_compact_threshold=200_000,
+    )
+    session = {"agent": agent, "session_key": "sid-readonly"}
+
+    with caplog.at_level(logging.WARNING, logger="tui_gateway.server"):
+        _sync_with_cfg(
+            monkeypatch,
+            session,
+            {
+                "model": {"context_length": 200_000},
+                "compression": {"threshold": 0.50, "threshold_tokens": 80_000},
+            },
+        )
+
+    assert [r.message for r in caplog.records if "Could not apply live compression config" in r.message] == []
+    assert engine.threshold_tokens == 150_000

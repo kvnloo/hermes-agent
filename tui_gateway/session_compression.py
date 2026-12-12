@@ -83,6 +83,193 @@ _COMPRESSION_INT_KEYS = (
 )
 
 
+def _delegate_compressor(cc: Any):
+    """Return the built-in ``ContextCompressor`` owned by *cc* (either *cc* itself or an inner
+    wrapper delegate such as a plugin engine's ``_compressor``), else ``None``."""
+    from agent.context_compressor import ContextCompressor
+
+    if isinstance(cc, ContextCompressor):
+        return cc
+    inner = getattr(cc, "_compressor", None)
+    return inner if isinstance(inner, ContextCompressor) else None
+
+
+def _coerce_threshold_tokens_cap(cc: Any, raw_cap: Any) -> int | None:
+    """Normalize ``compression.threshold_tokens`` via *cc*'s own coercer when present, falling
+    back to ``ContextCompressor._coerce_threshold_tokens_cap`` for pluggable ``ContextEngine``s."""
+    from agent.context_compressor import ContextCompressor
+
+    coercer = getattr(cc, "_coerce_threshold_tokens_cap", None)
+    if callable(coercer):
+        return coercer(raw_cap)
+    return ContextCompressor._coerce_threshold_tokens_cap(raw_cap)
+
+
+def _safe_setattr(obj: Any, attr: str, value: Any) -> bool:
+    """Set *attr* on a pluggable engine, ignoring read-only properties or slotted objects."""
+    try:
+        setattr(obj, attr, value)
+        return True
+    except AttributeError:
+        return False
+
+
+def _set_config_context_length_safe(agent: Any, value: int | None, delegate: Any = None) -> None:
+    """Update the durable ``model.context_length`` pin on the agent, its engine, and any wrapped
+    delegate compressor without failing on slotted or read-only engines."""
+    from agent.agent_init import set_config_context_length
+
+    try:
+        set_config_context_length(agent, value)
+    except AttributeError:
+        agent._config_context_length = value
+    if delegate is not None and delegate is not getattr(agent, "context_compressor", None):
+        _safe_setattr(delegate, "_config_context_length", value)
+
+
+def _resolve_live_threshold_inputs(agent: Any, compression: dict) -> tuple[dict[str, float], float, float]:
+    """Return ``(model_thresholds, config_pct, base_pct)`` from live ``compression`` config."""
+    from agent.context_compressor import resolve_model_threshold
+
+    raw_thresholds = compression.get("model_thresholds")
+    model_thresholds = {
+        str(k): float(v)
+        for k, v in raw_thresholds.items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    } if isinstance(raw_thresholds, dict) else {}
+    pct: float | None = None
+    if "threshold" in compression:
+        with contextlib.suppress(TypeError, ValueError):
+            pct = float(compression["threshold"])
+    if pct is None:
+        pct = _derived_default_threshold_percent(agent, compression)
+    base = resolve_model_threshold(
+        getattr(agent, "model", "") or "",
+        model_thresholds,
+        pct,
+        getattr(agent, "provider", "") or "",
+    )
+    return model_thresholds, pct, base
+
+
+def _apply_builtin_compressor_config(agent: Any, target: Any, cfg: dict, compression: dict) -> None:
+    """Apply live compression settings onto a built-in ``ContextCompressor`` (direct or wrapped)."""
+    from agent.agent_init import config_context_length_for_runtime
+
+    # tail_mode: unknown/absent values land on the ctor default ("lean"), matching agent_init.
+    default_tail = str(_compressor_ctor_default("tail_mode", "lean"))
+    mode = str(compression.get("tail_mode", default_tail) or default_tail).strip().lower()
+    target.tail_mode = mode if mode in ("legacy", "lean") else default_tail
+    for key, fallback, min_value in _COMPRESSION_INT_KEYS:
+        default = int(_compressor_ctor_default(key, fallback))
+        raw = compression.get(key, default)
+        if key.startswith("proactive_prune_") and raw is not None:
+            # agent_init's parser for these keys: a bool is never a count (YAML `true` is not a 1-token trigger).
+            from agent.agent_init import _parse_config_int
+            raw = _parse_config_int(raw, default)
+        with contextlib.suppress(TypeError, ValueError):
+            setattr(
+                target,
+                key,
+                max(
+                    min_value,
+                    default if raw is None
+                    else int(raw or default) if key == "proactive_prune_min_result_chars"
+                    else int(raw),
+                ),
+            )
+    with contextlib.suppress(TypeError, ValueError):
+        ratio_raw = compression.get("target_ratio", _compressor_ctor_default("summary_target_ratio", 0.20))
+        target.summary_target_ratio = max(0.10, min(float(ratio_raw), 0.80))
+    # Absent or invalid shape (agent_init treats both as empty): stale overrides must stop steering.
+    model_thresholds, pct, base = _resolve_live_threshold_inputs(agent, compression)
+    target.model_thresholds = model_thresholds
+    target._config_threshold_percent = target._configured_threshold_percent = pct
+    target._base_threshold_percent = base
+    try:
+        target.threshold_percent = target._effective_threshold_percent(target.context_length, base)
+    except (AttributeError, TypeError, ValueError):
+        target.threshold_percent = base
+    # Same scoping rule as construction and the switch path: the pin describes the configured default
+    # route, so a session that /model-switched elsewhere must not have it re-applied on a config save
+    # (None = absent, invalid, or scoped out).
+    new_ctx = config_context_length_for_runtime(agent, cfg)
+    if new_ctx is not None:
+        # Both cached copies: the compressor's (its own re-resolution) and the agent's
+        # (switch/fallback + every display surface). Writing one left the other stale, so the
+        # session showed a pinned ceiling while compressing against a different window (#116467).
+        _set_config_context_length_safe(agent, new_ctx, delegate=target)
+        with contextlib.suppress(Exception):
+            target.context_length = new_ctx
+    elif getattr(target, "_config_context_length", None) is not None:
+        # model.context_length removed: drop the override and force re-inference from model metadata on
+        # next access (construction's deferred resolution); re-applies the small-context floor too.
+        _set_config_context_length_safe(agent, None, delegate=target)
+        target._resolved_context_length = None
+    raw_cap = compression.get("threshold_tokens", _default_threshold_tokens_cap())
+    target.threshold_tokens_cap = _coerce_threshold_tokens_cap(target, raw_cap)
+    # Invalidate the cached trigger so the next preflight re-derives from percent/window, then the cap.
+    target._threshold_tokens = target._tail_token_budget = None
+
+
+def _apply_plugin_engine_config(agent: Any, cc: Any, cfg: dict, compression: dict) -> None:
+    """Apply live compression settings safely to a pluggable ``ContextEngine`` without assuming
+    built-in ``ContextCompressor`` private attributes or methods."""
+    from agent.agent_init import config_context_length_for_runtime
+
+    model_thresholds, pct, base = _resolve_live_threshold_inputs(agent, compression)
+    _safe_setattr(cc, "model_thresholds", model_thresholds)
+    _safe_setattr(cc, "_config_threshold_percent", pct)
+    _safe_setattr(cc, "_configured_threshold_percent", pct)
+    _safe_setattr(cc, "_base_threshold_percent", base)
+    effective_fn = getattr(cc, "_effective_threshold_percent", None)
+    if callable(effective_fn):
+        try:
+            effective_pct = effective_fn(getattr(cc, "context_length", 0), base)
+        except (AttributeError, TypeError, ValueError):
+            effective_pct = base
+    else:
+        effective_pct = base
+    _safe_setattr(cc, "threshold_percent", effective_pct)
+    new_ctx = config_context_length_for_runtime(agent, cfg)
+    if new_ctx is not None:
+        _set_config_context_length_safe(agent, new_ctx)
+        with contextlib.suppress(Exception):
+            cc.context_length = new_ctx
+    elif getattr(cc, "_config_context_length", None) is not None:
+        _set_config_context_length_safe(agent, None)
+        if hasattr(cc, "_resolved_context_length"):
+            _safe_setattr(cc, "_resolved_context_length", None)
+        else:
+            with contextlib.suppress(Exception):
+                from agent.model_metadata import get_model_context_length
+                cc.context_length = get_model_context_length(
+                    getattr(agent, "model", "") or "",
+                    base_url=getattr(agent, "base_url", "") or "",
+                    api_key=getattr(agent, "api_key", "") or "",
+                    config_context_length=None,
+                    provider=getattr(agent, "provider", "") or "",
+                )
+    raw_cap = compression.get("threshold_tokens", _default_threshold_tokens_cap())
+    cap = _coerce_threshold_tokens_cap(cc, raw_cap)
+    _safe_setattr(cc, "threshold_tokens_cap", cap)
+    has_cached_threshold = hasattr(cc, "_threshold_tokens")
+    if has_cached_threshold:
+        _safe_setattr(cc, "_threshold_tokens", None)
+    if hasattr(cc, "_tail_token_budget"):
+        _safe_setattr(cc, "_tail_token_budget", None)
+    ctx_len = getattr(cc, "context_length", 0)
+    if isinstance(ctx_len, int) and not isinstance(ctx_len, bool) and ctx_len > 0:
+        prop = getattr(type(cc), "threshold_tokens", None)
+        is_lazy_prop = isinstance(prop, property) and has_cached_threshold
+        can_write = not isinstance(prop, property) or prop.fset is not None
+        if not is_lazy_prop and can_write:
+            trigger = int(ctx_len * effective_pct)
+            if cap is not None and cap > 0:
+                trigger = min(trigger, cap)
+            _safe_setattr(cc, "threshold_tokens", trigger)
+
+
 def _apply_live_compression_config(agent: Any, cfg: dict | None) -> None:
     """Update a live session's compressor in place from config.yaml. Every adopted key has UNSET semantics:
     a removed key restores the normalized default (or model-derived value) through the construction
@@ -96,18 +283,22 @@ def _apply_live_compression_config(agent: Any, cfg: dict | None) -> None:
     """
     cfg = cfg if isinstance(cfg, dict) else {}
     compression = cfg.get("compression") if isinstance(cfg.get("compression"), dict) else {}
-    from agent.agent_init import config_context_length_for_runtime, set_config_context_length
     enabled_raw = compression.get("enabled", True)
     agent.compression_enabled = enabled_raw if isinstance(enabled_raw, bool) else str(enabled_raw).lower() in {"true", "1", "yes"}
     agent.codex_responses_native_compaction = is_truthy_value(compression.get("codex_responses_native", False))
     agent.compression_checkpoint_required = is_truthy_value(compression.get("checkpoint_required"), default=False)
-    native_threshold_raw = compression.get("codex_responses_compact_threshold", 200_000)
-    try:
-        if isinstance(native_threshold_raw, bool) or (native_threshold := int(native_threshold_raw)) <= 0:
-            raise ValueError
-    except (TypeError, ValueError):
-        logger.warning("Invalid compression.codex_responses_compact_threshold=%r; using 200000.", native_threshold_raw)
-        native_threshold = 200_000
+    native_threshold_raw = compression.get("codex_responses_compact_threshold")
+    native_threshold: int | None = None
+    if native_threshold_raw is not None:
+        from agent.native_compaction import _positive_int
+
+        native_threshold = _positive_int(native_threshold_raw, reject=(bool, float))
+        if native_threshold is None:
+            logger.warning(
+                "Invalid compression.codex_responses_compact_threshold=%r; "
+                "using the automatic threshold derived from local compression.",
+                native_threshold_raw,
+            )
     agent.codex_responses_compact_threshold = native_threshold
     # Absence restores the agent_init/config default (0 = disabled).
     with contextlib.suppress(TypeError, ValueError):
@@ -115,65 +306,14 @@ def _apply_live_compression_config(agent: Any, cfg: dict | None) -> None:
     cc = getattr(agent, "context_compressor", None)
     if cc is None:
         return
-    # tail_mode: unknown/absent values land on the ctor default ("lean"), matching agent_init.
-    default_tail = str(_compressor_ctor_default("tail_mode", "lean"))
-    mode = str(compression.get("tail_mode", default_tail) or default_tail).strip().lower()
-    cc.tail_mode = mode if mode in ("legacy", "lean") else default_tail
-    for key, fallback, min_value in _COMPRESSION_INT_KEYS:
-        default = int(_compressor_ctor_default(key, fallback))
-        raw = compression.get(key, default)
-        if key.startswith("proactive_prune_") and raw is not None:
-            # agent_init's parser for these keys: a bool is never a count (YAML `true` is not a 1-token trigger).
-            from agent.agent_init import _parse_config_int
-            raw = _parse_config_int(raw, default)
-        with contextlib.suppress(TypeError, ValueError):
-            setattr(cc, key, max(min_value, default if raw is None else int(raw or default) if key == "proactive_prune_min_result_chars" else int(raw)))
-    with contextlib.suppress(TypeError, ValueError):
-        ratio_raw = compression.get("target_ratio", _compressor_ctor_default("summary_target_ratio", 0.20))
-        cc.summary_target_ratio = max(0.10, min(float(ratio_raw), 0.80))
-    # Absent or invalid shape (agent_init treats both as empty): stale overrides must stop steering.
-    raw_thresholds = compression.get("model_thresholds")
-    cc.model_thresholds = {
-        str(k): float(v) for k, v in raw_thresholds.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
-    } if isinstance(raw_thresholds, dict) else {}
-    # threshold: present value wins; absence derives via the agent_init resolution (default + autoraise).
-    # resolve_model_threshold returns ``pct`` unchanged when model_thresholds is empty.
-    from agent.context_compressor import resolve_model_threshold
-    pct: float | None = None
-    if isinstance(compression, dict) and "threshold" in compression:
-        with contextlib.suppress(TypeError, ValueError):
-            pct = float(compression["threshold"])
-    if pct is None:
-        pct = _derived_default_threshold_percent(agent, compression)
-    cc._config_threshold_percent = cc._configured_threshold_percent = pct
-    base = cc._base_threshold_percent = resolve_model_threshold(
-        getattr(agent, "model", "") or "", cc.model_thresholds, pct, getattr(agent, "provider", "") or "",
-    )
-    try:
-        cc.threshold_percent = cc._effective_threshold_percent(cc.context_length, base)
-    except Exception:
-        cc.threshold_percent = pct
-    # Same scoping rule as construction and the switch path: the pin describes the configured default
-    # route, so a session that /model-switched elsewhere must not have it re-applied on a config save
-    # (None = absent, invalid, or scoped out).
-    new_ctx = config_context_length_for_runtime(agent, cfg)
-    if new_ctx is not None:
-        # Both cached copies: the compressor's (its own re-resolution) and the agent's
-        # (switch/fallback + every display surface). Writing one left the other stale, so the
-        # session showed a pinned ceiling while compressing against a different window (#116467).
-        set_config_context_length(agent, new_ctx)
-        with contextlib.suppress(Exception):
-            cc.context_length = new_ctx
-    elif getattr(cc, "_config_context_length", None) is not None:
-        # model.context_length removed: drop the override and force re-inference from model metadata on
-        # next access (construction's deferred resolution); re-applies the small-context floor too.
-        set_config_context_length(agent, None)
-        cc._resolved_context_length = None
-    cc.threshold_tokens_cap = cc._coerce_threshold_tokens_cap(
-        compression.get("threshold_tokens", _default_threshold_tokens_cap())
-    )
-    # Invalidate the cached trigger so the next preflight re-derives from percent/window, then the cap.
-    cc._threshold_tokens = cc._tail_token_budget = None
+    delegate = _delegate_compressor(cc)
+    if delegate is not None:
+        _apply_builtin_compressor_config(agent, delegate, cfg, compression)
+        if delegate is not cc:
+            # Keep wrapper-level model_thresholds synced so a later update_model() forwards them.
+            _safe_setattr(cc, "model_thresholds", dict(delegate.model_thresholds))
+    else:
+        _apply_plugin_engine_config(agent, cc, cfg, compression)
 
 
 def _sync_agent_compression_with_config(sid: str, session: dict) -> None:

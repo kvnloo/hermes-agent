@@ -375,8 +375,10 @@ class SessionLifecycleMixin:
             return (not entry.suspended and entry.updated_at < cutoff
                     and not self._has_active_processes_safe(key, context="prune"))
 
+        self._ensure_loaded()
+        save_data = None
+        save_gen = 0
         with self._lock:
-            self._ensure_loaded_locked()
             held = getattr(self, "_unparsed_routes", None) or {}
             removed_keys = [key for key, entry in list(self._entries.items()) if _idle(entry.session_key, entry)]
             # A held route (platform not registered yet) expires on the same clock, or it outlives every peer.
@@ -388,8 +390,11 @@ class SessionLifecycleMixin:
             }
             self._drop_routes_locked(removed_keys)
             if removed_keys:
-                self._save()
-                self._cleanup_mirror_routes(removed_routes)
+                save_data = self._routing_data_locked()
+                save_gen = self._next_full_snapshot_generation_locked()
+        if removed_keys and save_data is not None:
+            self._persist_routing_data(save_data, save_gen)
+            self._cleanup_mirror_routes(removed_routes)
         if removed_keys:
             logger.info("SessionStore pruned %d entries older than %d days",
                         len(removed_keys), max_age_days)
