@@ -42,6 +42,25 @@ def supported() -> bool:
     return os.name != "nt"
 
 
+# macOS ``auto_master`` mounts ``auto_home`` on ``/home`` and ``-hosts`` on ``/net``: the first
+# ``stat`` of anything under them waits on ``automountd``/``opendirectoryd`` and can hang forever.
+# A foreign Linux ``/home/<user>/...`` that leaks into ``$PATH`` must never reach the filesystem.
+_DARWIN_AUTOMOUNT_ROOTS = ("/home", "/net", "/System/Volumes/Data/home", "/System/Volumes/Data/net")
+
+
+def automounted(path) -> bool:
+    """True for a darwin path under an automount root; decided lexically, never by touching the disk."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        text = os.path.normpath(os.fsdecode(path))
+    except (TypeError, ValueError):
+        return False
+    if text.startswith("//") and not text.startswith("///"):
+        text = "/" + text.lstrip("/")  # POSIX keeps a leading ``//``; the kernel resolves it as ``/``
+    return any(text == root or text.startswith(root + "/") for root in _DARWIN_AUTOMOUNT_ROOTS)
+
+
 def _identity(project_root: Path) -> dict:
     from hermes_constants import get_hermes_home
 
@@ -127,6 +146,8 @@ class Recording:
         _observing.active = True
         try:
             path = os.path.abspath(os.fsdecode(path))
+            if automounted(path):
+                return  # not an input a receipt can vouch for; never stat it (see ``automounted``)
             with self._lock:
                 # The first observation counts: it is what the answer was computed from. A later
                 # change in the same check then shows up as a mismatch on the next launch, never as
@@ -280,6 +301,8 @@ def write(project_root: Path, recorded: Recording) -> bool:
     """Publish *recorded* as the receipt of a "current" answer; False when it cannot vouch for one."""
     if not supported() or recorded.refused is not None or not recorded.inputs:
         return False
+    if any(automounted(path) for _kind, path in recorded.inputs):
+        return False
     target = receipt_path(project_root)
     body = {"identity": _identity(project_root),
             "inputs": sorted([kind, path, value] for (kind, path), value in recorded.inputs.items())}
@@ -300,11 +323,16 @@ def holds(project_root: Path) -> bool:
         return False
     try:
         body = json.loads(receipt_path(project_root).read_text(encoding="utf-8-sig"))
-        if body.get("identity") != _identity(project_root):
+        identity = body.get("identity")
+        if not isinstance(identity, dict) or identity.get("platform") != sys.platform:
+            return False  # a receipt from another platform describes paths this host must not probe
+        if identity != _identity(project_root):
             return False
         inputs = body["inputs"]
         if not isinstance(inputs, list) or not inputs:
             return False
+        if any(automounted(path) for _kind, path, _value in inputs):
+            return False  # judged lexically, before the first stat of any input
         for kind, path, value in inputs:
             if _OBSERVE[kind](path) != value:
                 return False
