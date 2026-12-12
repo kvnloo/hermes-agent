@@ -1,0 +1,18 @@
+name: ripple
+title: Ripple
+repo: https://github.com/kvnloo/ripple
+sha: 5d8ae8a57dc0906fa1969ddcc43c9c708a502c27
+subdir: plugin
+description: "Kevin Rajan's shared canvas for you and your Hermes: a widget beside the chat, split widgets, a fullscreen canvas, or a card inline in chat, plus a web app and an optional multiplayer room with MCP Apps. Disclosure: a local canvas server binds 127.0.0.1:43260 by default (configurable; a tailnet address needs your own TLS cert) and loopback ports 8798/8799 for `hermes ripple open`. The canvas downloads WebAssembly files from registry.npmjs.org, pinned by package version, sha512 integrity and sha256, and caches them in the plugin's data dir. Room features call the Room origin you join over HTTP, and the browser panes signal through Nostr relays (Trystero's public list unless you set `relay`). `hermes ripple` runs `hermes config set` for its own settings, and the card catalog runs Node.js only when you set `ripple_eui_path`. The `pre_tool_call` hook asks you to confirm, or blocks, risky tools after a session has read shared Room content (`room_guard`). Room and app tools stay off unless `owner_only` is set. No telemetry, no accounts, no credentials read, no tool override."
+maintainer: kvnloo
+tier: community
+category: desktop
+requires_hermes: ">=0.23.5"
+docs_url: https://github.com/kvnloo/ripple#readme
+version: "0.2.0"
+platforms: []
+capabilities:
+  provides_tools: [ripple_open, ripple_split, ripple_close, ripple_put, room_join, room_leave, room_context, room_propose_card, room_propose_patch, room_status, room_echo, room_request_run, room_publish_artifact, ripple_show, ripple_apps, ripple_request_call]
+  provides_hooks: [post_llm_call, pre_tool_call, post_approval_response]
+  provides_middleware: []
+  requires_env: []
