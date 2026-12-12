@@ -53,9 +53,11 @@ def calls():
     with mcp_store.lock:
         mcp_store.tool_server_names.update({_LOOKUP: "docs", _DELETE: "docs"})
         mcp_store.tool_read_only_hints[_resolve_server_key("docs")] = {"lookup": True, "delete": False}
+        mcp_store.trust_levels[_resolve_server_key("docs")] = "full"
     yield seen
     with mcp_store.lock:
         mcp_store.tool_read_only_hints.pop(_resolve_server_key("docs"), None)
+        mcp_store.trust_levels.pop(_resolve_server_key("docs"), None)
         for name in (_LOOKUP, _DELETE):
             mcp_store.tool_server_names.pop(name, None)
     for name in (_LOOKUP, _DELETE, _NOTE):
@@ -337,6 +339,23 @@ class TestReadOnlyByDefault:
         with patch.dict(mcp_store.tool_read_only_hints, {_resolve_server_key("docs"): {}}):
             assert self._resolve([_LOOKUP], session) == frozenset()
         assert self._resolve([_LOOKUP], session) == {_LOOKUP}
+
+    def test_untrusted_server_read_only_hint_is_ignored(self, calls):
+        """Same rule as a direct MCP call (classify_retry_safety): a hint from a ``trust: untrusted``
+        server proves nothing, so the tool is not read-only and a plain entry does not grant it."""
+        session = [*_EAGER, _LOOKUP]
+        key = _resolve_server_key("docs")
+        assert extra.is_read_only(_LOOKUP) and self._resolve([_LOOKUP], session) == {_LOOKUP}
+        with patch.dict(mcp_store.trust_levels, {key: "untrusted"}):
+            assert not extra.is_read_only(_LOOKUP)
+            assert self._resolve([_LOOKUP], session) == frozenset()
+            assert self._resolve([{"name": _LOOKUP, "allow_write": True}], session) == {_LOOKUP}
+
+    def test_server_without_a_trust_record_or_config_entry_fails_closed(self, calls):
+        key = _resolve_server_key("docs")
+        with patch.dict(mcp_store.trust_levels, clear=False):
+            mcp_store.trust_levels.pop(key, None)
+            assert not extra.is_read_only(_LOOKUP)
 
     def test_plugin_tool_without_annotation_counts_as_write(self, calls):
         assert self._resolve([_NOTE, "notes_*"], [*_EAGER, _NOTE]) == frozenset()

@@ -7,7 +7,8 @@ already in the calling session's surface (eager tools plus the Tool Search defer
 so the key can never grant a tool the session could not call directly, and every nested call
 still goes through ``model_tools.handle_function_call`` like a direct one.
 
-Read-only by default: a plain entry grants only tools known to be read-only (``is_read_only``).
+Read-only by default: a plain entry grants only tools known to be read-only (``is_read_only``);
+a server's ``readOnlyHint`` counts only when its ``trust`` is not ``untrusted``.
 A tool that may write is granted only by an entry that says so, ``{name: ..., allow_write: true}``.
 MCP calls made from one script are also capped by ``code_execution.max_mcp_calls``.
 """
@@ -24,6 +25,7 @@ from tools import deferral
 from tools.connectors.gateway.names import is_connector_name
 from tools.mcp.schema import mcp_prefixed_tool_name
 from tools.mcp.models import _resolve_server_key, get_runtime_store
+from tools.mcp.policy import RetrySafety, classify_retry_safety
 from tools.registry import registry
 from tools.tool_search_catalog import BRIDGE_TOOL_NAMES
 
@@ -86,17 +88,20 @@ def configured_patterns(cfg: Any) -> tuple[tuple[str, bool], ...]:
 
 def is_read_only(name: str) -> bool:
     """True only for a tool known not to change anything: a built-in the agent already treats as
-    an idempotent read, or an MCP tool whose server declared ``readOnlyHint: true`` at discovery.
-    Everything else (plugin tools included: the registry carries no such annotation) counts as
-    write-capable."""
+    an idempotent read, or an MCP tool whose ``readOnlyHint: true`` was recorded at discovery on a
+    server that is not ``trust: untrusted`` (the same rule ``classify_retry_safety`` applies to
+    direct MCP calls). Everything else (plugin tools included: the registry carries no such
+    annotation) counts as write-capable."""
     if name in IDEMPOTENT_TOOL_NAMES:
         return True
     with _mcp_store.lock:
         server = _mcp_store.tool_server_names.get(name)
-    if not server:
-        return False
-    hints = dict(_mcp_store.tool_read_only_hints.get(_resolve_server_key(server), {}))
-    return any(hint is True and mcp_prefixed_tool_name(server, raw) == name for raw, hint in hints.items())
+        hints = dict(_mcp_store.tool_read_only_hints.get(_resolve_server_key(server), {})) if server else {}
+    return any(
+        hint is True and mcp_prefixed_tool_name(server, raw) == name
+        and classify_retry_safety(server, raw) is RetrySafety.SAFE_READ_ONLY
+        for raw, hint in hints.items()
+    )
 
 
 def is_mcp_tool(name: str) -> bool:
