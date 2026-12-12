@@ -23,7 +23,7 @@ def test_global_zap_returns_to_smart(tmp_path, monkeypatch, initial_mode):
     path = tmp_path / 'config.yaml'
     path.write_text(yaml.safe_dump({'approvals': {'mode': initial_mode, 'timeout': 60}}))
     ref = SimpleNamespace(session_id='desktop-test')
-    authority = SimpleNamespace(profile_id=str(tmp_path), authorize=lambda *_: None)
+    authority = SimpleNamespace(profile_id=str(tmp_path), authorize=lambda *_: None, sessions={})
     connection = SimpleNamespace(authority=authority, actor=None)
     monkeypatch.setattr(session_tui_config, '_authorize_write', lambda *_: None)
 
