@@ -96,7 +96,9 @@ def is_read_only(name: str) -> bool:
         return True
     with _mcp_store.lock:
         server = _mcp_store.tool_server_names.get(name)
-        hints = dict(_mcp_store.tool_read_only_hints.get(_resolve_server_key(server), {})) if server else {}
+        if not server:
+            return False
+        hints = dict(_mcp_store.tool_read_only_hints.get(_resolve_server_key(server), {}))
     return any(
         hint is True and mcp_prefixed_tool_name(server, raw) == name
         and classify_retry_safety(server, raw) is RetrySafety.SAFE_READ_ONLY
