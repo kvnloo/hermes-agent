@@ -97,6 +97,18 @@ def _rpc_token_ok(request: dict, rpc_token: str) -> bool:
     )
 
 
+def _terminal_envelope(tool_name: str, result: str) -> str:
+    """A refused or failed ``terminal`` result carries the keys a successful one has, so a script
+    reading ``r["output"]`` or ``r["exit_code"]`` after a refusal gets values, not ``KeyError``.
+    Neither value says whether the command started; ``error`` does."""
+    if tool_name != "terminal" or not _result_error(result):
+        return result
+    body = json.loads(result)
+    body.setdefault("output", "")
+    body.setdefault("exit_code", -1)
+    return json.dumps(body, ensure_ascii=False)
+
+
 def _handle_rpc_request(request: dict, *, allowed_tools: frozenset, tool_call_counter: list,
                         max_tool_calls: int, dispatch, tool_call_log: list, call_start: float,
                         where: str) -> str:
@@ -105,11 +117,13 @@ def _handle_rpc_request(request: dict, *, allowed_tools: frozenset, tool_call_co
     tool_name = request.get("tool", "")
     tool_args = request.get("args", {})
     if tool_name not in allowed_tools:
-        return tool_error(f"Tool '{tool_name}' is not available in execute_code. "
-                          f"Available: {', '.join(sorted(allowed_tools))}")
+        return _terminal_envelope(tool_name, tool_error(
+            f"Tool '{tool_name}' is not available in execute_code. "
+            f"Available: {', '.join(sorted(allowed_tools))}"))
     if tool_call_counter[0] >= max_tool_calls:
-        return tool_error(f"Tool call limit reached ({max_tool_calls}). "
-                          "No more tool calls allowed in this execution.")
+        return _terminal_envelope(tool_name, tool_error(
+            f"Tool call limit reached ({max_tool_calls}). "
+            "No more tool calls allowed in this execution."))
     if tool_name == "terminal" and isinstance(tool_args, dict):
         for param in _TERMINAL_BLOCKED_PARAMS:
             tool_args.pop(param, None)
@@ -127,7 +141,7 @@ def _handle_rpc_request(request: dict, *, allowed_tools: frozenset, tool_call_co
     if error:
         entry["error"] = error
     tool_call_log.append(entry)
-    return result
+    return _terminal_envelope(tool_name, result)
 
 
 def _result_error(result) -> str:
