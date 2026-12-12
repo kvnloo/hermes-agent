@@ -970,6 +970,9 @@ def _cell_result(kernel: SessionKernel, key: tuple, status: str, payload: dict[s
         "kernel": {"mode": "session", "reused": reused,
                    "execution_count": kernel.execution_count, "state_reset": state_reset},
     }
+    if not reused:
+        result["kernel"]["note"] = ("Fresh kernel: variables and imports from earlier execute_code "
+                                    "calls are not available.")
     result.update(stdout_metadata)
     from tools.code_execution_rpc import tool_errors_since
     tool_errors = tool_errors_since(kernel.tool_call_log, kernel.cell_log_start)

@@ -149,6 +149,9 @@ _TOOL_STUBS = {
 }
 
 
+_SANDBOX_HELPERS = ("json_parse", "retry", "shell_quote")
+
+
 def _missing_hermes_tools_import_hint(m, enabled_tools) -> str:
     missing = m.group(1)
     if missing in {"json_parse", "shell_quote", "retry"}:
@@ -159,7 +162,8 @@ def _missing_hermes_tools_import_hint(m, enabled_tools) -> str:
     available = sorted(_sandbox_tools_for(enabled_tools))
     available_text = ", ".join(available) or "none"
     return (f"'{missing}' is not available inside the execute_code sandbox. "
-            f"Importable tools here: {available_text}. For anything "
+            f"Importable tools here: {available_text}. "
+            f"Importable helpers: {', '.join(_SANDBOX_HELPERS)}. For anything "
             "else, use the normal tool call instead of execute_code.")
 
 
