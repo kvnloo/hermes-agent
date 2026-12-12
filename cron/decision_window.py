@@ -122,7 +122,10 @@ def is_stale(job: dict, now: datetime) -> bool:
 def _as_window(value: Any) -> Optional[WindowClass]:
     if isinstance(value, WindowClass):
         return value
-    return WindowClass._value2member_map_.get(value) if isinstance(value, str) else None
+    try:
+        return WindowClass(value)
+    except ValueError:
+        return None
 
 
 def gate(job: dict, now: datetime, provider: WindowProvider) -> GateVerdict:
