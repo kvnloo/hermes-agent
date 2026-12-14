@@ -1,0 +1,34 @@
+name: pass-rotate
+title: Pass Rotate
+repo: https://github.com/kvnloo/hermes-pass-rotate
+sha: 5af22083df38cd284a681f6d6e9ed5846dbffae6
+subdir: ""
+version: "0.2.0"
+description: "Model-blind credential audit, rotation, PII/PHI egress guard, and sensitive document boundary using Proton Pass CLI (pass-cli) with Hermes browser_vault and Cua Spaces/Driver + Chrome. Audits weak, reused, breached, stale, and missing-2FA credentials; scans repos for leaked keys; rotates passwords/API keys model-blind via an in-process LoginBackend; and guards financial/tax/medical documents behind encrypted opaque doc:// handles. Disclosure: stdlib-only (no Python dependencies installed); runs user-installed pass-cli (or opt-in self-hosted pass-cli-local), optional age for X25519 staging/document encryption (falls back to cryptography AES-256-GCM when installed), and optional gitleaks for deep scans; reads configured secret env vars only via agent.secret_scope.get_secret (never reads .env, auth.json, browser profiles, or OS keychains); makes one optional outbound HTTPS call (Have I Been Pwned k-anonymity 5-char SHA-1 prefix only, fail-open, configurable off via hibp_enabled: false); stores 0700 encrypted staging and metadata-only audit logs under plugin-data/pass-rotate; pre_tool_call only blocks raw frontier reads of sensitive document paths (never approves, fails open); transform_tool_result redacts or warns on leaked keys and checksum-verified PII/PHI; no telemetry, no self-updating code, no background processes."
+maintainer: kvnloo
+tier: community
+category: tools
+docs_url: https://github.com/kvnloo/hermes-pass-rotate#readme
+requires_hermes: ">=0.23.0"
+image: "https://raw.githubusercontent.com/kvnloo/hermes-pass-rotate/5af22083df38cd284a681f6d6e9ed5846dbffae6/docs/assets/banner.png"
+screenshots:
+  - "https://raw.githubusercontent.com/kvnloo/hermes-pass-rotate/5af22083df38cd284a681f6d6e9ed5846dbffae6/docs/assets/01-model-blind-fill.png"
+  - "https://raw.githubusercontent.com/kvnloo/hermes-pass-rotate/5af22083df38cd284a681f6d6e9ed5846dbffae6/docs/assets/02-rotation-confirmed.png"
+  - "https://raw.githubusercontent.com/kvnloo/hermes-pass-rotate/5af22083df38cd284a681f6d6e9ed5846dbffae6/docs/assets/03-api-key-rotated.png"
+readme: true
+platforms: []
+capabilities:
+  provides_tools:
+    - pass_audit_vault
+    - pass_scan_leaks
+    - pass_rotate_start
+    - pass_rotate_commit
+    - pass_rotate_abort
+    - pass_rotate_status
+    - pass_scan_pii_phi
+    - pass_seal_document
+  provides_hooks:
+    - pre_tool_call
+    - transform_tool_result
+  provides_middleware: []
+  requires_env: []
