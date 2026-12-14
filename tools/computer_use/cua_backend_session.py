@@ -21,6 +21,36 @@ from tools.computer_use.cua_backend_parse import _extract_tool_result, _mcp_fiel
 logger = logging.getLogger("tools.computer_use.cua_backend")
 
 
+def _is_mcp_connection_closed(exc: Exception) -> bool:
+    """True when the MCP client itself reports the transport is gone.
+
+    Resolved lazily so ``ensure_import("computer-use")`` installing ``mcp`` after this
+    module was first imported still classifies ``MCPError(code=CONNECTION_CLOSED)`` (#108215).
+    Other MCPError codes (e.g. ``INVALID_PARAMS``) are protocol/tool errors a reconnect
+    cannot fix and stay unclassified here.
+    """
+    cls = exc.__class__
+    if cls.__name__ not in {"MCPError", "McpError"} or not getattr(cls, "__module__", "").startswith("mcp"):
+        return False
+    try:
+        from mcp.shared.exceptions import MCPError as _McpError  # health: allow PLC0415 -- optional lazy-installed mcp extra
+    except ImportError:
+        return False
+    if not isinstance(exc, _McpError):
+        return False
+    try:
+        from mcp.types import CONNECTION_CLOSED as _CLOSED_CODE  # health: allow PLC0415 -- optional lazy-installed mcp extra
+    except ImportError:
+        try:
+            from mcp_types.jsonrpc import CONNECTION_CLOSED as _CLOSED_CODE  # health: allow PLC0415 -- mcp 2.x split types package
+        except ImportError:
+            _CLOSED_CODE = -32000
+    code = getattr(exc, "code", None)
+    if code is None:
+        code = getattr(getattr(exc, "error", None), "code", None)
+    return code == _CLOSED_CODE
+
+
 class _AsyncBridge:
     """Runs one asyncio loop on a daemon thread; marshals coroutines from the caller."""
 
@@ -429,7 +459,8 @@ class _CuaDriverSession:
         name, module = exc.__class__.__name__, getattr(exc.__class__, "__module__", "")
         return (name in {"ClosedResourceError", "BrokenResourceError", "EndOfStream"}
                 or (module.startswith("anyio") and "Resource" in name)
-                or isinstance(exc, (BrokenPipeError, EOFError)))
+                or isinstance(exc, (BrokenPipeError, EOFError))
+                or _is_mcp_connection_closed(exc))
 
     @staticmethod
     def _is_transient_daemon_error(exc: Exception) -> bool:
@@ -466,6 +497,8 @@ class _CuaDriverSession:
                     logger.debug("cua-driver session cleanup before reconnect failed: %s", e)
                 self._started = False
                 self._capabilities, self._tool_schemas = {}, {}
+                if (daemon := getattr(self, "_embedded_daemon", None)) is not None:
+                    daemon.ensure_alive()
                 self._start_lifecycle_locked()
                 self._started = True
             if clear_timeout_suspect:
