@@ -78,6 +78,7 @@ def test_a_late_call_after_close_is_refused(note):
 def test_plugin_context_exposes_the_seam_not_a_second_path(note):
     from hermes_cli.plugins_context import PluginContext
     with patch("tools.calls.handle_function_call", return_value='{"ok": true}') as dispatched:
-        with PluginContext.nested_dispatch(None, "t", session_id="s") as nested:  # type: ignore[arg-type]
+        ctx = object.__new__(PluginContext)  # the seam reads no instance state
+        with ctx.nested_dispatch("t", session_id="s") as nested:
             assert nested.call("read_file", {"path": str(note)}) == '{"ok": true}'
     assert dispatched.call_args.kwargs["session_id"] == "s"
