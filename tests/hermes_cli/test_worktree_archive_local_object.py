@@ -82,7 +82,8 @@ def test_a_pruned_archive_commit_refuses_the_archive_and_writes_no_ref(partial_r
     assert sha[:12] in reason
     # Pre-fix this was a promisor negotiation: "upload-pack: not our ref <sha>" (a remote round trip
     # per ref name). The refusal must be answerable from this repository alone.
-    for remote_word in ("not our ref", "upload-pack", "fetch"):
+    # "fetch" is not a remote marker: git 2.43 words its offline refusal "lazy fetching disabled".
+    for remote_word in ("not our ref", "upload-pack"):
         assert remote_word not in reason
 
 
