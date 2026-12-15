@@ -114,3 +114,20 @@ def test_fresh_index_lock_is_not_clobbered(work):
     (work / "notes.txt").write_text("after\n")
     assert _checkpoint(work)[1] is False
     assert lock.exists(), "reaped a lock that may belong to a running git"
+
+
+@pytest.mark.parametrize("rule", ["*.lock\n", ".checkpoints.lock\n"])
+def test_gitignored_store_lock_does_not_disable_checkpointing(tmp_path, monkeypatch, rule):
+    # With the store inside the tree, its lock file is named in an ":(exclude)" pathspec;
+    # git refuses the whole add when a .gitignore also covers that file.
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "notes.md").write_text("one\n")
+    (home / ".gitignore").write_text(rule)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setattr(
+        cm, "selected_git_env", lambda base=None: dict(base if base is not None else os.environ)
+    )
+    mgr, ok = _checkpoint(home)
+    assert ok, "an ignored store lock file disabled checkpointing for the tree"
+    assert "notes.md" in _tree(home, mgr.list_checkpoints(str(home))[0]["hash"])

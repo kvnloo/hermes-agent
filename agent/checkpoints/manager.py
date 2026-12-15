@@ -50,6 +50,7 @@ project until total store size is under ``max_total_size_mb``.
 
 import fnmatch
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -285,6 +286,22 @@ def _nested_repo_blockers(stderr: Optional[str]) -> list[str]:
     checkpoint for the working tree — silently, since the failure is only a debug log.
     """
     return re.findall(r"error: '([^']+)' does not have a commit checked out", stderr or "")
+
+
+def _ignored_pathspec_refusals(stderr: Optional[str]) -> list[str]:
+    """Paths named by git's "ignored by one of your .gitignore files" refusal.
+
+    An explicit ``:(exclude)`` pathspec that names an ignored file makes ``git add -A``
+    refuse the whole tree, so a ``*.lock`` rule covering the store's own lock file would
+    otherwise disable checkpointing. Ignored paths are never staged, so naming them in
+    the exclusion list is pure downside.
+    """
+    lines = (stderr or "").splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("The following paths are ignored"):
+            rest = lines[i + 1:]
+            return [p for p in itertools.takewhile(lambda x: not x.startswith("hint:"), rest) if p]
+    return []
 
 
 # Git holds <index>.lock only for the duration of an index write, which this module bounds
@@ -1773,6 +1790,8 @@ class CheckpointManager:
         directory degrades the snapshot instead of disabling checkpointing outright.
         """
         excludes: list[str] = []
+        store_specs = _store_pathspecs(store.parent, working_dir)
+        ignored_store: list[str] = []
         if self.max_file_size_mb > 0:
             oversize = self._oversize_paths_for_staging(store, working_dir, index_file)
             if oversize is None:
@@ -1780,9 +1799,17 @@ class CheckpointManager:
             excludes.extend(oversize)
         nested = 0
         while True:
-            ok, err = self._stage_excluding(store, working_dir, index_file, excludes)
+            ok, err = self._stage_excluding(
+                store, working_dir, index_file, excludes, ignored_store)
             if ok:
                 return ok, err
+            ignored = [
+                p for p in _ignored_pathspec_refusals(err)
+                if p in store_specs and p not in ignored_store
+            ]
+            if ignored:
+                ignored_store.extend(ignored)
+                continue
             blockers = [p for p in _nested_repo_blockers(err) if p not in excludes]
             if not blockers or nested >= _MAX_NESTED_REPO_RETRIES:
                 # Logged once here instead of per attempt: _stage_excluding suppresses
@@ -1801,29 +1828,41 @@ class CheckpointManager:
 
     def _stage_excluding(
         self, store: Path, working_dir: str, index_file: Path, excludes: list[str],
+        ignored_store: list[str],
     ) -> tuple[bool, str]:
-        """``git add -A`` that never stages ``excludes``.
+        """``git add -A`` that never stages ``excludes`` or the checkpoint store.
 
-        rc=128 is expected while the retry loop is still discovering offenders, so it is
-        not logged here; the caller logs the final failure exactly once.
+        ``ignored_store`` lists store paths a .gitignore already covers; git refuses an
+        explicit exclusion of those, and an ignored path is never staged anyway.
+        rc=1/128 are expected while the retry loop is still discovering offenders, so
+        they are not logged here; the caller logs the final failure exactly once.
         """
-        if not excludes:
+        store_specs = [
+            p for p in _store_pathspecs(store.parent, working_dir) if p not in ignored_store
+        ]
+        if not excludes and not ignored_store:
             ok, _, err = _run_git(
                 _stage_all_args(store.parent, working_dir), store, working_dir,
                 timeout=_GIT_TIMEOUT * 2, index_file=index_file,
-                allowed_returncodes={128},
+                allowed_returncodes={1, 128},
+            )
+            return ok, err
+        if not excludes and not store_specs:
+            ok, _, err = _run_git(
+                ["add", "-A"], store, working_dir,
+                timeout=_GIT_TIMEOUT * 2, index_file=index_file,
+                allowed_returncodes={1, 128},
             )
             return ok, err
         # git refuses command-line pathspecs beside --pathspec-from-file, so the store
         # self-exclusion rides in the same file.
-        pathspec = self._write_exclude_pathspec(
-            excludes + _store_pathspecs(store.parent, working_dir))
+        pathspec = self._write_exclude_pathspec(excludes + store_specs)
         try:
             ok, _, err = _run_git(
                 ["add", "-A", f"--pathspec-from-file={pathspec}", "--pathspec-file-nul"],
                 store, working_dir,
                 timeout=_GIT_TIMEOUT * 2, index_file=index_file,
-                allowed_returncodes={128},
+                allowed_returncodes={1, 128},
             )
             return ok, err
         finally:
