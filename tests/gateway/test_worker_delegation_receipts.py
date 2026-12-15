@@ -27,7 +27,9 @@ def test_lost_ack_reopens_owner_and_replays_same_ledger_receipt(tmp_path):
                               generation=0, kind='compute', adoption_secret='private')
     scope = dict(epoch=epoch, execution_id='worker', session_id='parent', generation=0,
                  pid=os.getpid(), birth=worker_birth(psutil.Process()))
-    lost = [True]
+    # The store replays a lost receipt once in-call (exact replay, stored receipt); lose both acks
+    # so the entry stays pending across the owner restart below.
+    lost = [True, True]
     def rpc(method, **params):
         assert method == 'worker.persist'
         pid, birth = params.pop('pid'), params.pop('birth')
