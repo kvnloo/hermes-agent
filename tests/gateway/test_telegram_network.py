@@ -641,15 +641,22 @@ class TestDiscoverFallbackIps:
     async def test_fast_empty_reply_does_not_win_over_later_valid(self, monkeypatch):
         """An empty answer is not usable: discovery keeps waiting for the
         other provider's later valid reply."""
+        first_replied = asyncio.Event()
+
         async def empty():
+            first_replied.set()
             return []
 
         async def later():
-            await asyncio.sleep(0.05)
+            await first_replied.wait()
+            for _ in range(10):  # let discovery consume the first reply before answering
+                await asyncio.sleep(0)
             return ["149.154.167.221"]
 
         google, cloudflare = (p["url"] for p in tnet._DOH_PROVIDERS)
         self._patch_providers(monkeypatch, {google: empty, cloudflare: later}, timeout=2.0)
+        # No grace: a first reply wrongly counted as usable cancels `later` at once.
+        monkeypatch.setattr(tnet, "_DOH_AGGREGATION_GRACE_S", 0.0)
 
         ips = await asyncio.wait_for(tnet.discover_fallback_ips(), timeout=1.0)
         assert ips == ["149.154.167.221", "149.154.166.110", "149.154.167.220"]
@@ -658,15 +665,22 @@ class TestDiscoverFallbackIps:
     @pytest.mark.asyncio
     async def test_fast_error_does_not_win_over_later_valid(self, monkeypatch):
         """A raising provider counts as no answer, not as the answer."""
+        first_replied = asyncio.Event()
+
         async def boom():
+            first_replied.set()
             raise RuntimeError("provider exploded")
 
         async def later():
-            await asyncio.sleep(0.05)
+            await first_replied.wait()
+            for _ in range(10):  # let discovery consume the first reply before answering
+                await asyncio.sleep(0)
             return ["149.154.167.221"]
 
         google, cloudflare = (p["url"] for p in tnet._DOH_PROVIDERS)
         self._patch_providers(monkeypatch, {google: boom, cloudflare: later}, timeout=2.0)
+        # No grace: a first reply wrongly counted as usable cancels `later` at once.
+        monkeypatch.setattr(tnet, "_DOH_AGGREGATION_GRACE_S", 0.0)
 
         ips = await asyncio.wait_for(tnet.discover_fallback_ips(), timeout=1.0)
         assert ips == ["149.154.167.221", "149.154.166.110", "149.154.167.220"]
