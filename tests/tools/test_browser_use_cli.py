@@ -1155,7 +1155,7 @@ class TestBrowserExecApprovalGate:
             calls.append((code, env_type, has_host_access))
             return {"approved": False, "message": "BLOCKED: approval required"}
 
-        monkeypatch.setattr("approval.gate.check_execute_code_guard", fake_guard)
+        monkeypatch.setattr(bu_cli, "check_execute_code_guard", fake_guard)
         monkeypatch.setattr(
             bu_cli, "_find_cli",
             lambda: (_ for _ in ()).throw(AssertionError("_find_cli must not run when guard denies")),
@@ -1169,10 +1169,10 @@ class TestBrowserExecApprovalGate:
     def test_approved_by_execute_code_guard_runs_normally(self, monkeypatch):
         cleared = []
         monkeypatch.setattr(
-            "approval.gate.check_execute_code_guard",
+            bu_cli, "check_execute_code_guard",
             lambda code, env_type, has_host_access=False: {"approved": True, "user_approved": True},
         )
-        monkeypatch.setattr("tools.context.clear_current_thread_interrupt", lambda: cleared.append(True))
+        monkeypatch.setattr(bu_cli, "clear_current_thread_interrupt", lambda: cleared.append(True))
         monkeypatch.setattr(bu_cli, "_find_cli", lambda: [sys.executable])
 
         class _FakeProc:

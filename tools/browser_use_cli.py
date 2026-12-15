@@ -24,12 +24,15 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional
 
+from approval.gate import check_execute_code_guard
 from hermes_cli.process_identity import (
     own_process_groups, register_child, release_process_group_once_empty, spawn_env, spawned_by_this_process)
 from hermes_constants import get_hermes_home, hermes_home_key
 from pm.environments import site_import_paths
 from tools.browser_harness_dirs import (
     daemon_env, daemon_identity, harness_current_target, harness_pid_file, namespace_harness_dirs)
+from tools.context import clear_current_thread_interrupt
+from tools.registry import tool_error
 from browser.lightpanda import merge_sane_path
 from browser import session_lifecycle
 from browser.session import REAL_PROFILE_SUFFIX, register_real_profile_session
@@ -848,6 +851,20 @@ def _no_code_error(code: str) -> Optional[str]:
     return None
 
 
+def _script_refusal(code: str, url_block: Optional[str]) -> Optional[str]:
+    """The tool error that stops this script before anything launches, or None. The harness runs on this
+    host whatever terminal.backend is, so the script takes execute_code's whole-script approval (#157913)."""
+    if url_block:
+        return tool_error(url_block)
+    guard = check_execute_code_guard(code, "local", has_host_access=True)
+    if not guard.get("approved", False):
+        return tool_error(guard.get("message") or "browser_exec blocked by approval guard.",
+                          user_summary=guard.get("user_summary"))
+    if guard.get("user_approved"):
+        clear_current_thread_interrupt()
+    return None
+
+
 def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT_S,
                  task_id: Optional[str] = None, local: bool = False):
     """Run Python code through the browser-use CLI, and return its output"""
@@ -861,19 +878,8 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
     # The verdict is carried into the route, never re-derived: the predicate resolves DNS, so a second
     # evaluation could relax the floor and still pick the cloud for a rebinding host.
     verdict = _code_url_verdict(code)
-    if verdict.blocked:
-        return tool_error(verdict.blocked)
-
-    # browser_exec spawns a local Python harness (never sandboxed by terminal.backend), so route
-    # the script through the same whole-script approval guard used by execute_code (#157913).
-    from approval.gate import check_execute_code_guard
-    _guard = check_execute_code_guard(code, "local", has_host_access=True)
-    if not _guard.get("approved", False):
-        return tool_error(_guard.get("message") or "browser_exec blocked by approval guard.",
-                          user_summary=_guard.get("user_summary"))
-    if _guard.get("user_approved"):
-        from tools.context import clear_current_thread_interrupt
-        clear_current_thread_interrupt()
+    if refusal := _script_refusal(code, verdict.blocked):
+        return refusal
 
     # One endpoint per call: any private URL sends the whole call to the local sidecar. A call with no URL
     # literal stays on the route the previous call took.
