@@ -13,7 +13,7 @@ from ..gateway._routes import _EXPIRED, RETRY_HORIZON_S, ROUTE_FENCE_PREFIX, _re
 
 __all__ = ["prune_retired_tombstones"]
 
-_log = logging.getLogger(__name__)
+_log = logging.getLogger("hermes_state")
 
 
 def prune_retired_tombstones(conn, older_than=RETRY_HORIZON_S):
@@ -47,8 +47,8 @@ def _reclaim_orphan_results(conn):
     """Reclaim terminal-result rows whose owning admission is UNREACHABLE: neither a live
     `session_admissions` row nor an `ADMISSION_PREFIX` tombstone still inside the retry horizon
     exists for the row's id. The owner-iterating reclaim above reaches a result ONLY THROUGH its
-    admission tombstone, so a result whose admission row was removed without a tombstone (a release
-    that predates the runtime fence) is never visited and accrues in `state_meta` without bound.
+    admission tombstone, so a result with no admission row and no tombstone (transcript-only
+    recovery copies `state_meta` but not the runtime ledger) is never visited and accrues.
 
     The owner test is PER ROW, negated against BOTH owners; it is never the owner table's aggregate
     emptiness, which is non-empty whenever any live admission exists. A row whose admission is
