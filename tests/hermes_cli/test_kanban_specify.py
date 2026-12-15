@@ -97,6 +97,24 @@ def test_specify_task_happy_path(kanban_home):
 
 
 
+def test_specify_task_does_not_clobber_edit_made_during_llm_call(kanban_home):
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="rough", body="old body", triage=True)
+
+    def _human_edits_then_llm_replies(**_kw):
+        with kbc.connect() as conn:
+            kb.edit_task(conn, tid, body="human rewrite")
+        return _fake_aux_response(jsonlib.dumps({"title": "LLM title", "body": "LLM body"}))
+
+    with patch("agent.auxiliary_client.call_llm", side_effect=_human_edits_then_llm_replies):
+        outcome = spec.specify_task(tid, author="ace")
+
+    assert outcome.ok is False
+    with kbc.connect() as conn:
+        task = kb.get_task(conn, tid)
+    assert (task.status, task.title, task.body) == ("triage", "rough", "human rewrite")
+
+
 # ---------------------------------------------------------------------------
 # CLI wiring — argparse + _cmd_specify
 # ---------------------------------------------------------------------------

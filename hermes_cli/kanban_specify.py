@@ -227,10 +227,11 @@ def specify_task(
             title=new_title,
             body=new_body,
             author=author or _profile_author(),
+            expected=(task.title or "", task.body or ""),
         )
     if not ok:
-        # Race: promoted/archived between our read and the write.
-        return SpecifyOutcome(task_id, False, "task moved out of triage before promotion")
+        # Race: promoted/archived/edited between our read and the write.
+        return SpecifyOutcome(task_id, False, "task changed or left triage before promotion")
     return SpecifyOutcome(task_id, True, "specified", new_title=new_title)
 
 
