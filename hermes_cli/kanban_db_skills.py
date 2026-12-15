@@ -16,6 +16,7 @@ def forced_skill_error(assignee: str | None, skills: list[str] | None) -> str | 
         return None
 
     from agent.runtime_scope import bind_profile_scope
+    from agent.safe_worker_policy import _bypass_worker_config_snapshot
     from agent.skill_utils import get_disabled_skill_names, get_skill_search_roots, parse_frontmatter
     from hermes_cli.profiles import resolve_profile_env
     from tools.skills_tool import find_all_skills, locate_skill, skill_lookup_path_error
@@ -25,7 +26,9 @@ def forced_skill_error(assignee: str | None, skills: list[str] | None) -> str | 
     except (FileNotFoundError, ValueError):
         return None
 
-    with bind_profile_scope(home, hydrate_secrets=False):
+    # A managed worker's frozen config snapshot is the creator's; the assignee's skill state must
+    # come from the assignee's own config.yaml (context-local, so other threads keep the snapshot).
+    with bind_profile_scope(home, hydrate_secrets=False), _bypass_worker_config_snapshot():
         roots = get_skill_search_roots(home / 'skills', include_project=False)
         disabled = get_disabled_skill_names()
         missing = []
