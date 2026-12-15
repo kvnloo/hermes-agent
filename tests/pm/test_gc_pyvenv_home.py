@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pm import cli, environments
+import pytest
+
+from pm import cli, environments, operations, testenv
 from pm.filesystem import native
 from pm.lock import Facts
 from pm.store import Store
@@ -94,3 +96,29 @@ def test_gc_still_reclaims_python_no_venv_references(tmp_path, monkeypatch):
     assert removed == 1
     assert kept_count == 0
     assert not stale.exists()
+
+
+@pytest.mark.parametrize("kind", ["side", "profile-side", "test-environment"])
+def test_gc_keeps_store_python_named_by_side_environment_pyvenv_home(
+    tmp_path, monkeypatch, kind
+):
+    """``pm environment`` / LSP tool venvs and the test environment run on store Python too."""
+    home = tmp_path / "hermes"
+    tools = home / "tools"
+    tools.mkdir(parents=True)
+    monkeypatch.setattr(environments, "installs_root", lambda: home / "installs")
+    monkeypatch.setenv(
+        "HERMES_HOME",
+        str(home / "profiles" / "work" if kind == "profile-side" else home),
+    )
+    env_root = (
+        testenv.testenv_root(tmp_path)
+        if kind == "test-environment"
+        else operations._environment_root("lsp-pyright", None)
+    )
+
+    kept = _store_with_python(tools, "python-3.14.9+20261021-win32-x64")
+    _write_cfg(env_root / "gen-aaa" / "venv" / "pyvenv.cfg", kept)
+
+    assert cli._gc_store(Store(tools), Facts(tools / "facts.json")) == (0, 1)
+    assert kept.is_dir()

@@ -622,24 +622,17 @@ def _store_entry_named_by_home(store_root: Path, home: Path) -> str | None:
 
 
 def _iter_managed_pyvenv_cfgs(installs: Path):
-    """``pyvenv.cfg`` files under dependency generations and PM runtime generations."""
+    """``pyvenv.cfg`` files of every PM environment under the data root that owns ``installs``."""
+    # Side environments (``pm environment``, LSP tools) live in the root's or a profile's home.
+    for homes in ("", "profiles/*/"):
+        yield from installs.parent.glob(f"{homes}environments/*/*/venv/pyvenv.cfg")
     if not installs.is_dir():
         return
     for state in installs.iterdir():
         if not state.is_dir() or state.is_symlink():
             continue
-        environments = state / "environments"
-        if environments.is_dir():
-            for generation in environments.iterdir():
-                cfg = generation / "venv" / "pyvenv.cfg"
-                if cfg.is_file():
-                    yield cfg
-        runtime = state / "pm-runtime" / "generations"
-        if runtime.is_dir():
-            for generation in runtime.iterdir():
-                cfg = generation / "pyvenv.cfg"
-                if cfg.is_file():
-                    yield cfg
+        for pattern in ("environments/*/venv", "test-environment/*/venv", "pm-runtime/generations/*"):
+            yield from state.glob(f"{pattern}/pyvenv.cfg")
 
 
 def _entries_referenced_by_pyvenv_homes(store_root: Path) -> set[str]:
