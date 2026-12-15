@@ -60,6 +60,25 @@ def test_rm_non_scratch_keeps_root_path_key(command):
     assert _key(command) == ROOT_PATH
 
 
+@pytest.mark.require_symlinks
+def test_symlink_under_scratch_cannot_launder_a_delete_outside_it(tmp_path, monkeypatch):
+    """The scratch exemption is decided on the canonical path, not the spelling.
+
+    `rm <scratch>/link/passwd` with `link -> <outside>` deletes a file outside scratch space.
+    """
+    from tools import approval_detection
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "real").mkdir()
+    (scratch / "escape").symlink_to(tmp_path, target_is_directory=True)
+    monkeypatch.setattr(approval_detection, "_SCRATCH_ROOTS", (str(scratch),))
+
+    assert _key(f"rm {scratch}/real/out.log") is None
+    assert _key(f"rm {scratch}/escape/passwd") == ROOT_PATH
+    assert _key(f"rm -f {scratch}/real/a {scratch}/escape/b") == ROOT_PATH
+
+
 def test_recursive_rm_of_scratch_is_still_gated():
     # Only the misleading "root path" rule is relaxed; recursive deletion keeps its own gate.
     assert _key("rm -rf /Volumes/Ephemeral/owned/card-t_1") == "recursive delete"

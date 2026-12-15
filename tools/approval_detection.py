@@ -84,14 +84,15 @@ _PROJECT_SENSITIVE_WRITE_TARGET = rf'(?:{_PROJECT_ENV_PATH}|{_PROJECT_CONFIG_PAT
 # `.*`, which under re.DOTALL crossed separators and attributed a LATER command's path to an EARLIER
 # cp/mv/sed/tee/dd/pkill (`cp a b && grep x config.yaml` is not an overwrite of config.yaml).
 _SEG = r"""(?:[^;&|\n"']|"[^"]*"|'[^']*'|(?<=[<>])&)*"""
-# Agent-owned / disposable scratch roots. An absolute `rm` operand strictly UNDER one of these (never the
-# root itself, never via `..`, `$`, backtick or `~` expansion) is not a "root path" delete. Recursive
-# deletes still hit the separate "recursive delete" rule.
-_SCRATCH_ROOTS = (r'tmp|private/tmp|var/tmp|private/var/folders|var/folders|'
-                  r'volumes/ephemeral|volumes/agents/scratch')
-_SCRATCH_PATH = (r'/(?:' + _SCRATCH_ROOTS + r')(?=/)'
-                 r'(?![^\s;&|]*(?:/\.\.(?:/|["\']?(?:\s|$|[;&|]))|[$`~]))'
-                 r'/[^\s;&|]+')
+# Agent-owned / disposable scratch roots. An absolute `rm` operand strictly UNDER one of these is not a
+# "root path" delete, but only after `_rm_removes_only_canonical_scratch` has resolved symlinks: the
+# decision cannot be a lexical regex, because `/tmp/link -> /etc` makes `rm /tmp/link/passwd` a delete of
+# `/etc/passwd`. Recursive deletes still hit the separate "recursive delete" rule.
+_SCRATCH_ROOTS = (
+    "/tmp", "/private/tmp", "/var/tmp", "/private/var/folders", "/var/folders",
+    "/Volumes/Ephemeral", "/Volumes/Agents/scratch",
+)
+_ROOT_PATH_DESCRIPTION = "delete in root path"
 _COMMAND_TAIL = r'(?:\s*(?:&&|\|\||;).*)?$'
 # `>`/`>>`/tee: the path is ALWAYS a write target regardless of what follows, so only require a
 # shell word boundary (_COMMAND_TAIL let `echo x > .env extra` / `echo x > .env # note` slip past).
@@ -428,7 +429,7 @@ _PS_EXE_AT_COMMAND_POSITION = (
 )
 
 DANGEROUS_PATTERNS = [
-    (r'\brm\s+(-[^\s]*\s+)*(?:["\']?' + _SCRATCH_PATH + r'\s+)*["\']?(?!' + _SCRATCH_PATH + r')(?:[a-z]:)?/', "delete in root path"),
+    (r'\brm\s+(-[^\s]*\s+)*/', _ROOT_PATH_DESCRIPTION),
     (r'\brm\s+-[^\s]*r', "recursive delete"),
     (r'\brm\s+--recursive\b', "recursive delete (long flag)"),
     # GNU rm permutes options, so flags may FOLLOW operands (`rm build/ -rf`). The operand run
@@ -1758,6 +1759,55 @@ def _command_detection_variants(command: str):
         pending = carry
 
 
+def _is_canonical_scratch_operand(operand: str) -> bool:
+    """Whether *operand* names a path strictly under a scratch root with no symlink below that root.
+
+    The root itself may be a symlink (``/tmp`` -> ``/private/tmp`` on macOS); any component beneath it
+    must be a real directory, so a link planted under scratch space cannot launder a delete of its
+    target. Expansion (``$``, backtick, ``~``, ``..``) and globs in a directory component are rejected;
+    a glob in the final component is fine because it only selects entries of an already-resolved dir.
+    """
+    if not operand.startswith("/") or any(ch in operand for ch in "$`~"):
+        return False
+    operand = operand.rstrip("/")
+    if "/../" in operand + "/" or operand.endswith("/.."):
+        return False
+    parent, name = os.path.split(operand)
+    if not name or any(ch in parent for ch in "*?[{"):
+        return False
+    for root in _SCRATCH_ROOTS:
+        if parent != root and not parent.startswith(root + "/"):
+            continue
+        return os.path.realpath(parent) == os.path.realpath(root) + parent[len(root):]
+    return False
+
+
+def _rm_removes_only_canonical_scratch(segment: str) -> bool:
+    """Whether the ``rm`` command *segment* has operands and every one is a canonical scratch path."""
+    try:
+        argv = shlex.split(segment, posix=True)
+    except ValueError:
+        return False
+    if not argv or argv[0] != "rm":
+        return False
+    operands: list[str] = []
+    options_done = False
+    for arg in argv[1:]:
+        if not options_done and arg == "--":
+            options_done = True
+        elif options_done or not arg.startswith("-"):
+            operands.append(arg)
+    return bool(operands) and all(_is_canonical_scratch_operand(operand) for operand in operands)
+
+
+def _root_path_matches_are_canonical_scratch(command: str, pattern_re: re.Pattern) -> bool:
+    """Whether every "delete in root path" match in *command* is an ``rm`` of canonical scratch paths."""
+    matches = list(pattern_re.finditer(command))
+    return bool(matches) and all(
+        _rm_removes_only_canonical_scratch(_shell_command_segment(command, match.start())) for match in matches
+    )
+
+
 def _is_verification_artifact_cleanup(command: str) -> bool:
     """Return whether *command* only removes one Hermes ad-hoc temp script."""
     try:
@@ -1913,6 +1963,10 @@ def _iter_dangerous_descriptions(command: str, only: frozenset[str] | None = Non
                 if any(_upload_flag_owned_by_curl_or_wget(owner_ranges, match.start()) for match in matches):
                     yield description
             elif pattern_re.search(command_lower):
+                if description == _ROOT_PATH_DESCRIPTION and _root_path_matches_are_canonical_scratch(
+                    command_variant, pattern_re
+                ):
+                    continue
                 yield description
     if only is not None:
         # The variation-selector check is a content rule too, so the content-only scan keeps it.
