@@ -26,6 +26,7 @@ from typing import Mapping
 from typing import Optional
 from typing import TYPE_CHECKING
 
+from hermes_cli import kanban_seat_breaker as _seat_breaker
 from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
 
 if TYPE_CHECKING:
@@ -148,6 +149,9 @@ class DispatchResult:
     """Task ids whose workers bailed on a provider rate-limit / quota wall
     (EX_TEMPFAIL sentinel exit) and were released to ``ready`` WITHOUT counting
     a failure — a long quota window must never trip the circuit breaker."""
+    seat_held: list[tuple[str, str]] = field(default_factory=list)
+    """``(task_id, reason)`` left ready because its seat's circuit breaker is open (R7): not
+    claimed, no run row, no failure, no event."""
     skipped_locked: bool = False
     """True when another process held the board's dispatch lock: this tick did
     no DB writes; the lock holder is making progress on the same board."""
@@ -1259,6 +1263,7 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
                     (dead.error_text[:500], row["id"]),
                 )
             if dead.rate_limited:
+                _seat_breaker.on_rate_limited(row["id"], row["assignee"])
                 sweep.rate_limited.append(row["id"])
             else:
                 sweep.crashed.append(row["id"])
@@ -2189,17 +2194,25 @@ def _dispatch_lane_task(
         if per_profile_cap is not None and name:
             per_profile_running[name] = per_profile_running.get(name, 0) + 1
 
+    # R7 per-seat breaker: a tripped seat admits no new worker (one probe after its reset).
+    seat = _seat_breaker.check(assignee, task_id)
+    if seat.action == "hold":
+        result.seat_held.append((task_id, seat.reason))
+        return False
     if dry_run:
+        _seat_breaker.release(task_id)
         result.spawned.append((task_id, assignee, ""))
         _count_spawn(assignee)
         return True
     claim = _kb.claim_review_task if lane == "review" else _kb.claim_task
     claimed = claim(conn, task_id, ttl_seconds=ttl_seconds)
     if claimed is None:
+        _seat_breaker.release(task_id)
         return False
     from hermes_cli.kanban_db_skills import forced_skill_error
 
     if error := forced_skill_error(claimed.assignee, claimed.skills):
+        _seat_breaker.release(claimed.id)
         if _kb.block_task(conn, claimed.id, reason=error, kind="needs_input",
                           expected_run_id=claimed.current_run_id):
             result.auto_blocked.append(claimed.id)
@@ -2211,6 +2224,7 @@ def _dispatch_lane_task(
         else:
             workspace = _kbw.resolve_workspace(claimed, board=board)
     except Exception as exc:
+        _seat_breaker.release(claimed.id)
         if _record_task_failure(
             conn, claimed.id, f"workspace: {exc}",
             outcome="spawn_failed", failure_limit=failure_limit, release_claim=True, end_run=True,
@@ -2240,6 +2254,7 @@ def _dispatch_lane_task(
     except Exception as exc:
         from tools.process_registry import RestartSafeScopeUnavailable
 
+        _seat_breaker.release(claimed.id)
         # The host refused the spawn (no restart-safe scope): nothing about the
         # card ran, so it must not spend the card's retry budget (#114720).
         infrastructure = isinstance(exc, RestartSafeScopeUnavailable)
@@ -2301,6 +2316,7 @@ def _run_reclaim_phase(
     if reconcile_orphans:
         result.reconciled_orphans = reconcile_orphaned_running(conn)
     result.stale = detect_stale_running(conn, stale_timeout_seconds=stale_timeout_seconds)
+    _seat_breaker.reconcile(conn)
     result.crashed = detect_crashed_workers(conn, board=board)
     # Side-channel attributes (see detect_crashed_workers); rate-limited tasks
     # went back to ``ready`` and the respawn guard defers them until quota clears.
@@ -2874,6 +2890,7 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
     if task.tenant:
         env["HERMES_TENANT"] = task.tenant
     env["HERMES_KANBAN_TASK"] = task.id
+    env.update(_seat_breaker.spawn_env(task.id))  # rerouted seat (R7), empty otherwise
     env["HERMES_KANBAN_WORKSPACE"] = workspace
     # Tag the session `kanban` so session-browsing surfaces filter it out by
     # source instead of rendering one sidebar row per attempt.
