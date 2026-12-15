@@ -33,3 +33,8 @@ class TestCanonicalSkillsHeals:
     def test_none_and_empty(self):
         assert _canonical_skills(None, None) == []
         assert _canonical_skills(None, []) == []
+
+def test_canonical_skills_still_strips_and_drops_blanks():
+    from cron.job_args import _canonical_skills
+
+    assert _canonical_skills(skills=["  a  ", "", " ", None, "['b', ' c ']"]) == ["a", "b", "c"]

@@ -236,10 +236,10 @@ def _canonical_skills(skill: Optional[str] = None, skills: Optional[Any] = None)
     elif isinstance(skills, str):
         skills = [skills]
     # `item or ""`: a None entry must drop out, not stringify to "None".
-    items: list[str] = []
+    items: list[Any] = []
     for item in skills:
         items.extend(_skill_list_items(item or ""))
-    return list(dict.fromkeys(items))
+    return list(dict.fromkeys(_clean_str_list(items)))
 
 
 def _normalize_optional_job_value(value: Optional[Any], *, strip_trailing_slash: bool = False) -> Optional[str]:
