@@ -11,6 +11,7 @@ org's private repos (#122689).
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -28,9 +29,29 @@ def validate_contract(value: str | None) -> str:
     return value
 
 
+class _GhNotFound(FileNotFoundError):
+    """No ``gh`` executable on PATH or in the sane fallback directories."""
+
+
+def _resolve_gh() -> str:
+    """Absolute path to ``gh``: PATH first, then the sane directories (Homebrew etc.).
+
+    A launchd/service PATH often omits Homebrew, so a bare ``gh`` spawn would look like a
+    GitHub API failure when the client is installed."""
+    from hermes_platform.resolver import LookupContext, locate_command
+    from tools.environments.local import _SANE_PATH
+
+    entries = os.environ.get("PATH", "").split(os.pathsep) + _SANE_PATH.split(":")
+    path = os.pathsep.join(entry for entry in entries if os.path.isabs(entry))
+    command = locate_command("gh", LookupContext(path=path)).command
+    if not command:
+        raise _GhNotFound("gh not found")
+    return command[0]
+
+
 def _api(endpoint: str, *, query: str | None = None, paginate: bool = False,
          profile_home: str | None = None):
-    command = ["gh", "api", endpoint, "--hostname", "github.com"]
+    command = [_resolve_gh(), "api", endpoint, "--hostname", "github.com"]
     if query is not None:
         command += ["-f", "query=" + query]
     if paginate:
@@ -197,6 +218,9 @@ def collect_acceptance(contract: str, published_pr: str | None,
         receipt.update(classification="auth",
                        detail=f"GitHub refused the acceptance read ({exc}) as {login}; "
                               "fix that profile's GitHub credentials/access to the repository, then retry completion.")
+        return receipt
+    except _GhNotFound:
+        receipt.update(classification="infra", detail="gh not found. Install GitHub CLI (gh) or add its directory to PATH.")
         return receipt
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError):
         # Never persist gh stderr (credentials/host details); the failed phase is actionable.
