@@ -528,6 +528,22 @@ class TestSchemaValidation:
         else:
             assert f"Did you mean: {suggestion}" in out
 
+    def test_dead_model_reasoning_effort_is_written_with_notice(self, _isolated_hermes_home, capsys):
+        """model.reasoning_effort is read by nothing (only agent.reasoning_effort is): it must warn."""
+        from hermes_constants import resolve_reasoning_config
+
+        set_config_value("model.reasoning_effort", "high")
+        cfg = yaml.safe_load(_read_config(_isolated_hermes_home))
+        assert cfg["model"]["reasoning_effort"] == "high"  # still saved
+        assert resolve_reasoning_config(cfg) is None  # proof: it has no effect
+        out = capsys.readouterr().out
+        assert "not a recognized config key" in out
+        assert "Did you mean: agent.reasoning_effort" in out
+
+    def test_agent_reasoning_effort_is_not_flagged(self, _isolated_hermes_home, capsys):
+        set_config_value("agent.reasoning_effort", "high")
+        assert "not a recognized config key" not in capsys.readouterr().out
+
     def test_unknown_top_level_key_still_written_with_notice(self, _isolated_hermes_home, capsys):
         set_config_value("brand_new_future_key", "value")
         assert "brand_new_future_key" in _read_config(_isolated_hermes_home)
