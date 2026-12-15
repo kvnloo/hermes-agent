@@ -36,3 +36,10 @@ def test_configured_output_limit_only_reaches_matching_summary():
 def test_no_implicit_wire_limit(value):
     with session_auxiliary_scope({"compression": {"provider": "deepseek", "model": "deepseek-flash", "max_tokens": value}}):
         assert "max_tokens" not in _build_call_kwargs("deepseek", "deepseek-flash", [], task="compression")
+
+
+@pytest.mark.parametrize("provider", ["DeepSeek", " deepseek "])
+def test_output_limit_matches_provider_case_insensitively(provider):
+    config = {"provider": provider, "model": "deepseek-flash", "max_tokens": 16384}
+    with session_auxiliary_scope({"compression": config}):
+        assert _build_call_kwargs("deepseek", "deepseek-flash", [], task="compression")["max_tokens"] == 16384

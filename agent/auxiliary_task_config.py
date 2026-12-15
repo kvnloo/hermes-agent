@@ -68,7 +68,7 @@ def summary_output_limit(provider: str, model: str, extra_body: dict | None) -> 
     if extra_body and ("max_tokens" in extra_body or "max_completion_tokens" in extra_body):
         return None
     config = _get_auxiliary_task_config("compression")
-    if config.get("provider") != provider or config.get("model") != model:
+    if str(config.get("provider") or "").strip().lower() != provider or config.get("model") != model:
         return None
     limit = config.get("max_tokens")
     return limit if type(limit) is int and limit > 0 else None
