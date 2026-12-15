@@ -1352,10 +1352,13 @@ def _record_task_failure(
         # event landed 25s later, notifying a retry that could never happen while
         # the success report sat directly above it. Quiet note instead; do not
         # touch the task row and do not end a run that already ended.
-        if row["status"] in ("done", "archived"):
+        # ``release_claim`` callers hold a live claim, so any other status means
+        # the worker already handed the card off (review, block, schedule).
+        settled = ("done", "archived")
+        if row["status"] in settled or (release_claim and row["status"] != "running"):
             _kb._log.info(
                 "kanban: task %s already %s when its %s fired - not counted as a "
-                "failure (completed_at_cap)", task_id, row["status"], outcome,
+                "failure", task_id, row["status"], outcome,
             )
             return False
 
