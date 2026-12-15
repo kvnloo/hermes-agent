@@ -201,8 +201,9 @@ class WorkerRPC:
         # The owner is loopback, like connect_gateway's peer: an inherited HTTPS_PROXY must not carry it.
         # No library keepalive: its pong deadline would run independently of (and could fail) a call
         # inside its receipt budget; that budget and the observed close are the liveness checks.
+        # A transcript reply annotates every written row, so it can far outgrow the 4 MiB request.
         self.link = _OwnerLink(connect(url, subprotocols=protocols, open_timeout=5, close_timeout=1,
-                                       max_size=8 * 1024 * 1024, proxy=None, ping_interval=None))
+                                       max_size=64 * 1024 * 1024, proxy=None, ping_interval=None))
         return self.link
 
     def _drop(self):
