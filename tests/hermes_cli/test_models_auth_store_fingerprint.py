@@ -46,3 +46,17 @@ def test_bookkeeping_writes_keep_and_credential_changes_bust_the_fingerprint():
 
     _auth([_row(access_token="sk-or-two")], "2026-01-02T00:00:00Z")
     assert _credential_fingerprint("openrouter") != before
+
+
+def test_benching_the_serving_key_busts_the_catalog_fingerprint():
+    """After a 401 another account serves, so the benched account's catalog must not stay cached."""
+    from agent.credential_pool import load_pool
+    from hermes_cli.models import _credential_fingerprint
+
+    _auth([_row(), _row(id="b2", access_token="sk-or-two", priority=1)], "2026-01-01T00:00:00Z")
+    pool = load_pool("openrouter")
+    pool.select()
+    before = _credential_fingerprint("openrouter")
+    pool.mark_exhausted_and_rotate(status_code=401)
+
+    assert _credential_fingerprint("openrouter") != before

@@ -962,7 +962,7 @@ _POOL_TOKEN_GENERATION_FIELDS = (
 )
 
 
-# What the pool rewrites on every selection: which credential serves next, and how each one fared.
+# What the pool rewrites on every selection. A row's status still counts as far as whether it is benched.
 _POOL_BOOKKEEPING_FIELDS = frozenset(("priority", "request_count", *_POOL_STATUS_FIELDS))
 
 
@@ -985,7 +985,7 @@ def auth_store_credential_view(path: Path) -> object:
     if isinstance(pools, dict):
         view["credential_pool"] = {
             provider: [
-                {key: value for key, value in row.items() if key not in _POOL_BOOKKEEPING_FIELDS}
+                {key: value for key, value in row.items() if key not in _POOL_BOOKKEEPING_FIELDS} | {"benched": row.get("last_status") in ("exhausted", "dead")}
                 if isinstance(row, dict) else row
                 for row in rows
             ] if isinstance(rows, list) else rows
