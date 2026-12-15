@@ -263,6 +263,7 @@ def _skill_manage_batch(operations, default_name: str | None = None, task_id: st
             return tool_error(snap_err, success=False)
         # Single-op path with the gate bypassed (the batch already cleared/staged it).
         results = []
+        changed_paths: set[str] = set()  # reported only once every op committed
         rollback_failed = False
         token = _smt._skill_gate_bypass.set(True)
         try:
@@ -283,7 +284,7 @@ def _skill_manage_batch(operations, default_name: str | None = None, task_id: st
                     # Carry the failing op's teaching payload (patch's file_preview /
                     # fuzzy-match hints) through — without it the model recovers blind.
                     for k, v in parsed.items():
-                        if k not in ("success", "error") and v is not None:
+                        if k not in ("success", "error", "changed_paths") and v is not None:
                             fail.setdefault(k, v)
                     return json.dumps(fail, ensure_ascii=False)
                 entry = {"name": names[i], "action": op["action"],
@@ -292,6 +293,7 @@ def _skill_manage_batch(operations, default_name: str | None = None, task_id: st
                 # compact success row otherwise hides them and the model never sees a finding.
                 entry.update({k: parsed[k] for k in _ADVISORY_KEYS if parsed.get(k) is not None})
                 results.append(entry)
+                changed_paths.update(parsed.get("changed_paths") or ())
         finally:
             _smt._skill_gate_bypass.reset(token)
             if rollback_failed:
@@ -304,5 +306,6 @@ def _skill_manage_batch(operations, default_name: str | None = None, task_id: st
     # — falling back to the machine locale (cp1252/GBK) would make the same skill render differently per
     # host (see PR #51701).
     return json.dumps(
-        {"success": True, "operations_applied": len(results), "results": results},
+        {"success": True, "operations_applied": len(results), "results": results,
+         "changed_paths": sorted(changed_paths)},
         ensure_ascii=False)
