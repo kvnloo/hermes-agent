@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agent.subagents import background
 from gateway.config import Platform
 from gateway.restart_when_idle import unavailable_platforms
 from tests.gateway.restart_test_helpers import make_restart_runner
@@ -122,3 +123,40 @@ async def test_restart_wait_short_circuits_if_platform_becomes_unavailable_mid_w
         "prolonging a platform outage" in r.getMessage() and "telegram" in r.getMessage()
         for r in caplog.records
     )
+
+
+@pytest.mark.asyncio
+async def test_outage_restart_does_not_wait_on_a_registered_delegation(monkeypatch):
+    """A live record in the delegation registry also counts as awaitable work; an outage skips both."""
+    runner, _adapter = make_restart_runner()
+    runner.stop = AsyncMock()
+    runner._scale_to_zero_status = MagicMock()
+    runner._restart_drain_timeout = 60.0
+    monkeypatch.setattr("gateway.run._write_runtime_status_quiet", lambda **_kw: None)
+    monkeypatch.setitem(background._records, "deleg_live", {
+        "delegation_id": "deleg_live", "status": "running", "goal": "g", "goals": ["g"]})
+    runner._update_platform_runtime_status("telegram", platform_state="fatal")
+
+    assert runner.request_restart(detached=False, via_service=True) is True
+    await asyncio.wait_for(runner._restart_task, timeout=2.0)
+
+    runner.stop.assert_awaited_once_with(restart=True, detached_restart=False, service_restart=True)
+
+
+@pytest.mark.asyncio
+async def test_outage_cap_is_not_a_forced_restart(monkeypatch):
+    """The cap ends the wait, but stop() still gets the configured drain budgets, so cron keeps its floor."""
+    runner, _adapter = make_restart_runner()
+    runner.stop = AsyncMock()
+    runner._scale_to_zero_status = MagicMock()
+    runner._restart_drain_timeout = 0.05
+    runner._cron_drain_timeout = 30.0
+    runner._running_agents["agent:main:telegram:dm:1"] = MagicMock()
+    monkeypatch.setattr("gateway.run._write_runtime_status_quiet", lambda **_kw: None)
+    runner._update_platform_runtime_status("telegram", platform_state="fatal")
+
+    assert runner.request_restart(detached=False, via_service=True) is True
+    await asyncio.wait_for(runner._restart_task, timeout=2.0)
+
+    runner.stop.assert_awaited_once()
+    assert (runner._restart_drain_timeout, runner._cron_drain_timeout) == (0.05, 30.0)

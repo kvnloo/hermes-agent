@@ -21,6 +21,7 @@ import logging
 import os
 import time
 
+from gateway.run_shutdown import _active_async_delegation_count
 from gateway.run_watchers_idle import any_buffered_input
 from hermes_constants import get_hermes_home
 
@@ -123,9 +124,9 @@ def unavailable_platforms(runner) -> list[str]:
 
 def _idle(runner, *, ignore_background: bool = False) -> bool:
     """No awaitable foreground work and (unless an outage skips it) no background work."""
-    if runner._awaitable_work_count() > 0:
-        return False
-    return True if ignore_background else not background_units(runner)
+    if ignore_background:  # the awaitable count includes delegations too
+        return runner._awaitable_work_count() - _active_async_delegation_count() <= 0
+    return runner._awaitable_work_count() <= 0 and not background_units(runner)
 
 
 def _restart_ingress_adapters(runner) -> list:
@@ -231,10 +232,12 @@ async def await_idle(runner) -> bool:
     force = getattr(runner, "_restart_force_event", None)
     if force is None:
         force = runner._restart_force_event = asyncio.Event()
+    outage = unavailable_platforms(runner)
+    # Read idleness even when forced: a probe that raises must reach the restart's recovery path.
+    idle = _idle(runner, ignore_background=bool(outage))
     if force.is_set():
         return False
-    outage = unavailable_platforms(runner)
-    if _idle(runner, ignore_background=bool(outage)):
+    if idle:
         if outage and background_units(runner):
             logger.warning(
                 "Restart wait would prolong a platform outage (%s unavailable); not waiting on "
@@ -374,7 +377,9 @@ def request_restart(runner, *, detached: bool, via_service: bool) -> bool:
                 await asyncio.wait_for(runner._restart_force_event.wait(), timeout=delay)
         else:
             runner._draining = True
-            force_stop_budgets(runner)
+            # An outage cap is not a force: stop() keeps the configured budgets (cron floor included).
+            if runner._restart_force_event.is_set():
+                force_stop_budgets(runner)
         # Read the plan now, not at request time: a forced update pause replaces a /restart's relaunch.
         detached, via_service = runner._restart_detached, runner._restart_via_service
         # Detached helper only AFTER the wait, or its drain_timeout+5 deadline fires mid-turn.
