@@ -2704,8 +2704,13 @@ def advance_next_runs(job_ids) -> int:
                 or extra_fire.queued(job)  # the claim restores its slot; advancing erases the intent
             ):
                 continue
-            new_next = compute_next_run(
-                job["schedule"], now, timezone=job.get("timezone"))
+            try:
+                new_next = compute_next_run(
+                    job["schedule"], now, timezone=job.get("timezone"))
+            except Exception:
+                # One bad schedule must not abort the batch; its own fire claim still refuses it.
+                logger.exception("Job '%s': could not advance next_run_at", job["id"])
+                continue
             if new_next and new_next != job.get("next_run_at"):
                 job["next_run_at"] = new_next
                 advanced += 1

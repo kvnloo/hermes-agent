@@ -476,3 +476,35 @@ def test_tick_continues_when_mark_job_run_raises(monkeypatch):
     assert isinstance(count, int)
     assert set(processed) == {"a", "b"}  # every due job was attempted
 
+
+
+def test_tick_unparseable_cron_job_does_not_block_siblings(tmp_path, monkeypatch):
+    """One stored cron expression that croniter rejects (hand-edited jobs.json) must not
+    abort the tick's batch advance and starve every other due job; the bad job stays unrun.
+    """
+    from datetime import timedelta
+
+    import cron.jobs as jobs_mod
+
+    monkeypatch.setattr(jobs_mod, "CRON_DIR", tmp_path / "cron")
+    monkeypatch.setattr(jobs_mod, "JOBS_FILE", tmp_path / "cron" / "jobs.json")
+    monkeypatch.setattr(jobs_mod, "OUTPUT_DIR", tmp_path / "cron" / "output")
+    bad = jobs_mod.create_job(prompt="bad", schedule="every 1h")
+    good = jobs_mod.create_job(prompt="good", schedule="every 1h")
+    records = jobs_mod.load_jobs()
+    for record in records:
+        record["next_run_at"] = (jobs_mod._hermes_now() - timedelta(seconds=30)).isoformat()
+        if record["id"] == bad["id"]:
+            record["schedule"] = {"kind": "cron", "expr": "not a cron"}
+    jobs_mod.save_jobs(records)
+    ran = []
+
+    def fake_run(job, **kwargs):
+        ran.append(job["id"])
+        return True, "out", "ok", None
+
+    monkeypatch.setattr(s, "run_job", fake_run)
+
+    s.tick(verbose=False, sync=True)
+
+    assert ran == [good["id"]]
