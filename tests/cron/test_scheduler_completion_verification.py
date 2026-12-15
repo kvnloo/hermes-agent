@@ -242,3 +242,17 @@ def test_real_sqlite_healthy_run_with_assistant_reply_books_complete(monkeypatch
 
     assert result[0] is True and result[2] == "done", result
     assert storage_handle(tmp_path).sessions.get(sid).end_reason == "cron_complete"
+
+
+@pytest.mark.parametrize("answer", ("[CRON_FAILURE]\nchild job failed", "   "), ids=("declared", "blank"))
+def test_answer_the_job_ledger_fails_books_incomplete(monkeypatch, tmp_path, answer):
+    """``run_job`` returns success for these, but the scheduler books the job as failed."""
+
+    class _Agent(_FakeCronAgent):
+        def run_conversation(self, prompt, *, task_id):
+            return {"final_response": answer, "completed": True, "failed": False}
+
+    sid = "verify-sqlite-ledger-failed"
+    _run_sqlite_booked_job(monkeypatch, tmp_path, sid, agent_cls=_Agent, assistant_text="reply text")
+
+    assert storage_handle(tmp_path).sessions.get(sid).end_reason == "cron_incomplete_no_output"

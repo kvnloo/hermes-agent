@@ -2520,7 +2520,7 @@ def run_job(
         )
         logger.info("Job '%s' completed successfully", job_name)
         _audit.write(dict(result, response_silent=_is_cron_silence_response(final_response or "")), None)
-        _run_failed = False
+        _run_failed = not final_response.strip() or _cron_failure_marker_error(final_response) is not None
         return True, output, final_response, None
 
     except (Exception, ConfigBackendUnavailable) as e:  # the plane being down fails THIS fire only
