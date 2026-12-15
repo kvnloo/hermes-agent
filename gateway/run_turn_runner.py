@@ -860,15 +860,21 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
         return response, answered
 
     def _approval_notify_sync(self, approval_data: dict) -> None:
+        from approval.gate import ack_gateway_approval
         if self._approval_owner is not None:
             authority, session_id, generation = self._approval_owner
             authority.check_approval_generation(session_id, generation)
+        session_key, request_id = self._ctx.session_key or "", str(approval_data.get("request_id") or "")
+        was_pending = ack_gateway_approval(session_key, request_id)
         # A native decline must finish before any observer can authorize work.
         self._render_approval_sync(approval_data)
         if self._approval_owner is not None:
             from gateway import local_viewer_events
             authority.register_approval(session_id, generation, self._ctx.session_key, approval_data,
                                         timeout_s=local_viewer_events.prompt_timeout_s(self, "approval"))
+            if was_pending and not ack_gateway_approval(session_key, request_id):
+                # Answered while the chat card was still being delivered: no wait was left to observe.
+                authority.sessions[session_id].controls.snapshot(session_id, generation)
 
     def _render_approval_sync(self, approval_data: dict, *, background=False) -> None:
         """Send the approval request from the agent thread: the adapter's interactive button
