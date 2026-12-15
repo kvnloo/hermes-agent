@@ -1420,8 +1420,18 @@ def _kimi_coding_catalog(normalized: str, force_refresh: bool) -> Optional[list[
     vice versa. The live ``/models`` response is the only list that matches what the
     configured endpoint actually serves, so it is returned unmerged; on any miss ``None``
     falls through to the curated placeholder, same as other api-key providers.
+
+    Goes through ``KimiProfile.fetch_models`` rather than the generic probe: it maps the bare
+    ``api.kimi.com/coding`` base a ``sk-kimi-`` key resolves to onto ``/coding/v1``, sends the
+    profile headers, and drops the coding-only ``k3`` slug from other endpoints.
     """
-    return _api_key_provider_live(normalized, force_refresh)
+    from providers import get_provider_profile
+
+    api_key, base_url = _api_key_credentials(normalized)
+    profile = get_provider_profile(normalized)
+    if not (api_key and base_url and profile):
+        return None
+    return profile.fetch_models(api_key=api_key, base_url=base_url) or None
 
 
 def _anthropic_catalog(normalized: str, force_refresh: bool) -> list[str]:

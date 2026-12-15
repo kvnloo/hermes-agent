@@ -45,12 +45,17 @@ def hermetic_home(tmp_path, monkeypatch):
 
 @contextmanager
 def kimi_live_listing(ids, creds=None):
-    """Patch the kimi credential resolver and /v1/models probe."""
+    """Patch the kimi credential resolver and the profile transport; yields probed base URLs."""
+    probed: list[str] = []
     with patch(
         "hermes_cli.auth.resolve_api_key_provider_credentials",
         return_value=dict(creds or KIMI_CREDS),
-    ), patch("hermes_cli.models.fetch_api_models", return_value=list(ids)):
-        yield
+    ), patch(
+        "providers.base.ProviderProfile.fetch_models",
+        autospec=True,
+        side_effect=lambda self, **kw: probed.append(kw["base_url"]) or list(ids) or None,
+    ):
+        yield probed
 
 
 class TestKimiCodingPickerFollowsLiveCatalog:
@@ -95,3 +100,20 @@ class TestKimiCodingPickerFollowsLiveCatalog:
         from hermes_cli.models_catalog_static import _PROVIDER_MODELS
 
         assert list(ids) == list(_PROVIDER_MODELS["kimi-coding"])
+
+
+class TestKimiCodingPickerUsesProfileDiscovery:
+    def test_bare_coding_base_is_probed_on_v1(self, hermetic_home):
+        """A ``sk-kimi-`` key resolves to ``https://api.kimi.com/coding`` (no ``/v1``);
+        the probe must hit ``/coding/v1/models`` or the picker silently stays curated."""
+        creds = dict(KIMI_CREDS, base_url="https://api.kimi.com/coding")
+        with kimi_live_listing(CODING_PLAN_LIVE_IDS, creds=creds) as probed:
+            ids = provider_model_ids("kimi-coding")
+        assert probed == ["https://api.kimi.com/coding/v1"]
+        assert list(ids) == CODING_PLAN_LIVE_IDS
+
+    def test_coding_only_k3_slug_is_dropped_off_the_coding_endpoint(self, hermetic_home):
+        creds = dict(KIMI_CREDS, base_url="https://api.moonshot.ai/v1")
+        with kimi_live_listing(["k3", "kimi-k3"], creds=creds):
+            ids = provider_model_ids("kimi-coding")
+        assert list(ids) == ["kimi-k3"]
