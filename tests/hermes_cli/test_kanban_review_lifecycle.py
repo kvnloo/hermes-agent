@@ -1052,3 +1052,25 @@ def test_reopen_review_task_supersedes_living_unnamed_handoff_drain(
         assert reopened.status == "ready"
         assert kbd.check_respawn_guard(conn, tid) is None
         assert tid in [task_id for task_id, _profile, _lane in kbd.dispatch_once(conn, dry_run=True).spawned]
+
+
+def test_second_round_self_review_waits_for_draining_implementer(
+    kanban_home: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Re-review inherits the prior reviewer, here the implementer, and must still defer."""
+    monkeypatch.setattr(kbd, "_process_fingerprint", lambda _pid: "boot:1|123")
+    monkeypatch.setattr(kbd, "_worker_alive", lambda _pid, _started_at: True)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="second round", assignee="dev")
+        first = kb.claim_task(conn, tid)
+        assert first is not None
+        assert kb.request_review(conn, tid, summary="v1", expected_run_id=first.current_run_id)
+        review = kb.claim_review_task(conn, tid)
+        assert review is not None
+        assert kb.request_changes(conn, tid, reason="fix", expected_run_id=review.current_run_id)[0]
+        second = kb.claim_task(conn, tid)
+        assert second is not None
+        assert kb.request_review(conn, tid, summary="v2", expected_run_id=second.current_run_id)
+        kbd._set_worker_pid(conn, tid, 123, run_id=second.current_run_id)
+
+        assert kbd.check_respawn_guard(conn, tid, lane="review") == "handoff_still_finishing"

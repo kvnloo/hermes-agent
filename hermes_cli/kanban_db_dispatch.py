@@ -1477,15 +1477,9 @@ def _set_worker_pid(conn: sqlite3.Connection, task_id: str, pid: int, *, run_id=
             "AND current_run_id IS ? AND worker_pid IS NULL "
             "AND (? IS NULL OR claim_lock = ?)",
             (int(pid), started_at, task_id, run_id, claim_lock, claim_lock))
-        if cur.rowcount:
-            conn.execute("UPDATE task_runs SET worker_pid = ?, worker_started_at = ? WHERE id = ?",
-                         (int(pid), started_at, run_id))
-        else:
-            conn.execute(
-                "UPDATE task_runs SET worker_pid = ?, worker_started_at = ? "
-                "WHERE id = ? AND outcome = 'review_requested' AND worker_pid IS NULL",
-                (int(pid), started_at, run_id),
-            )
+        conn.execute("UPDATE task_runs SET worker_pid = ?, worker_started_at = ? WHERE id = ? "
+                     "AND (? OR (outcome = 'review_requested' AND worker_pid IS NULL))",  # late PID, run closed
+                     (int(pid), started_at, run_id, cur.rowcount))
         _kb._append_event(conn, task_id, "spawned", {"pid": int(pid), "started_at": started_at}, run_id=run_id)
 
 
