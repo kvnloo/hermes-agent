@@ -290,3 +290,22 @@ def test_http_rejection_recorder_masks_bearer_token_in_body() -> None:
     assert sink["status"] == 401
     assert "secret-token-123" not in sink["body"]
     assert "[REDACTED]" in sink["body"]
+
+
+def test_http_rejection_recorder_masks_a_token_crossing_the_body_cut() -> None:
+    import asyncio
+
+    from tools.mcp.errors import _make_http_rejection_recorder
+
+    token = "Qv7xLm2p" * 40
+    request = httpx.Request(
+        "POST",
+        "https://mcp.example.com/mcp",
+        json={"jsonrpc": "2.0", "id": 7, "method": "tools/call"},
+    )
+    response = httpx.Response(
+        429, request=request, json={"error": "x" * 200, "access_token": token}
+    )
+    sink: dict = {}
+    asyncio.run(_make_http_rejection_recorder(sink)(response))
+    assert token[:24] not in sink["body"]
