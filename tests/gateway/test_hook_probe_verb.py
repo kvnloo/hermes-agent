@@ -38,7 +38,6 @@ def test_clean_chain_is_ok_and_runs_on_the_turn_executor(tmp_path, monkeypatch):
         seen["tool"], seen["path"] = tool_name, args["path"]
         seen["thread"] = threading.current_thread().name
         seen["existed"] = Path(args["path"]).exists()
-        return None
 
     monkeypatch.setattr("hermes_cli.plugins.resolve_pre_tool_block", fake)
     runner = _runner(tmp_path)
