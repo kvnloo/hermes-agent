@@ -662,15 +662,16 @@ class TestLaunchdServiceRecovery:
 
         cmd = popen_calls[0]
         script = cmd[cmd.index("--") + 3]
-        # Waits on the OLD pid, and does so AFTER bootout but BEFORE bootstrap.
-        assert "kill -0 4242" in script
+        # Asks the OLD gateway for its graceful restart and waits for that exact pid to exit, and only
+        # then boots out and bootstraps: bootout SIGTERMs a gateway that may still hold live work.
+        assert "kill -USR1 4242" in script
         assert (
-            script.index("bootout")
-            < script.index("kill -0 4242")
+            script.index("kill -USR1 4242")
+            < script.index("bootout")
             < script.index("bootstrap")
         )
-        # The wait must be bounded, so a wedged gateway can't block the reload.
-        assert "_wait_deadline" in script
+        # The wait has no deadline that could fall through to a stop of a busy gateway.
+        assert "_wait_deadline" not in script
 
     def test_refresh_falls_back_to_direct_reload_when_helper_cannot_spawn(
         self, tmp_path, monkeypatch
@@ -678,8 +679,9 @@ class TestLaunchdServiceRecovery:
         """If the transient job can't be spawned, still attempt the reload.
 
         Bailing out would leave the plist rewritten but the service never
-        reloaded. The in-process path waits out the old gateway's drain first so
-        its retry budget isn't spent on guaranteed-EIO bootstraps.
+        reloaded. The in-process path first asks the old gateway for its graceful
+        restart and boots out only once it has exited (a busy gateway is never
+        stopped: see test_launchd_stale_plist_waits_for_idle.py).
         """
         plist_path = tmp_path / "ai.hermes.gateway.plist"
         plist_path.write_text("<plist>old content</plist>", encoding="utf-8")
@@ -701,11 +703,11 @@ class TestLaunchdServiceRecovery:
 
         monkeypatch.setattr(gateway_cli.subprocess, "Popen", boom)
 
-        waited = []
+        asked = []
         monkeypatch.setattr(
             gateway_cli,
-            "_wait_for_pid_exit",
-            lambda pid, timeout, **_: waited.append((pid, timeout)) or True,
+            "_graceful_restart_via_sigusr1",
+            lambda pid, timeout, **_: asked.append((pid, timeout)) or True,
         )
 
         run_calls = []
@@ -733,8 +735,8 @@ class TestLaunchdServiceRecovery:
             ["launchctl", "bootout", f"{domain}/{label}"],
             ["launchctl", "bootstrap", domain, str(plist_path)],
         ]
-        # Drained the old pid between bootout and bootstrap.
-        assert waited and waited[0][0] == 4242
+        # Asked the old gateway to restart gracefully (and it exited in budget) before bootout.
+        assert asked and asked[0][0] == 4242
 
     def test_launchd_domain_uses_user_domain(self, monkeypatch):
         # The user/<uid> domain (not gui/<uid>) is the one reachable from
