@@ -222,3 +222,39 @@ def test_maintenance_retries_gc_after_pruning_stale_ref(history, monkeypatch):
     assert second["bytes_freed"] > 1024 * 1024
     assert pending_after_failure
     assert not (store / GC_PENDING_NAME).exists()
+
+
+def test_maintenance_reclaims_after_a_later_ref_delete_fails(history, tmp_path):
+    """One ref is deleted, the next one is locked: the deleted history is still reclaimed
+    by a later prune, even when no other project is stale by then."""
+    import json
+
+    base, project, manager = history
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "old.bin").write_bytes(os.urandom(1_300_000))
+    manager.new_turn()
+    assert manager.ensure_checkpoint(str(other), "other-large")
+    store = checkpoints._store_path(base)
+    projects = {checkpoints._project_hash(str(path)): path for path in (project, other)}
+    for dir_hash in projects:
+        meta = checkpoints._project_meta_path(store, dir_hash)
+        state = json.loads(meta.read_text(encoding="utf-8"))
+        state["last_touch"] = 1
+        meta.write_text(json.dumps(state), encoding="utf-8")
+    # Lock whichever ref the sweep visits second.
+    survivor_hash = checkpoints._list_projects(store)[1]["_hash"]
+    lock = store / f"{checkpoints._ref_name(survivor_hash)}.lock"
+    lock.touch()
+
+    first = checkpoint_maintenance.prune_checkpoints(retention_days=1, checkpoint_base=base)
+    assert (first["deleted_stale"], first["errors"]) == (1, 1)
+
+    lock.unlink()
+    survivor = projects[survivor_hash]
+    (survivor / "fresh.txt").write_text("fresh", encoding="utf-8")
+    manager.new_turn()
+    assert manager.ensure_checkpoint(str(survivor), "fresh")
+    second = checkpoint_maintenance.prune_checkpoints(retention_days=1, checkpoint_base=base)
+    assert (second["deleted_stale"], second["errors"]) == (0, 0)
+    assert second["bytes_freed"] > 1024 * 1024

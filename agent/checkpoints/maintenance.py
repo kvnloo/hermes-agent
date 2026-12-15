@@ -288,6 +288,9 @@ def _prune_checkpoints(
         # itself never reclaims; sweep them even when no ref moved (a sweep is a directory
         # listing, unlike the pack-rewriting gc gated on refs below).
         clear_stale_tmp_packs(store)
+        from agent.checkpoints.pruning import Pruner, PruneError
+
+        pruner = Pruner(_run_git, store, str(base), _GIT_TIMEOUT, _dir_size_bytes, _REFS_PREFIX)
         for meta in _list_projects(store):
             dir_hash = meta.get("_hash") or ""
             workdir = meta.get("workdir") or ""
@@ -324,6 +327,8 @@ def _prune_checkpoints(
             if not _delete_ref(store, ref):
                 result["errors"] += 1
                 return result
+            # A later delete may fail and return before the gc below; keep this one queued.
+            pruner.mark_gc_pending()
             # Drop per-project index and metadata.
             try:
                 idx = _index_path(store, dir_hash)
@@ -342,9 +347,6 @@ def _prune_checkpoints(
             else:
                 result["deleted_stale"] += 1
 
-        from agent.checkpoints.pruning import Pruner, PruneError
-
-        pruner = Pruner(_run_git, store, str(base), _GIT_TIMEOUT, _dir_size_bytes, _REFS_PREFIX)
         try:
             if result["deleted_orphan"] + result["deleted_stale"] or pruner.gc_pending():
                 pruner.reclaim()
