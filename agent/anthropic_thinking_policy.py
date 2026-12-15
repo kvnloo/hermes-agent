@@ -85,7 +85,8 @@ def _declared_signed_relay(base_url: Any, model: Any) -> bool:
         return False
     from hermes_cli.config_providers import (
         get_custom_provider_model_capability, get_custom_provider_route_capability)
-    per_model = get_custom_provider_model_capability(model, base_url, _SIGNED_THINKING_CAPABILITY)
+    per_model = get_custom_provider_model_capability(
+        model, base_url, _SIGNED_THINKING_CAPABILITY, unanimous=True)
     if per_model is not None:
         return per_model
     return "claude" in model.lower() and (

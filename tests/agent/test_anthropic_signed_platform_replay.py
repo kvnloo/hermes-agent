@@ -133,6 +133,19 @@ def test_a_steer_merged_into_the_tool_result_turn_keeps_the_loop_thinking():
     assert sigs == LOOP
 
 
+@pytest.mark.parametrize("order", [(True, False), (False, True)])
+def test_one_per_model_false_on_a_shared_url_keeps_replay_off_in_any_entry_order(order):
+    providers = {f"entry{i}": {"base_url": ROUTER, "models": {"fable": {"anthropic_signed_thinking": flag}}}
+                 for i, flag in enumerate(order)}
+    config = hermes_yaml.safe_dump({"providers": providers}, sort_keys=False)
+    (hermes_constants.get_hermes_home() / "config.yaml").write_text(config)
+
+    _system, wire = AnthropicTransport().convert_messages(_history(), base_url=ROUTER, model="fable")
+
+    sigs = [b.get("signature") for m in wire if m["role"] == "assistant" for b in m["content"] if b.get("type") == "thinking"]
+    assert sigs == NONE
+
+
 def test_a_declared_relay_replays_signed_thinking_through_the_real_resolution_chain(monkeypatch):
     """config.yaml -> runtime provider resolution -> AIAgent -> request build: the entry that declares
     ``anthropic_signed_thinking`` puts its relay on the signed-replay route."""

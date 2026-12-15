@@ -607,9 +607,13 @@ def get_custom_provider_model_capability(
     base_url: str,
     capability: str,
     custom_providers: Optional[list[dict[str, Any]]] = None,
-    config: Optional[dict[str, Any]] = None) -> Optional[bool]:
+    config: Optional[dict[str, Any]] = None,
+    *, unanimous: bool = False) -> Optional[bool]:
     """Explicit boolean capability for one custom-provider model, or ``None``. Scoped to the
-    normalized route + exact runtime model id so aliases can declare capabilities."""
+    normalized route + exact runtime model id so aliases can declare capabilities.
+
+    Entries sharing the route are read in config order and the first one wins; with
+    ``unanimous``, any ``False`` among them wins instead."""
     from hermes_cli.config import get_compatible_custom_providers, load_config_readonly
     if not model or not base_url or not capability:
         return None
@@ -623,11 +627,9 @@ def get_custom_provider_model_capability(
         except Exception:
             return None
 
-    for model_cfg in _route_model_cfgs(model, base_url, custom_providers, config):
-        value = model_cfg.get(capability)
-        if isinstance(value, bool):
-            return value
-    return None
+    values = (v for cfg in _route_model_cfgs(model, base_url, custom_providers, config)
+              if isinstance(v := cfg.get(capability), bool))
+    return min(values, default=None) if unanimous else next(values, None)
 
 
 def get_custom_provider_route_capability(
