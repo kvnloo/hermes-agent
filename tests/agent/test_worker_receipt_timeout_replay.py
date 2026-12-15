@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
+import agent.runtime_session_store as session_store
 from agent.context_compressor import _DB_PERSISTED_MARKER
 from agent.session_persistence import SessionPersistenceMixin
 
@@ -36,7 +39,6 @@ class _FakeStore:
     def append_messages_batch(self, session_id, messages, compression_lock_holder=None, **kwargs):
         if self.failure == "worker_receipt_timeout":
             raise TimeoutError("worker_receipt_timeout")
-        return None
 
 
 class _Agent(SessionPersistenceMixin):
@@ -77,3 +79,29 @@ def test_receipt_timeout_classifies_as_its_own_cause():
     from storage_errors import classify_persistence_error
 
     assert classify_persistence_error(TimeoutError("worker_receipt_timeout")) == "owner_receipt_timeout"
+
+
+def test_replaying_an_older_entry_does_not_mark_the_unsent_batch_durable(tmp_path, monkeypatch):
+    """A refused older entry is re-probed before the batch is journaled; its timeout covers only that entry."""
+    monkeypatch.setattr(session_store, "RECEIPT_RECOVERY_S", 0.0)
+    outcomes = [session_store.WorkerRPCRefused("synchronous_rpc_on_event_loop"),
+                session_store.WorkerReceiptTimeout("worker_receipt_timeout")]
+    sent = []
+
+    def rpc(method, **params):
+        sent.append(params["operation"])
+        if outcomes:
+            raise outcomes.pop(0)
+        return {"value": None}
+
+    store = session_store.RuntimeSessionStore(rpc, {"session_id": "s-receipt-timeout"}, tmp_path / "outbox")
+    try:
+        with pytest.raises(session_store.WorkerRPCRefused):
+            store.record_auxiliary_usage("s-receipt-timeout", "title")
+        messages = [{"role": "user", "content": "never journaled"}]
+
+        assert _Agent(store)._flush_messages_to_session_db(messages, None) is False
+        assert "transcript.append" not in sent
+        assert messages[0].get(_DB_PERSISTED_MARKER) is not True
+    finally:
+        store._outbox_owner.close()

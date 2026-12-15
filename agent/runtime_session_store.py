@@ -92,6 +92,8 @@ class WorkerReceiptTimeout(TimeoutError):
     (execution, sequence, digest), so ``RuntimeSessionStore`` resends the same entry on a new connection.
     """
 
+    prior_entry = False  # True: an older journal entry timed out, the caller's write was never journaled
+
 
 def _caller_summary(limit=8):
     """module:function:line of the frames above this store (its own frames skipped), never
@@ -384,7 +386,11 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
             return
         if not self._failure_retryable:
             raise WorkerPersistenceError(self.failure)
-        self.retry_pending()
+        try:
+            self.retry_pending()
+        except WorkerReceiptTimeout as exc:
+            exc.prior_entry = True
+            raise
 
     def _apply(self, operation, payload):
         with self.lock:

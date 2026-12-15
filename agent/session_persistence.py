@@ -501,6 +501,8 @@ def _db_flush_replay_receipt_timeout(agent, e: Exception, batch_rows: list[dict[
     """
     if not (isinstance(e, TimeoutError) and str(e) == "worker_receipt_timeout"):
         return False
+    if getattr(e, "prior_entry", False):  # an older entry timed out; this batch is not in the journal
+        return False
     store = getattr(agent, "_session_db", None)
     pending = getattr(store, "durable_pending", None)
     replay = getattr(store, "retry_pending", None)
@@ -514,7 +516,7 @@ def _db_flush_replay_receipt_timeout(agent, e: Exception, batch_rows: list[dict[
     )
     try:
         results = replay()
-    except Exception as replay_exc:
+    except Exception as replay_exc:  # health: allow BLE001 -- the caller fails the flush closed
         logger.warning("Durable journal replay after worker_receipt_timeout failed (batch stays pending): %s",
                        replay_exc)
         return False
@@ -623,7 +625,7 @@ class SessionPersistenceMixin:
             replay = getattr(self, "_session_row_replay_pending", None) == self.session_id
             batch_rows, batch_msgs = _db_flush_collect(self, messages, conversation_history, replay)
             _db_flush_write(self, batch_rows, batch_msgs, messages)
-        except Exception as e:
+        except Exception as e:  # health: allow BLE001 -- classified below; the flush fails closed
             # A receipt timeout on the worker facade is the owner's loop stalling, not a lost
             # write: the batch is already fsynced into the private journal and replays
             # idempotently. One replay usually lands it — never fail the turn on the first
