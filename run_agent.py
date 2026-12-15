@@ -881,6 +881,8 @@ class AIAgent(
             # Not cancelled == ran to completion (or was never admitted).
             if not review_run.cancel_requested.is_set() or kwargs.get("focus") is not None or kwargs.get("explicit"):
                 return
+            if review_run.session_stopped:
+                return
             if kwargs.get("_requeue_attempts", 0) > self._REVIEW_REQUEUE_MAX_ATTEMPTS:
                 logger.info("Preempted background review dropped after %d requeues", self._REVIEW_REQUEUE_MAX_ATTEMPTS)
                 return

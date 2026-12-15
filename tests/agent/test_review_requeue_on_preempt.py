@@ -34,7 +34,7 @@ def _agent():
 
 
 def _run(preempted=True):
-    run = SimpleNamespace(cancel_requested=threading.Event())
+    run = SimpleNamespace(cancel_requested=threading.Event(), session_stopped=False)
     if preempted:
         run.cancel_requested.set()
     return run

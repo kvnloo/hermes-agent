@@ -69,6 +69,7 @@ class _BackgroundReviewRun:
     def __init__(self) -> None:
         self.cancel_requested = threading.Event()
         self.request_done = threading.Event()
+        self.session_stopped = False  # cancelled by teardown/Stop: never requeue
         self._lock = threading.Lock()
         self._review_agent = None
         self._request_finished = self._cancel_dispatched = False
@@ -197,6 +198,7 @@ def cancel_background_review_for_live_turn(
     *,
     message: str = "superseded by a new live turn",
     tool_reason: str = "background review superseded",
+    session_stopped: bool = False,
 ) -> None:
     """Cancel the current review and await its request-phase acknowledgement. Foreground priority:
     past the bounded deadline, warn and let the live turn proceed — self-improvement work must
@@ -212,7 +214,8 @@ def cancel_background_review_for_live_turn(
     every other interrupt/teardown mechanism (not tracked on ``session["running"]``, not joined by
     the run-thread wait), so this is the only thing that ever sets its ``_interrupt_requested``. Pass
     a reason-appropriate ``message``/``tool_reason`` when the caller isn't the live-turn-preemption
-    path so diagnostics describe the real cause.
+    path so diagnostics describe the real cause, plus ``session_stopped=True`` so the cancelled review
+    is not requeued.
 
     Inside :func:`turn_waits_for_background_work` (a plugin-injected turn) the running work is
     first given its bounded wait (:func:`_await_background_work`); whatever is still running after
@@ -228,6 +231,8 @@ def cancel_background_review_for_live_turn(
     with _optional_lock(agent, "_background_review_lock"):
         run = getattr(agent, "_background_review_run", None)
         legacy_agent = getattr(agent, "_background_review_agent", None)
+    if run is not None and session_stopped:
+        run.session_stopped = True
     review_agent = legacy_agent if run is None else run.cancel()
     # Attribute the review fork's usage to the PARENT session. Snapshot BEFORE unregister/close so counters
     # survive teardown. Placed in this finally so a fork that consumed tokens and THEN raised is still

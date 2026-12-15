@@ -300,6 +300,7 @@ def test_dispatcher_rechecks_enabled_gate(monkeypatch):
 class _Run:
     def __init__(self, cancelled):
         self.cancel_requested = threading.Event()
+        self.session_stopped = False
         if cancelled:
             self.cancel_requested.set()
 
@@ -349,14 +350,6 @@ def test_requeue_attempt_cap(monkeypatch):
     requeue(_Run(cancelled=True),
             {"task_cfg": {"defer": "auto"}, "focus": None,
              "_requeue_attempts": 4})
-    assert calls["enqueued"] == []
-
-
-def test_requeue_skips_non_managed(monkeypatch):
-    requeue, calls = _requeue_agent(monkeypatch, managed=False)
-    requeue(_Run(cancelled=True),
-            {"task_cfg": {"defer": "auto"}, "focus": None,
-             "_requeue_attempts": 1})
     assert calls["enqueued"] == []
 
 

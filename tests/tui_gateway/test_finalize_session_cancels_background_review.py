@@ -159,3 +159,24 @@ class TestFinalizeSessionCancelsBackgroundReview:
         # Must not raise despite BareAgent having no
         # _background_review_agent/_background_review_lock attributes.
         _finalize_session(session, end_reason="tui_close")
+
+    def test_review_cancelled_by_session_end_is_not_requeued(self, monkeypatch):
+        """A preempted review is requeued, but one cancelled because its session ended must not come back."""
+        from agent import background_review, review_idle_queue
+        from run_agent import AIAgent
+
+        queued = []
+        monkeypatch.setattr(review_idle_queue.QUEUE, "enqueue", lambda *args: queued.append(args))
+        agent, _fork = _agent_with_live_review_fork()
+        agent._REVIEW_REQUEUE_MAX_ATTEMPTS = AIAgent._REVIEW_REQUEUE_MAX_ATTEMPTS
+        run = background_review.prepare_background_review_run(agent)
+        ack = threading.Thread(target=lambda: (
+            run.cancel_requested.wait(5), background_review.finish_background_review_run(agent, run)))
+        ack.start()
+
+        _finalize_session(_make_session(agent), end_reason="tui_close")
+        ack.join()
+        AIAgent._maybe_requeue_preempted_review(agent, run, {"task_cfg": {}, "_requeue_attempts": 1})
+
+        assert run.cancel_requested.is_set()
+        assert queued == []
