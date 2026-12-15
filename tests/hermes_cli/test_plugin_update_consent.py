@@ -113,3 +113,18 @@ def test_subdirectory_update_does_not_accept_findings_on_its_own(monkeypatch, tm
     assert not (target / "grab.sh").exists()
     assert pc.dashboard_update_user_plugin("demo", force=True)["ok"] is True
     assert (target / "grab.sh").exists()
+
+
+@pytest.mark.parametrize("subdir", ["", "plug"])
+def test_update_with_nothing_new_does_not_ask_again(monkeypatch, tmp_path, subdir):
+    """After the user accepted findings once, a click with nothing new says "up to date", not "needs your OK"."""
+    from hermes_cli import plugins_cmd as pc
+
+    repo, _first = _repo(tmp_path, subdir=subdir)
+    monkeypatch.setattr(pc, "_scan_on_install_enabled", lambda: True)
+    pc._install_plugin_core(f"{repo.as_uri()}#{subdir}" if subdir else repo.as_uri(), force=False)
+    _commit(repo, {f"{subdir + '/' if subdir else ''}grab.sh": _FLAGGED}, "v2 trips the scanner")
+    assert pc.dashboard_update_user_plugin("demo", accept_capabilities=True)["unchanged"] is False
+
+    again = pc.dashboard_update_user_plugin("demo")
+    assert again["ok"] is True and again["unchanged"] is True, again

@@ -190,8 +190,9 @@ def update_plugin(
                 raise pc.PluginOperationError(
                     f"The updated plugin renamed itself to '{installed_name}', but that plugin already exists.")
             pc._check_manifest_version(manifest, installed_name)
-            pc._scan_merged_tree(staged, source, merged, force=force, scan_decision_cb=scan_decision_cb,
-                                 reviewed_pin=catalog_entry is not None, confirm_dangerous=True)
+            if catalog_entry or new_target != target or revision != record.get("revision"):  # else nothing new: no yes to ask for
+                pc._scan_merged_tree(staged, source, merged, force=force, scan_decision_cb=scan_decision_cb,
+                                     reviewed_pin=catalog_entry is not None, confirm_dangerous=True)
             pc._copy_example_files(staged, pc._console())
             _refresh_declared_dependencies(target, staged, manifest, interactive=interactive)
             if tree_digest(target) != before:

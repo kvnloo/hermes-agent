@@ -404,6 +404,8 @@ def _install_plugin_core(
             raise _pc().PluginOperationError(str(e), failure_class="manifest_invalid") from e
         _check_manifest_version(manifest, plugin_name)
         prior = old_metadata.get(plugin_name)
+        if replace and isinstance(prior, dict) and installed_revision and prior.get("revision") == installed_revision:
+            return target, manifest, plugin_name  # nothing new: no scan, no yes to ask for
         # `install --force --ref` is the documented way to move a pin, so a reinstall of the same
         # source is an update: it replaces the plugin's code, never the user's state.
         tracked_edits: list[str] = []
