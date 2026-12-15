@@ -212,7 +212,7 @@ def _dir_listing_items(root: str, word: str, path_part: str, prefix_tag: str, is
             continue
         if prefix_tag and (prefix_tag == "folder") != is_dir:  # explicit `@folder:`/`@file:` skip the other kind
             continue
-                full = pth.join(search_dir, entry)
+        full = pth.join(search_dir, entry)
         try:
             rel = pth.relpath(full, root).replace(os.sep, "/")
         except ValueError:
@@ -220,7 +220,7 @@ def _dir_listing_items(root: str, word: str, path_part: str, prefix_tag: str, is
             # like \\.\nul) has no relative form under this session's root — ntpath
             # raises "path is on mount X, start on mount Y". Serve the absolute path
             # instead of letting one bad entry kill the whole completion dispatch.
-            rel = full.replace(os.sep, "/")
+            rel = full.replace(os.sep, "/")  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
         suffix = "/" if is_dir else ""
         if is_context:
             text = f"@{prefix_tag or ('folder' if is_dir else 'file')}:{rel}{suffix}"
@@ -229,7 +229,6 @@ def _dir_listing_items(root: str, word: str, path_part: str, prefix_tag: str, is
                 text = "~/" + pth.relpath(full, os.path.expanduser("~") if local else "~") + suffix
             except ValueError:
                 text = rel + suffix
-
         else:
             text = ("./" if word.startswith("./") else "") + rel + suffix
         items.append(_item(text, "dir" if is_dir else "", entry + suffix))
