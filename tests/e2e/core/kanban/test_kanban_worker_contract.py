@@ -4,7 +4,7 @@
   ``task_attachments`` row; a declared file OUTSIDE the workspace must be reported (attached or the
   completion refused), never silently dropped while the card reads as delivered (#120647).
 * ``--skill`` pins: a pin that resolves reaches the model on the worker's first request; a pin that
-  no longer resolves must not kill the dispatcher-owned worker before its session starts (#119619).
+  no longer resolves blocks the card as ``needs_input`` before any worker spawns (#119619).
 
 Verdicts come from kanban.db rows, files on disk and the provider's request log.
 """
@@ -31,9 +31,6 @@ pytestmark = [
 KNOWN: dict[str, tuple[str, str]] = {
     "outside": (r"card done with its declared outside-workspace artifact never attached",
                 "#120647 kanban_complete artifact outside the workspace is silently never attached"),
-    "test_worker_with_unresolvable_pinned_skill_still_starts_its_session": (
-        r"worker died before its session \(exits=",
-        "#119619 dispatcher-owned worker with a stale --skill pin exits rc=1 before its session"),
 }
 
 _TASK_RE = re.compile(r"work kanban task (t_[0-9a-f]+)")
@@ -163,7 +160,7 @@ def test_worker_with_resolvable_pinned_skill_sees_it_on_first_request(tmp_path) 
             board.kill_workers()
 
 
-def test_worker_with_unresolvable_pinned_skill_still_starts_its_session(tmp_path) -> None:
+def test_card_with_unresolvable_pinned_skill_blocks_before_spawn(tmp_path) -> None:
     with FakeLLMServer(_completing_responder) as srv:
         board = Board(tmp_path, srv.base_url)
         try:
@@ -171,16 +168,12 @@ def test_worker_with_unresolvable_pinned_skill_still_starts_its_session(tmp_path
             tid = board.create("stale pin card", "--skill", "e2e-archived")
             # The operator removes the skill after the pin was written.
             shutil.rmtree(board.hermes_home / "skills" / "e2e-archived")
-            _run_one_card(board, tid)
-            log = wait_until(lambda: board.worker_log(tid), 10, "worker log")
-            exits = [int(rc) for rc in _EXIT_RE.findall(log)]
-            # The bug's own signature: no model call at all, and the worker died of the stale pin
-            # (nonzero exit trailer, or its log names the missing skill). Anything else stays red.
-            with known_gate(KNOWN, "test_worker_with_unresolvable_pinned_skill_still_starts_its_session",
-                            raises=KnownGap):
-                if not srv.main_requests() and ((exits and exits[-1] != 0) or "e2e-archived" in log):
-                    raise KnownGap(f"worker died before its session (exits={exits}); board:\n{board.diag(tid)}")
-            assert SKILL_MARK not in str(srv.main_requests()[0]["messages"]), "removed skill still loaded"
-            assert board.task(tid)["status"] == "done", board.diag(tid)
+            res = board.dispatch()
+            assert not res.get("spawned"), res
+            card = board.task(tid)
+            assert (card["status"], card["block_kind"]) == ("blocked", "needs_input"), board.diag(tid)
+            blocked = [e for e in board.events(tid) if e["kind"] == "blocked"]
+            assert len(blocked) == 1 and "e2e-archived" in str(blocked[0]["payload"]), board.diag(tid)
+            assert not card["worker_pid"] and not srv.main_requests(), board.diag(tid)
         finally:
             board.kill_workers()
