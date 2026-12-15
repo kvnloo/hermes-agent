@@ -2027,14 +2027,15 @@ def _normalize_job_updates(job: dict[str, Any], updates: dict[str, Any]) -> None
 def _rederive_repeat_for_schedule_change(
     job: dict[str, Any], updates: dict[str, Any]
 ) -> None:
-    """Re-derive the ``repeat`` default when a schedule update flips the kind.
+    """Re-derive ``repeat`` when a schedule update flips the kind.
 
     ``create_job`` derives it from the schedule kind (once -> 1, recurring -> forever); the update
     path must honour the same contract, otherwise a one-shot turned recurring keeps its ``times=1``
     budget and retires after one fire, while a recurring job turned one-shot never completes. An
-    explicit ``repeat`` in the same update wins; a same-kind schedule edit leaves ``repeat`` alone.
+    explicit ``repeat`` in the same update wins on ``times``; a same-kind schedule edit leaves
+    ``repeat`` alone.
     """
-    if "schedule" not in updates or "repeat" in updates:
+    if "schedule" not in updates:
         return
     new_schedule = updates["schedule"]
     if isinstance(new_schedule, str):
@@ -2044,15 +2045,18 @@ def _rederive_repeat_for_schedule_change(
     new_kind = new_schedule.get("kind")
     if old_kind == new_kind:
         return
-    repeat = dict(job.get("repeat") or {})
+    explicit = "repeat" in updates
+    repeat = updates["repeat"] if explicit else job.get("repeat")
+    repeat = dict(repeat) if isinstance(repeat, dict) else {"times": repeat}
     times = repeat.get("times")
     if new_kind == "once":
         # The one-shot is a new occurrence, as in rearm_oneshot. ``completed`` counted the recurring
-        # runs, and the due scan retires a one-shot at completed >= times without firing it; a
-        # bounded recurring budget kept, the job would fire until the old count ran out.
-        repeat["times"] = 1
+        # runs, and the due scan retires a one-shot at completed >= times without firing it. The
+        # ``cronjob`` tool echoes that count back with an explicit ``repeat``, so reset it there too.
+        if not explicit:
+            repeat["times"] = 1
         repeat["completed"] = 0
-    elif old_kind == "once" and times == 1:
+    elif not explicit and old_kind == "once" and times == 1:
         repeat["times"] = None
     else:
         return
