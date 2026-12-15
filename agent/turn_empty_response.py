@@ -57,9 +57,10 @@ def _notification_turn_without_tool_round(messages: list[dict[str, Any]]) -> boo
     Scans back to the turn's user row: a ``tool`` row first means the model already
     acted on the notice (mid-task, keeps the full empty-response ladder), and any
     other user row (a steer, a recovery nudge) is the message the model is answering.
+    The delegation-wake nudge is skipped: it re-asks about the same wake.
     """
     for msg in reversed(messages):
-        if not isinstance(msg, dict):
+        if not isinstance(msg, dict) or msg.get("_delegation_wake_synthetic"):
             continue
         if msg.get("role") == "tool":
             return False

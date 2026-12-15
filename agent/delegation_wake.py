@@ -59,7 +59,8 @@ def _turn_opened_on_delegation_wake(messages: Iterable[dict]) -> bool:
     """True when the latest user row is a delegation-complete notice with no tool
     row after it (same back-scan shape as ``_notification_turn_without_tool_round``)."""
     for msg in reversed(list(messages or [])):
-        if not isinstance(msg, dict):
+        # The guard's own nudge re-asks about the same wake, so look past it.
+        if not isinstance(msg, dict) or msg.get("_delegation_wake_synthetic"):
             continue
         if msg.get("role") == "tool":
             return False

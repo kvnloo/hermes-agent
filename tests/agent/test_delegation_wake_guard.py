@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from agent import delegation_wake as dw
+from tests.agent import test_notification_turn_empty_reply as notify
 
 
 _REAL_PROBE = dw._sibling_wake_pending  # before any fixture monkeypatches the module attr
@@ -250,3 +251,33 @@ def test_marker_set_cannot_drift_from_the_gateway():
 def test_nudge_flag_is_registered_as_ephemeral_scaffolding():
     from session_rules.turns import _EPHEMERAL_SCAFFOLDING_FLAGS
     assert "_delegation_wake_synthetic" in _EPHEMERAL_SCAFFOLDING_FLAGS
+
+
+# ── real loop: budget scope and the turn after a stop-gate nudge ────────────
+
+loop_agent = notify.loop_agent  # real AIAgent, mocked provider client
+
+
+def _wake_turn(agent, replies):
+    """Run one delegation-wake turn; once ``replies`` run out the model answers empty."""
+    queued = iter(replies)
+    create = agent.client.chat.completions.create
+    create.reset_mock()
+    create.side_effect = lambda **_: next(queued, notify._empty_response())
+    result = agent.run_conversation(
+        "[ASYNC DELEGATION COMPLETE] ...",
+        conversation_history=notify._completed_tool_round(),
+        persist_user_display_kind="async_delegation_complete",
+    )
+    return result, create.call_count
+
+
+def test_each_delegation_wake_gets_its_own_nudge_budget(loop_agent):
+    calls = [_wake_turn(loop_agent, [])[1] for _ in range(2)]
+    assert calls == [1 + dw.MAX_WAKE_NUDGES] * 2
+
+
+def test_empty_reply_after_silence_nudge_still_ends_quietly(loop_agent):
+    result, _ = _wake_turn(loop_agent, [notify._text_response("[SILENT]")])
+    assert result["turn_exit_reason"] == "notification_no_reply"
+    assert result["final_response"] == ""
