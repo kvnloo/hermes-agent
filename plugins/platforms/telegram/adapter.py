@@ -1874,6 +1874,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
 
     async def _go_fatal_auth(self, error: Exception) -> None:
         """Stop polling on a rejected credential; a reconnect cannot repair the token."""
+        if self._teardown_started or self.has_fatal_error:
+            return
         safe_error = _redact_telegram_error_text(
             error, self._ptb_proxy_url or env_proxy_for_redaction("https://api.telegram.org"))
         message = (

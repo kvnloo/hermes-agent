@@ -304,3 +304,15 @@ async def test_fatal_auth_message_is_redacted(adapter, caplog):
     assert adapter.fatal_error_code == "telegram_auth_error"
     assert secret not in adapter.fatal_error_message
     assert secret not in caplog.text
+
+
+# --------------------------------------------------------------------------------------
+# A5 - concurrent rejections (heartbeat + polling callback) hand off the fatal state once
+# --------------------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_second_auth_rejection_does_not_renotify(adapter):
+    adapter._app = _mock_app()
+    await adapter._go_fatal_auth(InvalidToken("Unauthorized"))
+    await adapter._go_fatal_auth(Forbidden("Unauthorized"))
+    adapter.fatal_handler.assert_awaited_once()
+    assert adapter.fatal_error_code == "telegram_auth_error"
