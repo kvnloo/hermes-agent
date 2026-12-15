@@ -862,3 +862,27 @@ def test_built_in_restore_into_a_leftover_dir_never_writes_through_links_or_over
     (dest / "SKILL.md").write_text("---\nname: my-own-thing\ndescription: x\n---\nmine\n")
     assert ensure_bundled_skill("arxiv")["action"] == "not_restored"
     assert "my-own-thing" in (dest / "SKILL.md").read_text()
+
+
+def test_clawhub_zip_404_stays_stale_index(monkeypatch):
+    """A 404 on the ZIP means the index entry is stale; only a 200 bundle without SKILL.md is empty_bundle."""
+    import contextlib
+    from types import SimpleNamespace
+    import tools.skills_hub_clawhub as clawhub_mod
+    from hermes_cli.skills_hub import _print_fetch_failure
+
+    src = clawhub_mod.ClawHubSource()
+    monkeypatch.setattr(src, "_skill_detail", lambda identifier: ("demo-skill", {"slug": "demo-skill", "latestVersion": {"version": "1.0.0"}}))
+    monkeypatch.setattr(src, "_get_json", lambda *args, **kwargs: None)
+
+    @contextlib.contextmanager
+    def _fake_404(*args, **kwargs):
+        yield SimpleNamespace(status_code=404, headers={})
+
+    monkeypatch.setattr(clawhub_mod, "_guarded_http_stream", _fake_404)
+    assert src.fetch("clawhub/demo-skill") is None
+
+    sink = StringIO()
+    console = Console(file=sink, force_terminal=False, color_system=None, width=200)
+    _print_fetch_failure(console, [src], "clawhub/demo-skill", meta=object(), source=src)
+    assert "files no longer exist upstream" in sink.getvalue()
