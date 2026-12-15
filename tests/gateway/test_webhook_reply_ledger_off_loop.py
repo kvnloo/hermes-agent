@@ -90,7 +90,8 @@ async def test_send_reads_its_retained_destination_off_the_loop(monkeypatch):
                    'sha256=' + hmac.new(b'owned-secret', body, hashlib.sha256).hexdigest()}
         response = await client.post('/webhooks/fixture', data=body, headers=headers)
         assert response.status == 202, await response.text()
-        chat_id = _WebhookDeliveryIdentity.from_parts(None, 'fixture', 'off-loop').session_chat_id
+        delivery_id = (await response.json())['delivery_id']
+        chat_id = _WebhookDeliveryIdentity.from_parts(None, 'fixture', delivery_id).session_chat_id
         stall = _Stall()
         _stall_store(monkeypatch, stall)
         result, loop_ran_while_held = await _loop_keeps_running_while(

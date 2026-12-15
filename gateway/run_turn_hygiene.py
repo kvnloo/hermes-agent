@@ -714,8 +714,23 @@ class GatewayTurnHygieneMixin:
 
         # Construction binds the context engine (a plugin's clone_for_agent can open and repair its
         # own database) and reads config from disk, so it runs off the loop as the live turn's build
-        # does; to_thread carries the caller's contextvars.
-        return await asyncio.to_thread(_hyg_build), _hyg_session_db
+        # does; the worker carries the caller's contextvars.
+        return await self._build_compaction_agent(_hyg_build, context="session hygiene"), _hyg_session_db
+
+    async def _build_compaction_agent(self, build, *, context: str):
+        """Run *build* on the gateway pool (shutdown joins it). A cancelled caller never receives the
+        agent but the worker still finishes it, so close it then."""
+        worker = asyncio.ensure_future(self._run_in_executor_with_context(build))  # ty: ignore[unresolved-attribute]
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            async def _close_when_built():
+                await self._cleanup_agent_resources_off_loop(await worker, context=context)  # ty: ignore[unresolved-attribute]
+
+            self._track_deferred_agent_worker(worker, None)  # ty: ignore[unresolved-attribute]
+            tasks = self.__dict__.setdefault("_deferred_agent_cleanup_tasks", set())
+            self._track_task_in(tasks, asyncio.create_task(_close_when_built()))  # ty: ignore[unresolved-attribute]
+            raise
 
     async def _hmwa_hygiene_detached_attempt(
         self, attempt, hs, plan, history, _hyg_msgs, _hyg_model, _hyg_runtime,

@@ -959,17 +959,17 @@ class GatewaySessionCommandsMixin:
             # only marks this agent as no real surface. Since #104414 Platform is not a restore-identity
             # field, so it no longer forces the next live turn to rebuild; the seed's retain flag is what
             # keeps the reduced-toolset build out of the session row (#122822).
-            agent.platform = _GATEWAY_HYGIENE_PLATFORM
+            agent.platform = _GATEWAY_HYGIENE_PLATFORM  # ty: ignore[unresolved-attribute]
             refresh_auto_cache_ttl(agent)
-            agent._print_fn = lambda *a, **kw: None
+            agent._print_fn = lambda *a, **kw: None  # ty: ignore[unresolved-attribute]
             # close() must not end the rotated session the gateway entry now points at.
-            agent._end_session_on_close = False
+            agent._end_session_on_close = False  # ty: ignore[unresolved-attribute]
             return agent
 
         # Construction binds the context engine (a plugin's clone_for_agent can open and repair its
         # own database) and reads config from disk, so it runs off the loop as the live turn's build
-        # does; to_thread carries the caller's contextvars (the routed profile's secret scope).
-        return await asyncio.to_thread(build)
+        # does; the worker carries the caller's contextvars (the routed profile's secret scope).
+        return await self._build_compaction_agent(build, context="manual compression")  # ty: ignore[unresolved-attribute]  # GatewayRunner mixin
 
     async def _persist_manual_compression(self, tmp_agent, session_entry, source, compressed, *, touch_activity=True) -> None:
         """Commit a manual /compress result to the session store.  Rotation (new continuation id)
