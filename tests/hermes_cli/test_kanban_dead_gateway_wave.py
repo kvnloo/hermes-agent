@@ -213,3 +213,14 @@ def test_two_cards_under_one_dead_owner_still_exempt_both(board):
     for tid in tids:
         assert board.state(tid)["consecutive_failures"] == 1
         assert "gave_up" not in _kinds(board, tid)
+
+
+def test_dead_gateway_cards_do_not_push_a_live_owner_card_over_the_systemic_threshold(board):
+    """Two dead-owner cards + one live-owner card share a fingerprint, but only one is
+    an owner-disposition crash: the exempt cards must not count toward the trip."""
+    _dead(board, "t_dead_a")
+    _dead(board, "t_dead_b")
+    _dead(board, "t_live_owner", owner_pid=os.getpid())
+    kbd.detect_crashed_workers(board.conn)
+    assert "gave_up" not in _kinds(board, "t_live_owner")
+    assert board.state("t_live_owner")["consecutive_failures"] == 1
