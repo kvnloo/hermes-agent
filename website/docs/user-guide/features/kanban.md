@@ -664,7 +664,7 @@ hermes kanban create "audit auth flow" \
 
 **From the dashboard**, type the skills comma-separated into the **skills** field of the create-task dialog.
 
-The dispatcher emits one `--skills <name>` flag per skill listed, so the worker spawns with all of them loaded on top of the auto-injected kanban guidance. The skill names must match skills that are actually installed on the assignee's profile (run `hermes skills list` to see what's available); there's no runtime install.
+Forced skills load on top of the auto-injected Kanban guidance. For a local assignee profile, card creation rejects unavailable profile skill names and shows the available names (`hermes -p <assignee> skills list --enabled-only` shows the full list). The dispatcher rechecks queued cards and blocks an invalid card as `needs_input` before starting a worker, without spending a retry. Install or enable the skill, or correct the card before unblocking it. Kanban does not install skills automatically.
 
 ### Per-task model override
 
