@@ -343,6 +343,36 @@ def _layout_digest(root: Path) -> bytes:
     return h.digest()
 
 
+def _clonefile(src: str | os.PathLike, staging: str | os.PathLike) -> bool:
+    """Replace ``staging`` with an APFS copy-on-write clone of ``src``; False when not possible.
+
+    A clone shares the data blocks, so a seeded uv cache costs near-zero extra disk on macOS
+    (every test home and profile that seeds would otherwise hold a full copy). Any failure
+    (not macOS, different volume, filesystem without clones) leaves ``staging`` as it was
+    and the caller copies the bytes instead.
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+        libc.clonefile.restype = ctypes.c_int
+        # clonefile() refuses an existing destination, so clone beside it, then rename over.
+        clone = f"{os.fspath(staging)}.clone"
+        if libc.clonefile(os.fsencode(src), os.fsencode(clone), 0) != 0:
+            return False
+        try:
+            os.replace(clone, staging)
+        except OSError:
+            Path(clone).unlink(missing_ok=True)
+            return False
+        return True
+    except (OSError, AttributeError):
+        return False
+
+
 def _copy_seed_file(src: str | os.PathLike, dst: str | os.PathLike) -> str | os.PathLike:
     """Copy one payload cache file unless an earlier seed already copied it whole.
 
@@ -359,7 +389,8 @@ def _copy_seed_file(src: str | os.PathLike, dst: str | os.PathLike) -> str | os.
     fd, staging = tempfile.mkstemp(prefix=".seed-", dir=Path(dst).parent)
     os.close(fd)
     try:
-        shutil.copy2(src, staging)
+        if not _clonefile(src, staging):
+            shutil.copy2(src, staging)
         os.replace(staging, dst)
     finally:
         Path(staging).unlink(missing_ok=True)
