@@ -60,6 +60,45 @@ ONESHOT_SKILLS_LOAD_GUIDANCE = (
 )
 
 
+def kanban_worker_drops_clarify(policy: Any, config: Any) -> bool:
+    """A dispatcher-owned kanban worker (frozen policy source ``kanban``) has nobody to answer ``clarify``: a
+    call waits until its timeout (H3 census: 17 calls, p50 914 s, 4.4 h of wall). Opt-in, default unchanged:
+    ``kanban.worker_clarify: false`` drops the toolset for those sessions, exactly as a one-shot drops it
+    (cron and subagents already never get it). The worker blocks the card instead (``kanban_block``)."""
+    if policy is None or getattr(policy, "source", None) != "kanban" or not isinstance(config, dict):
+        return False
+    kanban = config.get("kanban")
+    return isinstance(kanban, dict) and kanban.get("worker_clarify", True) is False
+
+
+def is_headless_kanban_session() -> bool:
+    """:func:`kanban_worker_drops_clarify` for the turn's frozen launch policy (its frozen config, so the
+    answer is a property of the session and tools[] stays byte-stable)."""
+    try:
+        import json
+
+        from gateway.session_policy import active_policy, present_sections
+    except ImportError:  # install without the gateway package: no owner-bound session
+        return False
+    policy = active_policy()
+    if policy is None:
+        return False
+    try:
+        config = present_sections(json.loads(policy.config_json))
+    except (TypeError, ValueError):
+        return False
+    return kanban_worker_drops_clarify(policy, config)
+
+
+def agent_is_headless(agent: Any) -> bool:
+    """:func:`is_headless_kanban_session`, frozen on *agent* at its first tool build (see :func:`agent_is_oneshot`)."""
+    cached = getattr(agent, "_headless_session", None)
+    if not isinstance(cached, bool):
+        cached = is_headless_kanban_session()
+        agent._headless_session = cached
+    return cached
+
+
 def agent_is_oneshot(agent: Any) -> bool:
     """:func:`is_single_query_session`, frozen on *agent* at its first tool build so a later MCP refresh or
     prompt build answers the same even outside the turn's policy scope (tools[] and the prompt stay byte-stable)."""

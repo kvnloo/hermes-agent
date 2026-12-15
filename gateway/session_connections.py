@@ -145,12 +145,14 @@ def _session_toolsets(authority, ref):
     from agent.skill_utils import parse_config_string_list
     from gateway.session_policy import policy_for_source
     from toolsets import session_disabled_toolsets
+    from agent.oneshot_footprint import kanban_worker_drops_clarify
     policy = policy_for_source(authority.runner, authority.sessions[ref.session_id].source)
     config = policy.config(authority, secrets=False) if policy is not None else {}
     enabled = list(policy.current_toolsets(config)) if policy is not None else None
     disabled = session_disabled_toolsets(parse_config_string_list((config.get('agent') or {}).get('disabled_toolsets')) or None,
                                          policy.platform if policy is not None else 'cli',
-                                         oneshot=policy is not None and policy.source == 'oneshot')
+                                         oneshot=policy is not None and policy.source == 'oneshot',
+                                         headless=kanban_worker_drops_clarify(policy, config))
     return enabled, disabled
 
 
