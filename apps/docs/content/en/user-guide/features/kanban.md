@@ -564,6 +564,8 @@ Keep secrets, raw logs, tokens, OAuth material, and unrelated transcripts out of
 tests, say so explicitly in `summary` and use `metadata` for the evidence that
 does exist, such as source URLs, issue ids, or manual review steps.
 
+Long fields in `worker_context` are truncated with a marker that names the `kanban_show` call returning the full text. To inline more of a long task body, set `kanban.worker_context.max_body_bytes` (counted in characters; default 8192) in the `config.yaml` of the **assignee's** profile, which is where the worker reads it.
+
 ### The worker lifecycle
 
 Every agent that works kanban tasks automatically gets the worker lifecycle — it's injected into the worker's system prompt at spawn (the `KANBAN_GUIDANCE` block), so there is **nothing to install or configure**. It teaches the worker the full lifecycle in **tool calls**, not CLI commands:

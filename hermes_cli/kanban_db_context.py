@@ -49,22 +49,16 @@ def _relative_age(ts: Optional[int], now: Optional[int] = None) -> str:
 
 def _resolve_body_cap() -> int:
     """Return the task-body char cap, honoring ``kanban.worker_context.max_body_bytes``."""
-    try:
-        from hermes_cli.config import load_config_readonly
+    from hermes_cli.config import cfg_get, load_config_readonly
 
-        cfg = load_config_readonly() or {}
-        kanban_cfg = cfg.get("kanban") if isinstance(cfg, dict) else None
-        wc_cfg = kanban_cfg.get("worker_context") if isinstance(kanban_cfg, dict) else None
-        raw = wc_cfg.get("max_body_bytes") if isinstance(wc_cfg, dict) else None
-        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
-            return raw
-        if isinstance(raw, str) and raw.strip():
-            parsed = int(raw.strip())
-            if parsed > 0:
-                return parsed
-    except Exception:
-        pass
-    return _CTX_MAX_BODY_BYTES
+    raw = cfg_get(load_config_readonly(), "kanban", "worker_context", "max_body_bytes")
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+        return _CTX_MAX_BODY_BYTES
+    try:
+        parsed = int(raw)
+    except ValueError:
+        return _CTX_MAX_BODY_BYTES
+    return parsed if parsed > 0 else _CTX_MAX_BODY_BYTES
 
 
 def _ctx_cap(
