@@ -1647,7 +1647,7 @@ def check_respawn_guard(
                 trow["assignee"], trow["model_override"], trow["provider_override"])
         released = ended_at is not None and any(_rows_since(
             conn, "task_events", task_id, ended_at,
-            "AND kind IN (%s)" % ", ".join(f"'{k}'" for k in _qh.RELEASE_EVENT_KINDS), strict=True))
+            f"AND kind IN ({', '.join(repr(k) for k in _qh.RELEASE_EVENT_KINDS)})", strict=True))
         return _qh.admission(
             metadata=metadata, ended_at=ended_at, now=now, cooldown=rl_cooldown,
             streak=_qh.trailing_rate_limited_streak(conn, task_id),
