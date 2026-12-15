@@ -92,7 +92,10 @@ def code_fence(command: str) -> str:
     return "`" * max(3, max((len(run) for run in re.findall(r"`+", command)), default=0) + 1)
 
 
-_HEREDOC_OPEN = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][\w-]*)\2")
+# Quoted text, comments and ``((…))`` are matched first and carry no tag: a ``<<`` there (or in ``<<<``) opens no
+# body, so it must not hide the lines below. A double quote holding ``$(`` stays visible: heredocs open inside it.
+_HEREDOC_OPEN = re.compile(
+    r"""'[^']*'|"(?:\\.|(?!\$\()[^"\\])*"|(?<!\S)#.*|\(\(.*?\)\)|(?<!<)<<(-?)[ \t]*(['"]?)([A-Za-z_][\w-]*)\2""")
 _HEREDOC_KEEP = 2  # body lines kept before the elision mark
 
 
@@ -104,7 +107,7 @@ def elide_heredoc_bodies(command: str) -> str:
     lines, out, i = command.split("\n"), [], 0
     while i < len(lines):
         out.append(lines[i])
-        tags = [(m.group(1) == "-", m.group(3)) for m in _HEREDOC_OPEN.finditer(lines[i])]
+        tags = [(m.group(1) == "-", m.group(3)) for m in _HEREDOC_OPEN.finditer(lines[i]) if m.group(3)]
         i += 1
         for strip_tabs, tag in tags:  # bash reads several heredocs opened on one line in order
             end = next((j for j in range(i, len(lines)) if (lines[j].lstrip("\t") if strip_tabs else lines[j]) == tag), None)

@@ -96,3 +96,10 @@ async def test_card_with_unsendable_full_command_is_still_deny_only():
 def test_cutting_text_prompt_shows_the_step_and_offers_deny_only():
     text, deny_only = _cutting_text_prompt(_Cutting(), "c1", COMMAND, "flagged", "/")
     assert deny_only and STEP in text and "line 150" not in text and len(text) <= _Cutting.MAX_MESSAGE_LENGTH
+
+
+@pytest.mark.parametrize("opener", ["grep -q x <<< x", "echo '<<x'", 'echo "<<x"', "true  # <<x", "echo $((1<<x))"])
+def test_text_that_only_looks_like_a_heredoc_opener_hides_no_command(opener):
+    command = f"{opener}\necho a\necho b\nrm -rf /srv/data\necho c\nx"
+    assert elide_heredoc_bodies(command) == command
+    assert elide_heredoc_bodies(f"{opener}\n{COMMAND}").endswith(f"…\nEOF\n{STEP}")
