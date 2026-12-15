@@ -1483,3 +1483,28 @@ class TestDefaultTaskId:
         assert kt._default_task_id("") == worker_env
         assert kt._default_task_id("   ") == worker_env
         assert kt._default_task_id(None) == worker_env
+
+
+def test_create_with_parentless_dependency_wait_does_not_raise(worker_env, monkeypatch):
+    """A dependency block during creation (hook/plugin) writes a ``dependency_wait``
+    event with {reason, kind, source_status} and no ``parent``. The card is already
+    created, so the response must still succeed (was KeyError: 'parent')."""
+    from tools import kanban_tools as kt
+    from hermes_cli import kanban_db as kb
+
+    real_create = kb.create_task
+
+    def create_then_block(conn, *a, **kw):
+        tid = real_create(conn, *a, **kw)
+        kb._append_event(conn, tid, "dependency_wait", {
+            "reason": "waiting on plugin gate", "kind": "dependency",
+            "source_status": "ready"})
+        conn.commit()
+        return tid
+
+    monkeypatch.setattr(kb, "create_task", create_then_block)
+    d = json.loads(kt._handle_create({"title": "blocked at birth", "assignee": "peer"}))
+    assert d.get("ok") is True, d
+    assert d["task_id"]
+    assert d["gated"] is True
+    assert d["gated_by"] == "waiting on plugin gate"
