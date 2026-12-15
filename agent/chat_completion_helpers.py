@@ -1232,7 +1232,9 @@ def _resolve_nonstream_watchdogs(agent, api_kwargs: dict) -> _NonStreamWatchdogs
     if ttfb_enabled and not ttfb_explicit:
         # Honor an explicit provider request_timeout_seconds when no explicit stale timeout
         # overrides it, so Responses TTFB does not abort inside the operator's budget (#168280).
-        if get_provider_stale_timeout(agent.provider, agent.model) is None:
+        # An explicit HERMES_CODEX_TTFB_MAX_SECONDS cap is the operator's ceiling and stays authoritative.
+        if (env_float("HERMES_CODEX_TTFB_MAX_SECONDS", 0.0) <= 0
+                and get_provider_stale_timeout(agent.provider, agent.model) is None):
             explicit_request = get_provider_request_timeout(agent.provider, agent.model)
             if explicit_request is not None:
                 ttfb_timeout = max(ttfb_timeout, explicit_request)
