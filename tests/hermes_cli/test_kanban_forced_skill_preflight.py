@@ -34,7 +34,7 @@ def test_cli_refuses_unavailable_skill(seat):
     result = subprocess.run(
         [sys.executable, '-m', 'hermes_cli.main', 'kanban', 'create', 'probe',
          '--assignee', 'worker', '--skill', 'creator-only'],
-        capture_output=True, text=True, timeout=30,
+        capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode != 0, result.stdout
     assert 'creator-only' in result.stderr and 'worker-skill' in result.stderr
