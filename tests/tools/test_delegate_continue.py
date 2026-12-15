@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 import hermes_yaml as yaml
 import pytest
 
+from agent.subagents.child_run import _ChildWaitTimeout
 from persistence_assembly import open_persistence, profile_scope
 from tests.fixtures.storage_read import conversation, session_row
 from tests.fixtures.storage_seed import seed_session
@@ -460,7 +461,7 @@ def test_timeout_continue_waits_for_worker_close_and_resource_cleanup(monkeypatc
     def timeout_first(run, settled, timeout):
         if len(model.builds) == 1:
             assert worker_started.wait(10)
-            raise TimeoutError()
+            raise _ChildWaitTimeout()
         assert settled.wait(30)
 
     monkeypatch.setattr("agent.subagents.child_run._ChildRun.wait_liveness_aware", timeout_first)
