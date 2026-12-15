@@ -1005,7 +1005,7 @@ def _log_noise_prefixes() -> tuple[str, ...]:
 _HANDOFF_SALVAGE_CHARS = 3500  # under read_worker_log's 4000-byte tail
 
 
-def _salvaged_handoff_summary(dead: "_DeadWorker") -> Optional[str]:
+def _salvaged_handoff_summary(dead: _DeadWorker) -> Optional[str]:
     """Run summary for a clean exit: its final text is the hand-off the worker never filed."""
     text = dead.event_payload.get("worker_output") if dead.protocol_violation else None
     return f"[recovered from worker log, not filed via kanban_*] {text}" if text else None
