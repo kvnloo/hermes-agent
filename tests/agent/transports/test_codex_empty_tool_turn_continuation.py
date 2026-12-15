@@ -173,3 +173,21 @@ def test_continuation_error_preserves_first_turn_tool_work_and_retires_session()
     assert result["api_calls"] == 2
     assert agent._codex_session is None
     assert [m["role"] for m in messages] == ["user", "assistant", "tool"]
+
+
+@pytest.mark.parametrize("continuation_tokens", [210, 0])
+def test_continuation_accounts_each_codex_turn_once(continuation_tokens):
+    first = TurnResult(tool_iterations=1, thread_id="th1", token_usage_last={"inputTokens": 100, "totalTokens": 110})
+    usage = {"inputTokens": 200, "totalTokens": continuation_tokens} if continuation_tokens else None
+    session = MagicMock()
+    session.ensure_started.return_value = "th1"
+    session.run_turn.side_effect = [first, TurnResult(final_text="Done", thread_id="th1", token_usage_last=usage)]
+    agent = _make_agent(session)
+
+    run_codex_app_server_turn(
+        agent, user_message="go", original_user_message="go",
+        messages=[{"role": "user", "content": "go"}], effective_task_id="task-5",
+    )
+
+    assert agent.session_api_calls == 2
+    assert agent.session_total_tokens == 110 + continuation_tokens
