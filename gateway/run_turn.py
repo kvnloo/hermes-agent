@@ -910,7 +910,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
                 disp, tool_progress_enabled=False, _thinking_enabled=False,
                 _native_slack_task_cards=False, needs_progress_queue=False,
                 interim_assistant_messages_enabled=False, _live_status_mode="off",
-                _live_status_adapter=None, log_mode_enabled=False,
+                _live_status_adapter=None, log_mode_enabled=False, chat_stream_muted=True,
             )
         return disp
 
@@ -920,6 +920,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
         "progress_grouping", "tool_progress_enabled", "log_queue", "resolve_display_setting",
         "user_config", "enabled_toolsets", "disabled_toolsets", "log_mode_enabled",
         "interim_assistant_messages_enabled", "needs_progress_queue", "_native_slack_task_cards",
+        "chat_stream_muted",
     )
 
     def _run_agent_build_turn_context(

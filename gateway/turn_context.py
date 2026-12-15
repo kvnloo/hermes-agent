@@ -80,6 +80,8 @@ class TurnContext:
     # The chat's resolved display.interim_assistant_messages. Turn-shaped gates (scheduled heartbeat, hold_stream,
     # finite viewer) apply in TurnRunner; a fresh agent's delegation.gateway_mode reads this session-shaped value.
     interim_assistant_messages_enabled: bool = False
+    # A client-submitted turn with display.client_input_delivery off: nothing streams into the chat.
+    chat_stream_muted: bool = False
     needs_progress_queue: bool = False
     AIAgent: Any = None
     resolve_display_setting: Any = None

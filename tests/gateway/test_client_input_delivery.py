@@ -142,3 +142,33 @@ def asyncio_run(coro):
 def contextlib_asynccontextmanager(fn):
     import contextlib
     return contextlib.asynccontextmanager(fn)
+
+
+def test_client_turn_gets_no_streamed_answer_in_the_chat(monkeypatch):
+    """Token streaming posts the answer into the chat as it is generated, before ``deliver_response``
+    runs: with delivery off, the stream consumer must not be built for the turn."""
+    from gateway import stream_consumer as stream_consumer_mod
+    from gateway.run_turn_runner import TurnRunner
+
+    built = []
+    monkeypatch.setattr(stream_consumer_mod, "GatewayStreamConsumer",
+                        lambda **kw: built.append(kw) or types.SimpleNamespace())
+    monkeypatch.setattr("gateway.run_turn_runner.stream_held", lambda: False)
+    monkeypatch.setattr("gateway.run_turn_runner._finite_viewer_turn", lambda: False)
+    adapter = types.SimpleNamespace(SUPPORTS_MESSAGE_EDITING=True, SUPPORTS_NATIVE_STREAMING=False)
+    runner = types.SimpleNamespace(
+        config=types.SimpleNamespace(streaming=types.SimpleNamespace(enabled_for=lambda p: True)),
+        _delivery_adapter_for=lambda _s: adapter,
+        _build_stream_consumer_config=lambda *_a, **_k: (object(), None),
+    )
+    ctx = types.SimpleNamespace(
+        mute_notification_reply=False, streaming_tts_consumer_holder=[None], stream_consumer_holder=[None],
+        user_config={}, interim_assistant_messages_enabled=False, scheduled_heartbeat=False,
+        resolve_display_setting=lambda *_a, **_k: None, source=_source(), _status_thread_metadata=None,
+        progress_queue=None, event_message_id=None, _run_still_current=lambda: True,
+        chat_stream_muted=True,
+    )
+    turn = object.__new__(TurnRunner)
+    turn._runner, turn._ctx, turn._approval_owner = runner, ctx, None
+    consumer, delta_cb, _interim, _want = turn._setup_stream_consumer("discord")
+    assert built == [] and consumer is None and delta_cb is None
