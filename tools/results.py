@@ -1195,13 +1195,13 @@ def is_rate_limited(result: Any) -> bool:
 
 
 # A browser that dies with a FATAL SIGNAL at startup (``exited with code -N``: SIGTRAP/-5,
-# SIGSEGV/-11, ...) is an environment incompatibility — container sandbox, seccomp, /dev/shm —
+# SIGSEGV/-11, ...; not HUP/INT/KILL/TERM, which something else sends) is an environment incompatibility — container sandbox, seccomp, /dev/shm —
 # not a transient fault and not a missing install: no retry of the same call can succeed, and
 # the "(re)install Chromium" hint never applies. Classified once here so the browser tool can
 # mark the result with a typed ``backend_startup_crash`` flag and the guardrails can refuse a
 # conversation repeating it, instead of letting sessions burn rounds on a backend that can
 # never start here.
-_STARTUP_SIGNAL_CRASH_RE = re.compile(r"exited with code -\d+")
+_STARTUP_SIGNAL_CRASH_RE = re.compile(r"exited with code -(?!(?:1|2|9|15)\b)\d+")
 
 
 def is_startup_signal_crash(text: str) -> bool:
@@ -1210,23 +1210,14 @@ def is_startup_signal_crash(text: str) -> bool:
 
 
 def is_permanent_backend_failure(result: Any) -> bool:
-    """True when a FAILED result reports a backend that cannot start in this environment: the typed
-    ``backend_startup_crash`` flag the browser tool sets, or a fatal-signal startup crash in its
-    error text. Only meaningful for results already judged failed: a successful page may quote
-    such an error without the backend being broken."""
-    data = result
+    """True when a result carries the typed ``backend_startup_crash`` flag the browser tool sets.
+    Never read from error text: other tools (a script killed by a signal) report the same words."""
     if isinstance(result, str):
         try:
-            data = json.loads(result.strip())
+            result = json.loads(result.strip())
         except ValueError:
-            return is_startup_signal_crash(result)
-    if not isinstance(data, dict):
-        return False
-    if data.get("backend_startup_crash") is True:
-        return True
-    error = data.get("error")
-    text = error.get("message") if isinstance(error, dict) else error
-    return isinstance(text, str) and is_startup_signal_crash(text)
+            return False
+    return isinstance(result, dict) and result.get("backend_startup_crash") is True
 
 
 def shape_failure_error(data: dict) -> str | None:

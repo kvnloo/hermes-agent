@@ -39,13 +39,16 @@ def test_startup_signal_crash_keys_on_negative_exit_codes():
     assert is_startup_signal_crash("Chromium exited with code -5 during startup.") is True
     assert is_startup_signal_crash("lightpanda serve exited with code -11 before /json/version") is True
     assert is_startup_signal_crash("Chromium exited with code 1 during startup.") is False
+    # Sent from outside (OOM killer, shutdown): a retry can succeed.
+    for rc in (-1, -2, -9, -15):
+        assert is_startup_signal_crash(f"Chromium exited with code {rc} during startup.") is False
     assert is_startup_signal_crash("Chromium did not expose a DevTools endpoint in time.") is False
     assert is_startup_signal_crash("exited with code -") is False
     # Bounded head window, same as the other text classifiers.
     assert is_startup_signal_crash("x" * 601 + "exited with code -5") is False
 
 
-def test_permanent_backend_failure_reads_typed_flag_then_error_text():
+def test_permanent_backend_failure_reads_only_the_typed_flag():
     from tools.results import is_permanent_backend_failure
 
     # The typed marker browser_exec sets on a startup-crash route error.
@@ -54,13 +57,8 @@ def test_permanent_backend_failure_reads_typed_flag_then_error_text():
         "backend_startup_crash": True,
     })
     assert is_permanent_backend_failure(typed) is True
-    # Text-only fallback: a failed result whose error quotes a signal death.
-    assert is_permanent_backend_failure(json.dumps({"error": "Chromium exited with code -5 during startup."})) is True
-    assert is_permanent_backend_failure(json.dumps({"error": {"message": "Chromium exited with code -5"}})) is True
-    assert is_permanent_backend_failure("Chromium exited with code -5 during startup.") is True
-    # Ordinary failures and non-failures are not permanent.
+    # Error text alone is not the type: a script killed by a signal says the same words.
+    assert is_permanent_backend_failure(json.dumps({"error": "Script exited with code -11"})) is False
+    assert is_permanent_backend_failure("Chromium exited with code -5 during startup.") is False
     assert is_permanent_backend_failure(json.dumps({"error": "upstream timeout"})) is False
-    assert is_permanent_backend_failure(json.dumps({"exit_code": 1, "stderr": "boom"})) is False
-    # A successful result quoting such text is not a backend failure (mirrors is_rate_limited).
-    assert is_permanent_backend_failure(json.dumps({"status": "success", "output": "saw 'exited with code -5'"})) is False
     assert is_permanent_backend_failure(None) is False

@@ -621,6 +621,15 @@ def test_permanent_backend_failure_record_clears_on_success_and_turn_reset():
     assert controller.before_call(tool, args).allows_execution
 
 
+def test_landed_mutation_lifts_the_permanent_backend_refusal():
+    """The launcher's own hint is a config change (--no-sandbox); once one lands, the retry runs."""
+    controller = ToolCallGuardrailController(ToolCallGuardrailConfig())
+    tool, args = "browser_exec", {"code": "print(1)"}
+    controller.after_call(tool, args, _startup_crash_result())
+    controller.after_call("patch", {"path": "config.yaml"}, json.dumps({"success": True}))
+    assert controller.before_call(tool, args).allows_execution
+
+
 def test_ordinary_backend_failure_is_not_sticky():
     controller = ToolCallGuardrailController(ToolCallGuardrailConfig())
     tool, args = "browser_exec", {"code": "print(1)"}

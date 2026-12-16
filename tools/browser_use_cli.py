@@ -901,8 +901,8 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
     env, route_err, local_sidecar, generation = _route_exec_current(
         env, session, task_id, bool(local), local_sidecar, route_key)
     if route_err:
-        from tools.results import is_permanent_backend_failure
-        if is_permanent_backend_failure(route_err):
+        from tools.results import is_startup_signal_crash
+        if is_startup_signal_crash(route_err):
             # Fatal-signal startup crash: environment incompatibility, never a transient fault.
             # Typed non-retriable so the guardrails refuse a repeat of this call instead of the
             # model burning rounds on retries that cannot succeed (see ToolCallGuardrailController).

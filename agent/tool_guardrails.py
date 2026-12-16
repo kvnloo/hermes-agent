@@ -355,10 +355,10 @@ class ToolCallGuardrailController:
         # steer's job, never this halt's, so repeats add nothing here (#96247).
         self._same_tool_failure_sigs: dict[str, set[ToolCallSignature]] = {}
         # Signatures whose last failure was PERMANENT: a backend that died with a fatal signal at
-        # startup (typed ``backend_startup_crash`` marker or startup-crash error text, see
-        # tools.results.is_permanent_backend_failure) cannot come back within this turn, so
-        # before_call refuses repeats of these instead of paying for another run that cannot
-        # succeed. A later success for the same signature discards it (the backend recovered).
+        # startup (typed ``backend_startup_crash`` marker, see
+        # tools.results.is_permanent_backend_failure), so before_call refuses repeats of these
+        # instead of paying for another run. A success for the same signature or a landed
+        # mutation (a config fix) lifts the record.
         self._permanent_failure_sigs: set[ToolCallSignature] = set()
         # signature -> a mutating call succeeded since its last failure
         self._progress_since_failure: dict[ToolCallSignature, bool] = {}
@@ -473,8 +473,8 @@ class ToolCallGuardrailController:
             failing_sigs.add(signature)
             same_count = len(failing_sigs)
             self._no_progress.pop(signature, None)
-            # A PERMANENT failure (backend died with a fatal signal at startup; typed marker or
-            # error text, see tools.results.is_permanent_backend_failure) is remembered so
+            # A PERMANENT failure (backend died with a fatal signal at startup; typed marker,
+            # see tools.results.is_permanent_backend_failure) is remembered so
             # before_call refuses repeats of this exact call for the rest of the turn — the
             # generic warn/halt escalation below still applies to everything else.
             if is_permanent_backend_failure(result):
@@ -514,6 +514,7 @@ class ToolCallGuardrailController:
             self._same_tool_failure_sigs.clear()
             # The state reads observe may have moved, so a read refused as unchanged runs again.
             self._no_progress.clear()
+            self._permanent_failure_sigs.clear()
         replay_hash = _replay_result_hash(result) if self._tracks_successful_replay(tool_name, args) else None
         if replay_hash is None:
             self._successful_streak_sig = None
