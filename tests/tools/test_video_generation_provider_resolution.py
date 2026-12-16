@@ -6,6 +6,7 @@ into its agent-cache signature; doing it on every tool-definition build evicts t
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -122,3 +123,29 @@ def test_building_definitions_twice_keeps_registry_generation(monkeypatch):
     registry.get_definitions({"video_generate"}, quiet=True)
     registry.get_definitions({"video_generate"}, quiet=True)
     assert registry._generation == before
+
+
+def test_only_a_call_rediscovers_a_configured_provider_missing_from_a_populated_registry(monkeypatch):
+    """A plugin installed mid-session is picked up by the call, while schema builds never force discovery."""
+    import hermes_cli.plugins as plugins_module
+    from tools.video_generation_tool import _build_dynamic_video_schema, _handle_video_generate
+
+    class _Late(_Provider):
+        def generate(self, prompt, **kwargs):
+            return {"success": True, "provider": self.name}
+
+    video_gen_registry.register_provider(_Provider("bundled"))
+    monkeypatch.setattr("agent.video_gen_registry.configured_provider_name", lambda *_a, **_k: "late")
+    monkeypatch.setattr("tools.video_generation_tool._read_configured_video_provider", lambda: "late")
+    forced: list[bool] = []
+
+    def _discover(force=False):
+        if force:
+            forced.append(True)
+            video_gen_registry.register_provider(_Late("late"))
+
+    monkeypatch.setattr(plugins_module, "_ensure_plugins_discovered", _discover)
+
+    _build_dynamic_video_schema()
+    assert not forced
+    assert json.loads(_handle_video_generate({"prompt": "a cat"})) == {"success": True, "provider": "late"}

@@ -130,6 +130,20 @@ def _resolve_active_provider():
         return None
 
 
+def _rediscover_configured_provider():
+    """The configured provider after a forced refresh, for a call that found it unregistered (its plugin may
+    postdate this session). Calls only, never schema builds: a typo must not evict the cached agent every turn."""
+    if not _read_configured_video_provider():
+        return None
+    try:
+        registry_mod, ensure_discovered = _discovered_registry()
+        ensure_discovered(force=True)
+        return registry_mod.get_active_provider()
+    except Exception as exc:
+        logger.debug("video_gen provider refresh failed: %s", exc, exc_info=True)
+        return None
+
+
 def _missing_provider_error(configured: Optional[str]) -> str:
     if configured:
         return json.dumps(error_response(
@@ -258,7 +272,7 @@ def _handle_video_generate(args: dict[str, Any], **_kw: Any) -> str:
     except MediaArgumentError as exc:
         return tool_error(str(exc))
     task_id = _kw.get("task_id")
-    provider = _resolve_active_provider()
+    provider = _resolve_active_provider() or _rediscover_configured_provider()
     caps = _provider_call(provider, "capabilities", {}) if provider is not None else {}
     # Config, then provider default; a ``model`` in args is ignored (models do not choose models).
     model = (_read_configured_video_model() or provider.default_model()) if provider is not None else None
