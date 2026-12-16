@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set,
 
 from hermes_constants import get_hermes_home
 from agent.skill_utils import is_excluded_skill_path, is_external_skill_path
+from gateway.session_context import bound_session_env
 from utils import atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -486,12 +487,7 @@ def _emit_skill_lifecycle(skill_name: str, action: str, *, record: Optional[dict
     and the event goes out session-less instead of borrowing the process's or another session's id.
     """
     facts = record or {}
-    if not session_id:
-        try:
-            from gateway.session_context import bound_session_env
-            session_id = bound_session_env("HERMES_SESSION_ID") or None
-        except Exception:
-            session_id = None
+    session_id = session_id or bound_session_env("HERMES_SESSION_ID")
     try:
         from hermes_cli.lifecycle import has_hook, invoke_hook
         if has_hook("on_skill_lifecycle"):

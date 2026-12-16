@@ -54,6 +54,7 @@ from agent.delegation_context import (
 from agent.memory_provider import ctx_bound
 from agent.session_activity import AwakeIdleMeter
 from agent.turn_failure_copy import is_max_iteration_handoff
+from gateway.session_context import scoped_current_session_id
 from hermes_cli._startup_fast import project_root_str
 
 logger = logging.getLogger(__name__)
@@ -2123,7 +2124,7 @@ _RunResult = tuple[bool, str, str, Optional[str]]
 
 
 def _prepare_job_prompt(
-    job: dict, job_id: str, job_name: str, extra_prompt: Optional[str], cancel_event,
+    job: dict, job_id: str, job_name: str, extra_prompt: Optional[str], cancel_event, session_id: str,
 ) -> tuple[Optional[_RunResult], Optional[str]]:
     """Run every pre-agent gate and build the prompt. Returns ``(early_result, prompt)``: an early
     result short-circuits ``run_job`` (no_agent job, empty payload, monitor gate, wake gate,
@@ -2182,10 +2183,11 @@ def _prepare_job_prompt(
             return (True, silent_doc, SILENT_MARKER, None), None
 
     try:
-        prompt = _build_job_prompt(
-            job, prerun_script=prerun_script, extra_prompt=extra_prompt,
-            runtime_data_prompt=monitor_context,
-        )
+        with scoped_current_session_id(session_id):  # attached skills load here, before the agent binds it
+            prompt = _build_job_prompt(
+                job, prerun_script=prerun_script, extra_prompt=extra_prompt,
+                runtime_data_prompt=monitor_context,
+            )
     except CronPromptInjectionBlocked as block_exc:
         # Injection scanner tripped: refuse this tick and tell the operator WHY.
         logger.warning(
@@ -2470,7 +2472,7 @@ def run_job(
     result, _worker_state = {}, {}  # result outlives the try: a turn failed after it returned keeps its usage
     scope = None
     try:
-        early, prompt = _prepare_job_prompt(job, job_id, job_name, extra_prompt, cancel_event)
+        early, prompt = _prepare_job_prompt(job, job_id, job_name, extra_prompt, cancel_event, _cron_session_id)
         if early is not None:
             return early
         from run_agent import AIAgent
