@@ -5,6 +5,7 @@ onto server.py's globals (method_ctx.bind_module) and reference them bare."""
 from __future__ import annotations
 
 import contextlib
+from typing import Any
 
 from .method_ctx import bind_module
 
@@ -81,6 +82,22 @@ _COMPRESSION_INT_KEYS = (
 )
 
 
+def _apply_live_prepare_ahead(agent: Any, compressor: Any, compression: dict) -> None:
+    """Attach or retire the prepared-summary state agent_init installs only at construction. Retiring goes
+    through the release path: a finished summary is saved and a running pass cancelled."""
+    from agent.context_compressor import ContextCompressor
+    from agent.prepared_compaction import PreparedCompaction, release_for_agent
+    from utils import is_truthy_value
+
+    if not isinstance(compressor, ContextCompressor):
+        return
+    if not is_truthy_value(compression.get("prepare_ahead"), default=True):
+        release_for_agent(agent)
+        compressor.prepared_compaction = None
+    elif compressor.prepared_compaction is None:
+        compressor.prepared_compaction = PreparedCompaction()
+
+
 def _apply_live_compression_config(agent: Any, cfg: dict | None) -> None:
     """Update a live session's compressor in place from config.yaml. Every adopted key has UNSET semantics:
     a removed key restores the normalized default (or model-derived value) through the construction
@@ -104,6 +121,7 @@ def _apply_live_compression_config(agent: Any, cfg: dict | None) -> None:
     cc = getattr(agent, "context_compressor", None)
     if cc is None:
         return
+    _apply_live_prepare_ahead(agent, cc, compression)
     # tail_mode: unknown/absent values land on the ctor default ("lean"), matching agent_init.
     default_tail = str(_compressor_ctor_default("tail_mode", "lean"))
     mode = str(compression.get("tail_mode", default_tail) or default_tail).strip().lower()

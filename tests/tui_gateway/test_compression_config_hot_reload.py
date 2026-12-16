@@ -72,6 +72,22 @@ def test_live_threshold_tokens_applies_on_next_turn_without_rebuild(monkeypatch)
     assert live_agent.compression_idle_compact_after_seconds == 1800
 
 
+def test_live_prepare_ahead_toggle_retires_and_restores_prepared_state(monkeypatch):
+    from agent.prepared_compaction import PreparedCompaction
+
+    session, compressor = _session_with_compressor()
+    compressor.prepared_compaction = PreparedCompaction()
+    cfg = {"compression": {"prepare_ahead": False}}
+    monkeypatch.setattr(server, "_load_cfg", lambda: cfg)
+
+    server._sync_agent_compression_with_config("sid-prepare", session)
+    assert compressor.prepared_compaction is None
+
+    cfg = {"compression": {"prepare_ahead": True}}
+    server._sync_agent_compression_with_config("sid-prepare", session)
+    assert isinstance(compressor.prepared_compaction, PreparedCompaction)
+
+
 def test_live_codex_native_compaction_applies_on_next_turn(monkeypatch):
     session, _ = _session_with_compressor()
 
