@@ -602,6 +602,13 @@ def _acquire_discovery_lock_with_retry():
     return cookie
 
 
+def _needs_connect(servers: dict[str, dict]) -> bool:
+    """True when an enabled server has no connection (or one still in flight) in this scope."""
+    with _store.lock:
+        return any(mcp_server_enabled(cfg) and (key := _resolve_server_key(name)) not in _store.servers
+                   and key not in _store.lazy_configs for name, cfg in servers.items())
+
+
 def discover_mcp_tools(allowed_mcp_names: Optional[list[str]] = None) -> list[str]:
     """Entry point: load config, connect servers, register tools. [] without the ``mcp``
     package; idempotent (only servers missing from a previous call are retried).
@@ -631,7 +638,8 @@ def discover_mcp_tools(allowed_mcp_names: Optional[list[str]] = None) -> list[st
     if not _conn._ensure_mcp_sdk():
         logger.debug("MCP SDK not available -- skipping MCP tool discovery")
         return []
-    cookie = _acquire_discovery_lock_with_retry()
+    # Gateway turns call this every time; only a pass that may spawn needs the cross-process guard.
+    cookie = _acquire_discovery_lock_with_retry() if _needs_connect(servers) else None
     try:
         with _store.lock:
             keys = {name: _resolve_server_key(name) for name in servers}

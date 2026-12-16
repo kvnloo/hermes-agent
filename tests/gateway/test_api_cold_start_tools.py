@@ -1,5 +1,6 @@
 """An API turn must prepare scoped MCP tools before constructing its agent."""
 
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -96,3 +97,22 @@ def test_canonical_turn_prepares_tools_before_freezing_its_cache_signature(monke
             {"model": "test-model", "runtime": {}}, "api_server", "", 7, {}, {})
     assert agent is not None and not reused
     assert None not in prepared
+
+
+def test_turn_with_connected_servers_does_not_wait_on_another_discovery(monkeypatch):
+    from tools.mcp.manager import discover_mcp_tools
+    from tools.mcp.models import get_runtime_store
+    from tools.mcp.runtime import _try_acquire_mcp_discovery_lock
+
+    server = SimpleNamespace(session=object(), _registered_tool_names=[])
+    monkeypatch.setitem(get_runtime_store().servers, "selected", server)
+    monkeypatch.setattr("tools.mcp.transport._load_mcp_config", lambda: {"selected": {"command": "unused"}})
+    held = _try_acquire_mcp_discovery_lock()  # another process mid-discovery
+    worker = threading.Thread(target=discover_mcp_tools, args=(["selected"],), daemon=True)
+    try:
+        worker.start()
+        worker.join(timeout=10)
+        assert not worker.is_alive()
+    finally:
+        held.release()
+        worker.join()
