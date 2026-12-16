@@ -432,6 +432,7 @@ class RetryRestartVerdict:
     api_call_count: Any
     _preflight_compression_blocked: Any
     _turn_exit_reason: Any
+    rebuilt_restart_count: int = 0
 
 
 def apply_retry_restarts(
@@ -439,7 +440,7 @@ def apply_retry_restarts(
     conversation_history: Any, user_message: Any, api_kwargs: Any, current_turn_user_idx: Any,
     final_response: Any, retry_count: Any, max_retries: Any, api_call_count: Any,
     restart_count: Any, length_continue_retries: Any,
-    _preflight_compression_blocked: Any, _turn_exit_reason: Any,
+    _preflight_compression_blocked: Any, _turn_exit_reason: Any, rebuilt_restart_count: int = 0,
 ) -> RetryRestartVerdict:
     """Consume the ``TurnRetryState`` restart flags after the retry loop, in the original
     priority order. Refunds the iteration budget/count for restarts that produced no valid
@@ -462,12 +463,13 @@ def apply_retry_restarts(
             final_response=final_response, retry_count=retry_count, restart_count=restart_count,
             api_call_count=api_call_count,
             _preflight_compression_blocked=_preflight_compression_blocked,
-            _turn_exit_reason=_turn_exit_reason,
+            _turn_exit_reason=_turn_exit_reason, rebuilt_restart_count=rebuilt_restart_count,
         )
 
     if _retry.restart_with_redirected_messages:
         restart_count += 1
-        if restart_count > max_retries:
+        # Failovers have their own headroom below; they must not use up the redirect cap.
+        if restart_count - rebuilt_restart_count > max_retries:
             # A redirect/interrupt keeps re-arming this flag: stop refunding the iteration
             # budget and re-issuing the same logical iteration, or a runaway turn holds the
             # turn lease indefinitely (redirect restarts previously had no bound).
@@ -525,6 +527,7 @@ def apply_retry_restarts(
 
     if _retry.restart_with_rebuilt_messages:
         restart_count += 1
+        rebuilt_restart_count += 1
         # Every successful failover arms this restart, so the bound must leave room for one
         # full pass over the configured chain: capping at max_retries alone ended the turn
         # before later fallback entries were ever tried.
@@ -567,5 +570,5 @@ def apply_retry_restarts(
     # the refunding-restart bound over (restart_count = restarts since the last response).
     # Counting every mid-turn correction for the whole turn ended healthy interactive
     # turns on the (max_retries + 1)th message (#128000).
-    restart_count = 0
+    restart_count = rebuilt_restart_count = 0
     return _verdict("fallthrough")

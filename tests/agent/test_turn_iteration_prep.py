@@ -8,9 +8,11 @@ iteration; nothing else in the turn loop counts them, so a flag that keeps re-ar
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from agent.conversation_loop import _run_phase
 from agent.turn_iteration_prep import apply_retry_restarts, begin_iteration
 from agent.turn_retry_state import TurnRetryState
 
@@ -80,6 +82,26 @@ def test_rebuilt_restart_bound_covers_the_whole_fallback_chain():
         restart_count = verdict.restart_count
     assert actions == ["continue"] * (MAX_RETRIES + len(agent._fallback_chain)) + ["break"]
     assert verdict._turn_exit_reason == "rebuilt_restart_limit_exceeded"
+
+
+def test_failovers_do_not_use_up_the_redirect_cap():
+    """A correction sent after more than ``max_retries`` failovers still reissues the call, and
+    redirects stay bounded by ``max_retries`` on their own."""
+    agent = _agent()
+    agent._fallback_chain = [{"provider": "p", "model": f"m{i}"} for i in range(MAX_RETRIES + 3)]
+    # Carry state between calls the way the turn loop does.
+    state: Any = SimpleNamespace(
+        response=None, interrupted=False, messages=[], conversation_history=[], user_message="hi",
+        api_kwargs={}, current_turn_user_idx=0, final_response=None, retry_count=0,
+        max_retries=MAX_RETRIES, api_call_count=1, restart_count=0, rebuilt_restart_count=0,
+        length_continue_retries=0, _preflight_compression_blocked=False, _turn_exit_reason="unknown",
+    )
+    actions = []
+    for flag in [RESTART_FLAGS[1]] * (MAX_RETRIES + 1) + [RESTART_FLAGS[0]] * (MAX_RETRIES + 1):
+        state._retry = TurnRetryState(**{flag: True})
+        actions.append(_run_phase(apply_retry_restarts, agent, state).action)
+    assert actions == ["continue"] * (2 * MAX_RETRIES + 1) + ["break"]
+    assert state._turn_exit_reason == "redirect_restart_limit_exceeded"
 
 
 def _interrupted_agent(tool_interrupt_reason):

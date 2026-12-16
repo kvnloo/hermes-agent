@@ -1426,6 +1426,7 @@ class _LoopState:
     # response arrives, so a runaway interrupt/redirect that keeps re-arming a restart flag
     # cannot refund the iteration budget forever and hold the turn lease indefinitely.
     restart_count: int = 0
+    rebuilt_restart_count: int = 0  # the failover share of restart_count
     _outer_error_count: int = 0  # outer-loop exceptions this turn (#92450), see _MAX_OUTER_LOOP_ERRORS
     truncated_tool_call_retries: int = 0
     truncated_response_parts: list[tuple[str, bool]] = field(default_factory=list)
