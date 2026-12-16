@@ -203,6 +203,32 @@ def test_a_crash_whose_output_quotes_protocol_violation_is_not_one(board):
     assert kbd._protocol_violation_streak(board.conn, "t_quote") == 0
 
 
+def test_a_bound_turn_that_outlives_its_submitter_keeps_the_claim_until_it_records(board):
+    """A dead submitter beside a live bound interpreter is not a crash: releasing the claim here
+    would make ``_watch_submitter`` end the turn. The recorded result ends the hold."""
+    import os
+    from hermes_cli.process_identity import worker_birth
+    run_id = board.running("t_outlived", claim_expires_in=900, admission=("started", None))
+    lock = board.state("t_outlived")["claim_lock"]
+    receipt = json.loads(board.conn.execute(
+        "SELECT payload FROM task_events WHERE task_id='t_outlived' AND kind='owner_admitted'").fetchone()[0])
+    # The owner gateway is alive and its admission is mid-turn: the receipt alone pauses nothing.
+    board.event("t_outlived", run_id, "owner_admitted",
+                {**receipt, "pid": os.getpid(), "birth": worker_birth(psutil.Process())}, NOW)
+    board.event("t_outlived", run_id, "worker_bound",
+                {"pid": os.getpid(), "claim_lock": lock, "started_at": None}, NOW)
+    board.conn.commit()
+    board.tick()
+    row = board.state("t_outlived")
+    assert (row["status"], row["claim_lock"], row["consecutive_failures"]) == ("running", lock, 0)
+
+    board.event("t_outlived", run_id, "worker_result",
+                {"pid": os.getpid(), "claim_lock": lock, "exit_code": 1}, NOW)
+    board.conn.commit()
+    board.tick()
+    assert board.state("t_outlived")["claim_lock"] is None
+
+
 # --- A2: an elapsed claim lock is never "still running" after one tick ---------------------
 
 @pytest.mark.parametrize("shape, error", [

@@ -105,6 +105,18 @@ def bound_interpreter_gone(conn, task_id):
     return not _worker_alive(bound.get('pid'), bound.get('started_at'))
 
 
+def bound_turn_running(conn, task_id, claim_lock) -> bool:
+    """True while the bound interpreter is still running this claim's turn under an unexpired lease.
+    ``_watch_submitter`` lets it outlive the submitter, so a dead ``worker_pid`` alone is no crash."""
+    bound = _latest_run_event(conn, task_id, 'worker_bound')
+    if bound.get('claim_lock') != claim_lock or bound_interpreter_gone(conn, task_id):
+        return False
+    if _latest_run_event(conn, task_id, 'worker_result').get('claim_lock') == claim_lock:
+        return False  # the turn is over: book its result
+    return conn.execute("SELECT 1 FROM tasks WHERE id=? AND claim_expires >= ?",
+                        (task_id, int(time.time()))).fetchone() is not None
+
+
 def _owner_process_gone(receipt) -> bool:
     """True when the receipt's own pid is gone, or its number now belongs to another process.
 
@@ -270,6 +282,12 @@ def owner_reclaim_blocked(conn, task_id, *, crash_sweep=False) -> bool:
     if crash_sweep and bound_interpreter_gone(conn, task_id):
         return False
     return not owner_attempt_provably_over(conn, task_id)
+
+
+def crash_sweep_blocked(conn, task_id, claim_lock) -> bool:
+    """The dead-``worker_pid`` sweep's gate: a turn still running without its submitter, or the
+    owner pause. Signalled reclaims skip the first: they stopped that submitter on purpose."""
+    return bound_turn_running(conn, task_id, claim_lock) or owner_reclaim_blocked(conn, task_id, crash_sweep=True)
 
 
 def owner_reclaim_blocked_after_kill(conn, task_id, *, signalled: bool) -> bool:
