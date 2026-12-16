@@ -250,3 +250,22 @@ async def test_reconnect_drop_without_credential_parks_primary_for_idle_exit(tmp
         assert run_idle_exit.busy_reason(runner, window=0.2) is None
     finally:
         db.close()
+
+
+def test_multiplexed_primary_without_credential_does_not_hold_idle_exit(tmp_path, monkeypatch):
+    """Boot and reconcile never build (or stamp) a multiplexed primary with no credential of its own,
+    so it must not hold ``--idle-exit`` up; one with a credential still does."""
+    from gateway.config import PlatformConfig
+    from gateway.run import GatewayRunner
+
+    runner, _home, db, _stops = _runner(tmp_path, monkeypatch)
+    runner._multiplex_on = lambda: True
+    runner._primary_platform_wanted = lambda p, c: GatewayRunner._primary_platform_wanted(runner, p, c)
+    try:
+        runner.config.platforms[Platform.TELEGRAM] = PlatformConfig(enabled=True)
+        assert run_idle_exit.busy_reason(runner, window=0.2) is None
+
+        runner.config.platforms[Platform.DISCORD] = PlatformConfig(enabled=True, token="t")
+        assert run_idle_exit.busy_reason(runner, window=0.2) == "messaging ['discord']"
+    finally:
+        db.close()

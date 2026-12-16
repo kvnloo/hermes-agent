@@ -107,9 +107,11 @@ def _messaging_busy(runner) -> str | None:
     from gateway.run_sessions_only import runner_sessions_only
     parked = getattr(runner, "_parked_primary_platforms", None) or ()
     if config is not None and not runner_sessions_only(runner):  # sessions only: configured is never connected
+        # Boot's and the reconcile's filter: a multiplexed primary with no credential is never built or stamped.
+        wanted = getattr(runner, "_primary_platform_wanted", lambda _p, _c: True)
         live.extend(
             p for p, cfg in config.platforms.items()
-            if getattr(cfg, "enabled", False) and getattr(p, "value", str(p)) not in parked
+            if getattr(cfg, "enabled", False) and getattr(p, "value", str(p)) not in parked and wanted(p, cfg)
         )
     live = {getattr(p, 'value', str(p)) for p in live if p != Platform.LOCAL}  # LOCAL never holds the gateway
     return f"messaging {sorted(live)}" if live else None
