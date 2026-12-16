@@ -250,6 +250,7 @@ class GatewaySessionAgentMixin:
         # The background idle run (gateway/run_watchers_idle.py) owns a gateway chat's idle compaction: a turn never
         # runs that summary itself, so the first message after a quiet stretch never waits on it. That includes the
         # first message after a restart (no cached agent covered the chat) and the turn after a background run
-        # (its compressor state went with the temporary agent, #161519).
-        agent.idle_compaction_in_background = True
+        # (its compressor state went with the temporary agent, #161519). It reaches policies up to the cache idle
+        # TTL; a longer one is evicted before it comes due, so the turn-start check keeps it.
+        agent.idle_compaction_background_max_seconds = runner._agent_cache_idle_ttl()
         return agent, found.reused

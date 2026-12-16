@@ -194,8 +194,8 @@ def test_a_channel_override_sets_or_disables_the_idle_policy_for_that_channel_on
     assert policy("eager", {}) == 60  # the channel turns it on where the global key is off
 
 
-def _turn_start_idle_summaries(agent) -> list:
-    """The summaries the turn-start idle check (``_idle_compaction``) runs for *agent*, an hour idle."""
+def _turn_start_idle_summaries(agent, idle_for=3600) -> list:
+    """The summaries the turn-start idle check (``_idle_compaction``) runs for *agent*, *idle_for* seconds idle."""
     from agent.turn_context_compaction import CompactionOutcome, _idle_compaction
 
     summaries = []
@@ -204,7 +204,7 @@ def _turn_start_idle_summaries(agent) -> list:
             threshold_tokens=1_000, context_length=200_000, summary_target_ratio=0.2, protect_first_n=1,
             protect_last_n=1, last_prompt_tokens=5_000, last_compression_rough_tokens=0,
             awaiting_real_usage_after_compression=False, should_compress=lambda _tokens: True),
-        compression_enabled=True, _last_activity_ts=time.time() - 3600, model="m", session_id="s1",
+        compression_enabled=True, _last_activity_ts=time.time() - idle_for, model="m", session_id="s1",
         max_compression_attempts=3, _compression_feasibility_checked=True,
         _emit_status=lambda _msg: None, _safe_print=lambda *_a: None,
         _compress_context=lambda *a, **k: summaries.append(k.get("trigger")) or (a[0], a[1]),
@@ -223,21 +223,34 @@ def test_the_first_turn_after_a_restart_leaves_idle_compaction_to_the_background
     the first turn after a restart (no cached agent, so the background run never saw the chat) and the
     turn after a background run evicted the cached agent (#161519). A gateway turn leaves idle compaction
     to the background run; a turn no gateway built (CLI) keeps the turn-start check."""
+    agent, reused = _resolve_turn_on_a_fresh_agent(idle_after=60)
+
+    assert not reused
+    assert _turn_start_idle_summaries(agent) == []
+    assert _turn_start_idle_summaries(SimpleNamespace()) == ["idle"]
+
+
+def test_an_idle_policy_longer_than_the_agent_cache_ttl_keeps_the_turn_start_check():
+    """The TTL sweep evicts the agent before such a policy comes due, so no background run ever compacts
+    the chat: the turn that resumes it still has to."""
+    agent, _reused = _resolve_turn_on_a_fresh_agent(idle_after=7200)
+
+    assert _turn_start_idle_summaries(agent, idle_for=10_000) == ["idle"]
+
+
+def _resolve_turn_on_a_fresh_agent(idle_after):
+    """``_resolve_turn_agent`` with an empty agent cache and the default one-hour cache idle TTL."""
     from gateway.session_execution import GatewaySessionAgentMixin
 
     turn = GatewaySessionAgentMixin.__new__(GatewaySessionAgentMixin)
     turn._runner = SimpleNamespace(
         _agent_config_signature=lambda *a, **k: "sig", _extract_cache_busting_config=lambda cfg: (),
         _agent_cache={}, _agent_cache_lock=threading.Lock(), _enforce_agent_cache_cap=lambda: None,
-        _idle_compact_after_for_source=lambda source, cfg: 60)
+        _idle_compact_after_for_source=lambda source, cfg: idle_after, _agent_cache_idle_ttl=lambda: 3600.0)
     turn._ctx = SimpleNamespace(source=_source(), session_key=KEY, session_id="s1", user_config={}, enabled_toolsets=[],
                                 interim_assistant_messages_enabled=False)
     turn._skip_context_files = lambda platform_key: False
     turn._cached_sid_is_dead = lambda lock, cache: (None, False)
     turn._current_message_count = lambda: 3
     turn._build_fresh_agent = lambda *a: SimpleNamespace()
-    agent, reused = turn._resolve_turn_agent({"model": "m", "runtime": {}}, "telegram", None, 10, None, {})
-
-    assert not reused
-    assert _turn_start_idle_summaries(agent) == []
-    assert _turn_start_idle_summaries(SimpleNamespace()) == ["idle"]
+    return turn._resolve_turn_agent({"model": "m", "runtime": {}}, "telegram", None, 10, None, {})
