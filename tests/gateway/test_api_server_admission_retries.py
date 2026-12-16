@@ -286,6 +286,12 @@ async def test_authority_retry_preserves_next_prompt_and_execution_fence(api, ow
         assert (await missing.json())["error"]["code"] == "approval_not_pending"
         allow_prompt.set()
         await registered[0].wait()
+        # A choice the prompt never offered is refused without answering it, so its key stays usable.
+        for _ in range(2):
+            refused = await client.post(url, json={**body, "choice": "bogus"},
+                                        headers=_headers(**{"Idempotency-Key": "refused"}))
+            assert refused.status == 400, await refused.text()
+        assert not entries[0].event.is_set()
         detach = owner.detach
         if detach_error:
             from persistence import AuthorityRefusal
