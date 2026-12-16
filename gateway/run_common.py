@@ -44,21 +44,25 @@ def startup_should_abort(runner: Any) -> bool:
 
 
 async def abort_startup_if_shutdown_requested(runner: Any, *, check: bool = True) -> bool:
-    """Await any active stop task or invoke ``runner.stop`` when startup must abort."""
+    """Await any active stop task or invoke ``runner.stop`` when startup must abort.
+
+    Both awaits are shielded: a hot platform start runs in a background task that ``stop()`` cancels,
+    and an unshielded await passes that cancellation into the stop itself, cutting teardown short.
+    """
     if check and not startup_should_abort(runner):
         return False
     stop_task = getattr(runner, "_stop_task", None)
     if stop_task is not None and stop_task is not asyncio.current_task():
-        await stop_task
+        await asyncio.shield(stop_task)
         return True
     shutdown_event = getattr(runner, "_shutdown_event", None)
     if isinstance(shutdown_event, asyncio.Event) and shutdown_event.is_set():
         return True
     stop = getattr(runner, "stop", None)
     if callable(stop):
-        await stop(
+        await asyncio.shield(stop(
             restart=bool(getattr(runner, "_restart_requested", False)),
             detached_restart=bool(getattr(runner, "_restart_detached", False)),
             service_restart=bool(getattr(runner, "_restart_via_service", False)),
-        )
+        ))
     return True

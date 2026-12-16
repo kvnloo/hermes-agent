@@ -87,3 +87,34 @@ def test_a_serving_gateway_still_aborts_on_a_real_stop(tmp_path, monkeypatch, fl
     assert startup_should_abort(runner) is False
     setattr(runner, flag, True)
     assert startup_should_abort(runner) is True
+
+
+def test_the_stop_survives_cancelling_the_platform_start_that_saw_the_wait_end(tmp_path, monkeypatch):
+    """A hot start still connecting when the idle wait ends calls ``stop()`` from a background task,
+    which ``stop()`` then cancels: the service restart must still finish with its exit code."""
+    from gateway import restart_when_idle
+    from gateway.run import GatewayRunner
+
+    runner = _runner(tmp_path, monkeypatch, running=True, restart_pending=False)
+    runner.stop = types.MethodType(GatewayRunner.stop, runner)
+    work = [1]
+    runner._awaitable_work_count = lambda: work[0]
+
+    async def scenario():
+        connecting = asyncio.Event()
+
+        async def connect(adapter, platform):
+            connecting.set()
+            await asyncio.Event().wait()
+
+        runner._connect_initial_adapter_with_timeout = connect
+        restart_when_idle.request_restart(runner, detached=False, via_service=True)
+        runner._retain_background_task(asyncio.create_task(
+            runner._start_connect_pending([(Platform.DISCORD, object(), types.SimpleNamespace())])))
+        await connecting.wait()
+        work[0] = 0
+        await asyncio.wait_for(asyncio.wait([runner._restart_task]), timeout=30)
+        assert not runner._restart_task.cancelled(), "the stop was cancelled part-way"
+        assert runner._exit_code == 75
+
+    asyncio.run(scenario())
