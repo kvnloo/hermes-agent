@@ -431,3 +431,22 @@ def test_standalone_fallback_carries_the_cron_notify_choice(cron_cfg, expected):
                                   cron_cfg=cron_cfg)
 
     assert [call["kwargs"]["notify"] for call in standalone_calls] == [expected]
+
+
+class TestThreadedSendWithAnSdkRawResponse:
+    """``raw_response`` is adapter-owned: only a dict can carry ``thread_fallback``."""
+
+    def test_confirmed_send_is_not_repeated_standalone(self):
+        result = _SendResult(message_id="om_1", raw_response=object())
+        error, router_calls, standalone_calls = _run(_job(thread_id="99"), "Nightly report.", result)
+
+        assert error is None
+        assert len(router_calls) == 1
+        assert standalone_calls == []
+
+    def test_dict_thread_fallback_is_still_reported(self):
+        result = _SendResult(message_id=1, raw_response={"thread_fallback": True})
+        error, _, standalone_calls = _run(_job(thread_id="99"), "Nightly report.", result)
+
+        assert "configured thread_id 99" in error
+        assert standalone_calls == []
