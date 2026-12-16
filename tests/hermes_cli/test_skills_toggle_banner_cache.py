@@ -87,3 +87,23 @@ def test_dashboard_toggle_reenables_skill_in_gateway_list(client):
         "/api/skills/toggle", json={"name": "beta-skill", "enabled": True}
     ).status_code == 200
     assert "beta-skill" in _gateway_skill_names()
+
+
+def test_toggle_during_inflight_scan_is_not_overwritten(isolated_home, monkeypatch):
+    """A scan that started before the toggle must not re-cache the pre-toggle list."""
+    from tools import skills_tool
+    from hermes_cli.config import load_config
+    from hermes_cli.skills_config import save_disabled_skills
+
+    real_scan = skills_tool.find_all_skills
+
+    def scan_then_toggle():
+        found = real_scan()
+        monkeypatch.setattr(skills_tool, "find_all_skills", real_scan)
+        save_disabled_skills(load_config(), {"alpha-skill"})
+        return found
+
+    monkeypatch.setattr(skills_tool, "find_all_skills", scan_then_toggle)
+    _gateway_skill_names()  # overtaken by the toggle
+
+    assert _gateway_skill_names() == {"beta-skill"}

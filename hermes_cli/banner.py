@@ -96,11 +96,12 @@ HERMES_CADUCEUS = """[#CD7F32]⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀�
 
 # === Skills scanning ===
 
-# Per-process caches: ``None`` until computed, then a 1-tuple ``(value,)`` so a computed ``None``
+# Per-process caches: ``None`` until computed, then ``(value, epoch)`` so a computed ``None``
 # is distinguishable from "not yet computed". Reset by assigning ``None`` (tests, ``hermes skills``).
 _available_skills_cache: Optional[tuple] = None
 _git_banner_state_cache: Optional[tuple] = None
 _latest_release_cache: Optional[tuple] = None
+_memo_epochs: dict[str, int] = {}  # bumped on invalidation; an entry from an older epoch is ignored
 
 _UNCACHED = object()  # compute() result that must not be memoized
 
@@ -113,12 +114,13 @@ def _memo(cache_name: str, compute):
     from hermes_constants import get_hermes_home_override
     if get_hermes_home_override() is not None:
         return compute()
+    epoch = _memo_epochs.get(cache_name, 0)  # read before compute(): a scan can be overtaken
     cached = globals()[cache_name]
-    if cached is not None:
+    if cached is not None and cached[1] == epoch:
         return cached[0]
     value = compute()
     if value is not _UNCACHED:
-        globals()[cache_name] = (value,)
+        globals()[cache_name] = (value, epoch)
     return value
 
 
@@ -130,8 +132,7 @@ def invalidate_available_skills() -> None:
     provisioning. Without it a long-lived process (the TUI gateway, the dashboard) keeps
     serving the pre-toggle list to ``skills.manage``/session inventory until it restarts.
     """
-    global _available_skills_cache
-    _available_skills_cache = None
+    _memo_epochs["_available_skills_cache"] = _memo_epochs.get("_available_skills_cache", 0) + 1
 
 
 def get_available_skills() -> dict[str, list[str]]:
