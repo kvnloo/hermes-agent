@@ -82,3 +82,38 @@ def test_slow_plugin_check_does_not_stall_heartbeat_or_start_another_check(monke
         release.set()
         housekeeping.join(5)
     assert not housekeeping.is_alive()
+
+
+def test_plugin_check_outliving_shutdown_keeps_the_runtime_lock(monkeypatch):
+    from gateway.status import (
+        acquire_gateway_runtime_lock, owns_gateway_runtime_lock, release_gateway_runtime_lock)
+
+    stop, started, release = (threading.Event() for _ in range(3))
+    workers = []
+
+    def check(**kwargs):
+        workers.append(threading.current_thread())
+        started.set()
+        release.wait(20)
+
+    def next_tick(timeout=None):
+        started.wait(5)
+        stop.set()
+        return True
+
+    monkeypatch.setattr(stop, "wait", next_tick)
+    monkeypatch.setattr(plugins_cadence, "maybe_run_gateway_check", check)
+    monkeypatch.setattr(run, "_housekeeping_deferred_fts_retry", lambda: None)
+    monkeypatch.setattr(run, "_housekeeping_memory_trim", lambda: None)
+    assert acquire_gateway_runtime_lock()
+    try:
+        run._start_gateway_housekeeping(stop)  # returns once its bounded join gives up
+        assert workers[0].is_alive()
+        release_gateway_runtime_lock()
+        assert owns_gateway_runtime_lock(), "lock released while the plugin check was still running"
+    finally:
+        release.set()
+        for worker in workers:
+            worker.join(5)
+        release_gateway_runtime_lock()
+    assert not owns_gateway_runtime_lock()

@@ -226,6 +226,9 @@ class ProfileOwnership:
     def start_writer(self, thread: threading.Thread) -> None:
         """Register before starting so partial startup cannot forget a live writer."""
         with self._mutex:
+            # Recurring workers register each run. A supervised ticker stays: it can respawn.
+            self._writers = [t for t in self._writers
+                             if not isinstance(t, threading.Thread) or t.is_alive()]
             self._writers.append(thread)
             thread.start()
 

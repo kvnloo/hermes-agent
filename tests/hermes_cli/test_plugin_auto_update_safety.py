@@ -152,6 +152,7 @@ def test_a_gateway_whose_checkout_moved_waits_for_its_restart(tmp_path, monkeypa
     would hot-load new plugin code into the pre-update process (#168534), so the tick waits."""
     import gateway.code_skew as skew
     import gateway.run as gateway
+    from gateway import run_housekeeping_plugins
     import hermes_constants
     from hermes_cli import plugins_updates
 
@@ -160,8 +161,8 @@ def test_a_gateway_whose_checkout_moved_waits_for_its_restart(tmp_path, monkeypa
     monkeypatch.setattr(plugins_updates, "run_checks", lambda d, **_k: checks.append(d) or [])
     monkeypatch.setattr(skew, "_boot_fingerprint", "git:main:" + "1" * 40)
     monkeypatch.setattr(skew, "_fingerprint", lambda: "git:main:" + "2" * 40)
-    gateway._housekeeping_plugin_update_check()
+    run_housekeeping_plugins._housekeeping_plugin_update_check()
     assert checks == [] and not (tmp_path / "plugin-update-checks" / "last-run").exists()  # still due
     monkeypatch.setattr(skew, "_fingerprint", lambda: "git:main:" + "1" * 40)  # restarted onto it
-    gateway._housekeeping_plugin_update_check()
+    run_housekeeping_plugins._housekeeping_plugin_update_check()
     assert len(checks) == 1

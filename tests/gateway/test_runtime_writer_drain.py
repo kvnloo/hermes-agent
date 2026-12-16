@@ -1,9 +1,11 @@
 """Real startup threads retain runtime exclusion after a drain deadline."""
 import asyncio
+import gc
 import os
 import subprocess
 import sys
 import threading
+import weakref
 from types import SimpleNamespace
 
 import pytest
@@ -80,3 +82,19 @@ if claimed:
             assert not thread.is_alive()
         release_gateway_runtime_lock()
     assert contender() == 'CLAIMED True'
+
+
+def test_finished_writers_are_not_retained():
+    from gateway.runtime_ownership import ProfileOwnership
+
+    ownership = ProfileOwnership()
+    finished = threading.Thread(target=lambda: None)
+    ownership.start_writer(finished)
+    finished.join(5)
+    ref = weakref.ref(finished)
+    del finished
+    latest = threading.Thread(target=lambda: None)
+    ownership.start_writer(latest)
+    latest.join(5)
+    gc.collect()
+    assert ref() is None

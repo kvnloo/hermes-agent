@@ -4038,16 +4038,6 @@ def _housekeeping_curator(idle_fence=None) -> None:
     run_idle_jobs(idle_for_seconds=float("inf"), on_summary=lambda msg: logger.info("curator: %s", msg), fence=idle_fence)
 
 
-def _housekeeping_plugin_update_check() -> None:
-    """Plugin update-check cadence (plugins_cadence): due-gated, receipt-surfaced, auto-apply via the
-    manual update pipeline. Skipped (stays due) while the checkout moved under this gateway: an
-    applied update would hot-load new plugin code into the pre-update process (#168534)."""
-    from gateway.code_skew import detect_code_skew
-    from hermes_cli.plugins_cadence import maybe_run_gateway_check
-    if detect_code_skew() is None:
-        maybe_run_gateway_check(log=logger)
-
-
 def _launch_sessions_dir(config) -> Optional[tuple[Path, Path]]:
     """``(launch home, its configured transcript dir)``, or ``None`` when the gateway carries none.
 
@@ -4176,22 +4166,8 @@ def _start_gateway_housekeeping(
         housekeeping_media_caches, housekeeping_paste_sweep, housekeeping_settled_results,
         housekeeping_scratch_prune, maybe_post_auto_prune_prompt)
     from hermes_cli.plugins_idle_tasks import IdleTaskFence
-    plugin_worker = None
-
-    def check_profile_plugins() -> None:
-        if not stop_event.is_set():
-            _housekeeping_plugin_update_check()
-
-    check_plugins = profile_scoped_chore(runner, check_profile_plugins)
-
-    def schedule_plugin_check() -> None:
-        nonlocal plugin_worker
-        if stop_event.is_set() or (plugin_worker is not None and plugin_worker.is_alive()):
-            return
-        plugin_worker = threading.Thread(
-            target=copy_context().run, args=(_housekeeping_chore, "Plugin update check", check_plugins),
-            name="gateway-plugin-update-check", daemon=True)
-        plugin_worker.start()
+    from gateway.run_housekeeping_plugins import PluginCheckWorker
+    plugin_checks = PluginCheckWorker(stop_event, runner, _housekeeping_chore)
 
     chores: list[tuple[int, str, Any]] = [
         # Stamp first so any inline chore stalls the next heartbeat, not this one (#113372).
@@ -4221,7 +4197,7 @@ def _start_gateway_housekeeping(
             lambda _launch=_launch_sessions_dir(getattr(runner, "config", None)):
                 _housekeeping_state_db_maintenance(_launch))),
         # Due-gated per profile from tick one; network checks and re-pins must not stall heartbeats.
-        (1, "Schedule plugin update check", schedule_plugin_check),
+        (1, "Schedule plugin update check", plugin_checks.schedule),
         (1, "Deferred FTS retry tick", _housekeeping_deferred_fts_retry),
         (1, "Settled result compaction tick", housekeeping_settled_results),
         (1, "gateway housekeeping memory trim", _housekeeping_memory_trim),
@@ -4251,10 +4227,7 @@ def _start_gateway_housekeeping(
                 _housekeeping_chore(label, fn)
         wait_for_next_tick(stop_event, interval, queue_watch, _housekeeping_chore)
     idle_settled = idle_fence.close()
-    if plugin_worker is not None:
-        plugin_worker.join(timeout=4)
-        if plugin_worker.is_alive():
-            logger.warning("Plugin update check still running at gateway shutdown")
+    plugin_checks.drain()
     logger.info("Gateway housekeeping stopped (idle-task runs settled: %s)", idle_settled)
 
 
