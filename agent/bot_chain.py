@@ -83,6 +83,15 @@ def on_person_joined(agent: Any) -> None:
         _PERSON_JOINED[key] = time.monotonic()
 
 
+def on_turn_end(agent: Any) -> None:
+    """Drop a join this turn did not consume: it landed after the turn was seeded, so it has already
+    ended the chain and must not stop the next bot turn from counting."""
+    if getattr(agent, "_turn_origin", None):
+        return
+    with _LOCK:
+        _PERSON_JOINED.pop(_bound_key(agent), None)
+
+
 def on_turn_start(agent: Any, turn_author: Optional[dict], display_kind: Optional[str],
                   user_message: Any = None) -> None:
     """Set the hop this session's turn runs at. A bot-authored turn runs at the hop its envelope names

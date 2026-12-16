@@ -2,6 +2,7 @@
 (``agent/bot_chain.py``), keyed by the conversation through forks and compression."""
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -193,3 +194,24 @@ def test_a_latched_person_steer_is_not_reseeded_at_turn_start(bot_chain, monkeyp
 
     _turn(bot_chain, alpha, {"id": "bot:gamma", "name": "gamma", "is_bot": True, "hops": 1})
     assert "max_hops" in _send(bot_chain, alpha, "bot:delta", "again")[0]
+
+
+def test_a_mid_turn_join_does_not_uncap_the_next_bot_turn(bot_chain):
+    """A join folded after the turn was seeded is spent with that turn: a later bot turn still counts."""
+    from tests.agent.test_turn_user_intervened import _loop_agent, _mock_response, _run
+
+    agent = _loop_agent()
+
+    def bot_turn(hops, during=lambda: None):
+        def model_call(api_kwargs):
+            during()
+            return _mock_response(content="ok", finish_reason="stop")
+
+        author = {"id": "bot:beta", "name": "beta", "is_bot": True, "hops": hops}
+        run = agent.run_conversation
+        with patch.object(agent, "run_conversation", lambda text: run(text, turn_author=author)):
+            _run(agent, model_call)
+
+    bot_turn(1, during=lambda: bot_chain.on_person_joined(agent))
+    bot_turn(4)
+    assert "max_hops" in _send(bot_chain, agent, "bot:gamma", "ping")[0]
