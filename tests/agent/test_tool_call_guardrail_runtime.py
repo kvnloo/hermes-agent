@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from hermes_cli.stream_json import StreamJsonEmitter
 from run_agent import AIAgent
 
 
@@ -235,7 +236,7 @@ def test_config_enabled_hard_stop_concurrent_path_does_not_submit_blocked_calls_
     assert starts == [("c-allow", "web_search", allowed_args)]
     started_events = [event for event in progress_events if event[0] == "tool.started"]
     completed_events = [event for event in progress_events if event[0] == "tool.completed"]
-    assert started_events == [("tool.started", "web_search", allowed_args, {})]
+    assert started_events == [("tool.started", "web_search", allowed_args, {"tool_call_id": "c-allow"})]
     assert len(completed_events) == 1
     assert completed_events[0][1] == "web_search"
     assert completed_events[0][3]["tool_call_id"] == messages[1]["tool_call_id"]
@@ -633,3 +634,21 @@ def test_identical_failures_never_count_toward_the_same_tool_failure_halt(exact_
 
     assert out["final_response"] == "MODEL-ANSWERED", out.get("guardrail")
     assert dispatched == len(calls) - (1 if exact_failure == 5 else 2)
+
+
+@pytest.mark.parametrize("execute", ["_execute_tool_calls_sequential", "_execute_tool_calls_concurrent"])
+def test_same_name_calls_start_and_complete_under_their_persisted_ids(execute, capsys):
+    """A consumer pairs ``tool_use`` with ``tool_result`` by id, so both ends must carry the stored one."""
+    agent = _make_agent("web_search")
+    StreamJsonEmitter().attach(agent)
+    calls = [_mock_tool_call("web_search", json.dumps({"query": q}), f"c-{q}|fc_{q}") for q in ("a", "b")]
+    messages = []
+
+    with patch("tools.calls.handle_function_call", side_effect=lambda name, args, *a, **k: args["query"]):
+        getattr(agent, execute)(SimpleNamespace(content="", tool_calls=calls), messages, "task-1")
+
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    persisted = [m["tool_call_id"] for m in messages]
+    assert persisted == ["c-a", "c-b"]
+    for kind in ("tool_use", "tool_result"):
+        assert sorted(e.get("tool_call_id") or "" for e in events if e["type"] == kind) == persisted
