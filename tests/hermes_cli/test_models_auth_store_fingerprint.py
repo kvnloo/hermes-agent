@@ -83,3 +83,27 @@ def test_vendor_cli_file_keys_only_its_own_provider(commandcode_home, tmp_path):
 
     assert models._credential_fingerprint("anthropic") != anthropic_fp
     assert models._credential_fingerprint("commandcode") == commandcode_fp
+
+
+def test_own_cooldown_and_refresh_bookkeeping_keeps_the_fingerprint(commandcode_home):
+    """Writes made by the real pool and Nous refresh paths, not hand-listed field names."""
+    from agent.credential_pool import load_pool
+    from hermes_cli.auth import _save_active_provider_state
+    from hermes_cli.auth_nous import _apply_nous_refreshed_tokens
+    models = commandcode_home
+
+    pool = load_pool("commandcode")
+    pool.select()
+    pool_fp = models._credential_fingerprint("commandcode")
+    pool.mark_exhausted_and_rotate(status_code=429, error_context={}, failure_reason="rate_limit")
+
+    state = {"client_id": "fake-client"}
+    fingerprints = []
+    for token, horizon in (("fake-a", 2_000_000), ("fake-b", 3_000_000)):
+        refreshed = {"access_token": token, "expires_in": 900, "refresh_token_expires_in": horizon}
+        _apply_nous_refreshed_tokens(state, refreshed, "fake-refresh")
+        _save_active_provider_state("nous", state)
+        fingerprints.append(models._credential_fingerprint("nous"))
+
+    assert models._credential_fingerprint("commandcode") == pool_fp
+    assert fingerprints[0] == fingerprints[1]

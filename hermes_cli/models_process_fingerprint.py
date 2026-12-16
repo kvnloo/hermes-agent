@@ -18,7 +18,8 @@ _VOLATILE_AUTH_FIELDS = frozenset({
     "updated_at", "request_count", "model_cooldowns",
     "last_status", "last_status_at", "last_error_code", "last_error_reason", "last_error_message",
     "last_error_reset_at", "status_cleared_at",
-    "refresh_token", "expires_at", "expires_at_ms", "expires_in", "obtained_at", "last_refresh",
+    "failure_reason", "cooldown_kind", "transient_strikes", "transient_at", "model_cooldown_kinds",
+    "refresh_token", "refresh_expires_at", "expires_at", "expires_at_ms", "expires_in", "obtained_at", "last_refresh",
     "agent_key", "agent_key_expires_at", "agent_key_expires_in", "agent_key_id",
     "agent_key_obtained_at", "agent_key_reused", "scope", "inference_base_url", "id_token",
 })
