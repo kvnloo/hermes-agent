@@ -141,3 +141,27 @@ def test_a_rung_that_resolves_but_cannot_build_is_skipped_for_the_next(
 def test_without_a_usable_fallback_the_primary_client_error_still_surfaces(broken_process_provider):
     with pytest.raises(RuntimeError, match="directsdk"):
         _agent(broken_process_provider, None)
+
+
+@pytest.mark.parametrize("hook, exc_type, falls_back", [
+    ("build_client_kwargs_extras", ValueError, False),
+    ("build_client_kwargs_extras", PermissionError, False),
+    # A CLI that is not executable is a broken primary, not a policy decision.
+    ("create_client", PermissionError, True),
+])
+def test_only_a_provider_policy_rejection_keeps_init_off_the_fallback(
+        broken_process_provider, fallback_url, hook, exc_type, falls_back):
+    def refuse(self, **kwargs):
+        raise exc_type("primary refused")
+
+    profile_type = type("_Refusing", (ProviderProfile,), {hook: refuse})
+    _providers.register_provider(profile_type(
+        name=broken_process_provider, auth_type="external_process", base_url="process://directsdk-test"))
+    chain = [{"provider": "custom", "model": "fallback-model", "base_url": fallback_url + "/v1",
+              "api_key": "fb-key", "api_mode": "chat_completions"}]
+
+    if falls_back:
+        assert _agent(broken_process_provider, chain).model == "fallback-model"
+    else:
+        with pytest.raises(RuntimeError, match="primary refused"):
+            _agent(broken_process_provider, chain)

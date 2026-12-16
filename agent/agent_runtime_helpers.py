@@ -1493,19 +1493,14 @@ def create_openai_client(agent, client_kwargs: dict, *, reason: str, shared: boo
         client_kwargs["base_url"] = _to_openai_base_url(client_kwargs["base_url"])
     try:
         from providers import get_provider_profile
-
         profile = get_provider_profile(getattr(agent, "provider", ""))
         if profile is not None:
-            for key, value in profile.build_client_kwargs_extras(
-                base_url=client_kwargs.get("base_url", "")
-            ).items():
-                if key == "http_client":
-                    client_kwargs[key] = value
-                else:
-                    client_kwargs.setdefault(key, value)
-    except (ValueError, PermissionError):
-        raise
-    except Exception:
+            extras = profile.build_client_kwargs_extras(base_url=client_kwargs.get("base_url", ""))
+            client_kwargs.update({k: v for k, v in extras.items() if k == "http_client" or k not in client_kwargs})
+    except Exception as exc:
+        if isinstance(exc, (ValueError, PermissionError)):
+            vars(exc)["provider_policy_rejection"] = True  # so init does not fall back
+            raise
         _ra().logger.debug("Provider client-kwargs hook skipped", exc_info=True)
     # The MoA virtual provider has no OpenAI wire endpoint; the facade *is* the client. Rebuild the
     # facade, never a native client (TypeError; relay re-wire).
