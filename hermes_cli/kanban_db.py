@@ -3127,9 +3127,15 @@ def edit_task(
     return True
 
 
+def _matches_ready_snapshot(row, snapshot):
+    return snapshot is None or (row["status"] == "ready" and row["claim_lock"] is None
+                                and (row["assignee"], row["current_run_id"]) == snapshot)
+
+
 def block_task(
     conn: sqlite3.Connection, task_id: str, *, reason: Optional[str] = None,
     kind: Optional[str] = None, expected_run_id: Optional[int] = None,
+    ready_snapshot: Optional[tuple[Optional[str], Optional[int]]] = None,
 ) -> bool:
     """``running``/``ready`` -> ``blocked`` (or ``todo`` / ``triage``, see
     :func:`_route_block`). ``kind='dependency'`` with no incomplete parent is
@@ -3149,17 +3155,12 @@ def block_task(
         raise ValueError(f"block kind must be one of {sorted(VALID_BLOCK_KINDS)} or None")
     with write_txn(conn):
         cur_row = conn.execute(
-            "SELECT status, block_kind, block_recurrences FROM tasks WHERE id = ?", (task_id,),
+            "SELECT status, block_kind, block_recurrences, claim_lock, assignee, current_run_id FROM tasks WHERE id = ?", (task_id,),
         ).fetchone()
-        if cur_row is None:
+        if cur_row is None or not _matches_ready_snapshot(cur_row, ready_snapshot):
             return False
-        # The breaker (``_record_task_failure``) parks cards ``blocked`` with no
-        # ``block_kind`` and no ``blocked`` event -- the policy is the
-        # supervisor's, not the kernel's -- but the transition guard below only
-        # matches running/ready, so that policy could never be attached later
-        # (#117363). Classify in place; never re-type or flap status. A caller
-        # asserting run ownership (``expected_run_id``) cannot own a parked
-        # card -- its run is over -- so it is refused like any stale worker.
+        # Classify an untyped breaker block in place (#117363). A stale
+        # worker cannot assert ownership of an already closed run.
         if cur_row["status"] == "blocked":
             if kind is None or expected_run_id is not None or _row_get(cur_row, "block_kind") is not None:
                 return False
@@ -3308,10 +3309,7 @@ def request_review(
             ).fetchone()
             if trow is None:
                 return _ret(False, "task not found")
-            if ready_snapshot is not None and (
-                trow["status"] != "ready" or trow["claim_lock"] is not None
-                or (trow["assignee"], trow["current_run_id"]) != ready_snapshot
-            ):
+            if not _matches_ready_snapshot(trow, ready_snapshot):
                 return _ret(False, "ready task changed since the review handoff was selected")
             # Refuse to clear a live worker's claim without proof of ownership
             # (expected_run_id) or an explicit human override (force=True);

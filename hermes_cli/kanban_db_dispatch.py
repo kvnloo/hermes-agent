@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 from hermes_cli import kanban_seat_breaker as _seat_breaker
 from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
+from hermes_cli import kanban_db_pr_state as _pr
 from hermes_cli.kanban_db_pr_state import resolve_pr
 
 if TYPE_CHECKING:
@@ -1602,7 +1603,8 @@ def check_respawn_guard(
     (quota/auth pattern; the breaker still trips eventually), then for the
     ready lane only ``"recent_success"`` (completed run within the window, unless
     a re-queue event arrived after it — a deliberate re-run), then ``"pr_review"``
-    for an open PR or ``"active_pr"`` if its state is unknown. A deliberate
+    for an open PR or ``"active_pr"`` if its state is unknown. After a timeout,
+    either needs independent scope verification (``"pr_partial_review"``). A deliberate
     handoff wins; terminal PRs don't guard. The review lane skips these last
     checks. Stale / dead claim locks are handled by the reclaim passes.
     """
@@ -1698,17 +1700,7 @@ def check_respawn_guard(
             conn, "task_events", task_id, max(t for t, _, _ in refs),
             "AND kind IN ('assigned', 'changes_requested', 'review_reopened')", cols=", kind, payload", strict=True)):
         return None
-    opened, unknown = [], False
-    for _, url, author in refs:
-        state, login = resolve_pr(url)
-        if state == "OPEN":
-            opened.append((url, author, login))
-        unknown |= state is None
-    if opened:
-        if open_prs is not None:
-            open_prs.extend(opened)
-        return "pr_review"
-    return "active_pr" if unknown else None
+    return _pr.review_guard(refs, latest_outcome, resolve_pr, open_prs)
 
 
 _GUARD_TIME_COLS = {"task_runs": "ended_at", "task_events": "created_at", "task_comments": "created_at"}
@@ -2177,40 +2169,19 @@ def _dispatch_lane_task(
             return False
     open_prs: list[tuple[str, str, Optional[str]]] = []
     guard_reason = check_respawn_guard(conn, task_id, lane=lane, open_prs=open_prs)
-    if guard_reason == "pr_review":
-        from hermes_cli.profiles import list_profiles
-
-        # Profiles may share a GitHub account. Exclude both board-side actors
-        # and any profile named for the GitHub login.
-        excluded = {assignee.casefold()}
-        excluded.update(name.casefold() for _, author, login in open_prs
-                        for name in (author, login) if name)
-        last_worker = conn.execute(
-            "SELECT profile FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1", (task_id,),
-        ).fetchone()
-        if last_worker and last_worker[0]:
-            excluded.add(last_worker[0].casefold())
-        reviewer = next((p.name for p in list_profiles(lazy_skill_count=True)
-                         if p.name.casefold() not in excluded
-                         and (profile_exists is None or profile_exists(p.name))), None)
-        if reviewer and (dry_run or _kb.request_review(
-                conn, task_id, reviewer=reviewer,
-                ready_snapshot=(assignee, row["current_run_id"]),
-                summary="Review open PR: " + ", ".join(dict.fromkeys(url for url, _, _ in open_prs)))):
+    if guard_reason in ("pr_review", "pr_partial_review"):
+        guard_reason = _pr.handoff(
+            conn, task_id, assignee, row["current_run_id"], open_prs, profile_exists,
+            partial=guard_reason == "pr_partial_review", dry_run=dry_run,
+        )
+        if guard_reason is None:
             return False
-        guard_reason = "pr_review_needs_reviewer" if reviewer is None else "pr_review_retry"
     if guard_reason is not None:
         result.respawn_guarded.append((task_id, guard_reason))
-        # Event so ``hermes kanban tail`` shows why the task looks stuck.
-        # Honour kanban.default_assignee: when the dispatcher hits an unassigned ready task and an
-        # operator-configured fallback exists, persist the assignment and proceed. This removes the
-        # dashboard footgun where a task created without an assignee parks in 'ready' forever even though
-        # the operator's intent ("default") was perfectly clear (#27145). Mutating the row (not just the
-        # in-memory view) keeps diagnostics and the board state consistent: the task is now legitimately
-        # owned by ``kanban.default_assignee``, not "unassigned but secretly routed".
         if not dry_run:
             with _kb.write_txn(conn):
-                _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+                if not _pr.repeated_hold(conn, task_id, guard_reason):
+                    _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
         return False
 
     def _count_spawn(name: str) -> None:
