@@ -1833,14 +1833,7 @@ DEFAULT_CONFIG = {
         # Poll and deliver Kanban subscriptions from this gateway. Disable on profiles that do
         # not own notification subscriptions to avoid an idle five-second board probe.
         "notify_in_gateway": True,
-        # SQLite durability for kanban.db: "full" (default) fsyncs before each
-        # checkpoint, narrowing the crash window that can leave a torn page header.
-        # "normal" is what SQLite recommends on WAL: an OS crash cannot corrupt the
-        # file, but the last transactions since the previous checkpoint can be lost.
-        # "off" is fastest and only for scratch boards. Hosts that run many profiles
-        # against one board see per-commit latency drop sharply on "normal"
-        # (measured, 8 concurrent writers: 2452 ms worst commit at full vs 37 ms).
-        "sqlite_sync": "full",
+        "sqlite_sync": "full",  # kanban.db synchronous: full|extra|normal|off (macOS: >= full)
         # Run the dispatcher inside the gateway process (~300µs per idle tick). False only if you
         # run it as a separate unit or don't want the gateway spawning workers.
         "dispatch_in_gateway": True,
@@ -1859,8 +1852,7 @@ DEFAULT_CONFIG = {
         # Profile for the root/orchestration task after Triage decomposition; "" = default profile.
         # Does not control the decomposer LLM path (see auxiliary.kanban_decomposer).
         "orchestrator_profile": "",
-        # Assignee when the orchestrator can't match one to an installed profile; "" = default
-        # profile. A task never ends up with assignee=None.
+        # Assignee when the orchestrator matches no installed profile; "" = default. Never None.
         "default_assignee": "",
         # Global cap: positive int = the HOST never has more than N tasks 'running' across all
         # boards and both dispatch lanes. None = ~MemTotal / 512 MiB clamped to [2, 8]; where

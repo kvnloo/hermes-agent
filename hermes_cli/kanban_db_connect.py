@@ -21,6 +21,7 @@ from dataclasses import field
 from agent.deadline import poll_until
 from hermes_cli.sqlite_util import add_column_if_missing as _add_column_if_missing
 from pathlib import Path
+from sqlite_support import _apply_synchronous_pragma, resolve_synchronous_level
 from typing import Any
 from typing import Optional
 
@@ -37,8 +38,8 @@ _INIT_LOCK = threading.RLock()
 _SQLITE_HEADER = b"SQLite format 3\x00"
 DEFAULT_BUSY_TIMEOUT_MS = 120_000
 
-# ``kanban.sqlite_sync`` accepts these; anything else falls back to ``full``.
-_SQLITE_SYNC_MODES = ("full", "extra", "normal", "off")
+# Indexed by the PRAGMA synchronous integer.
+_SQLITE_SYNC_NAMES = ("OFF", "NORMAL", "FULL", "EXTRA")
 
 
 def _sqlite_sync_mode() -> str:
@@ -57,10 +58,10 @@ def _sqlite_sync_mode() -> str:
         from hermes_cli.config import load_config_readonly
 
         raw = (load_config_readonly().get("kanban") or {}).get("sqlite_sync", "full")
-    except Exception:
+    except Exception:  # health: allow BLE001 -- a config read failure must never stop the board opening
         return "FULL"
-    mode = str(raw).strip().lower()
-    return mode.upper() if mode in _SQLITE_SYNC_MODES else "FULL"
+    level = resolve_synchronous_level(raw)  # unquoted YAML ``off`` arrives as False
+    return "FULL" if level is None else _SQLITE_SYNC_NAMES[level]
 
 # Cap on ``<db>.corrupt.<hash>.bak`` quarantines per board: content-addressing
 # dedupes identical bytes, but mutating corruption mints a new fingerprint each
@@ -694,8 +695,9 @@ def _open_configured(path: Path, under_lock) -> tuple[sqlite3.Connection, Any]:
             # that can leave a b-tree page header torn. Hosts running many
             # profiles against one board can trade that window for throughput
             # with ``kanban.sqlite_sync`` (measured, 8 concurrent writers, worst
-            # single commit: 2452 ms at FULL vs 37 ms at NORMAL).
-            conn.execute(f"PRAGMA synchronous={_sqlite_sync_mode()}")
+            # single commit: 2452 ms at FULL vs 37 ms at NORMAL). macOS keeps the FULL floor.
+            conn.execute("PRAGMA synchronous=FULL")
+            _apply_synchronous_pragma(conn, _sqlite_sync_mode(), db_label=f"kanban.db ({path.name})")
             conn.execute("PRAGMA wal_autocheckpoint=100")
             # Bound the WAL file: the periodic explicit checkpoint is PASSIVE
             # (never truncates), so SQLite trims -wal to this limit on the
