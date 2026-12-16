@@ -186,8 +186,10 @@ def _git_args_then(flag: str) -> str:
     git_options' `_GIT_WORD`, so a quoted or substituted argument (`"$(git merge-base HEAD main)"`,
     `` `...` ``, `-e 'a;b'`) is one word. Each word is atomic and stops at one ending in `git`, whose
     own search covers the rest, so a long or repeated argument run is scanned once (no nested-quantifier
-    backtracking); an operand that merely ends in `git` (`origin/foo.git --hard`) is missed by design."""
-    return rf'(?>[^\S\n]+(?!{flag}){_GIT_WORD})*+[^\S\n]+{flag}'
+    backtracking); an operand that merely ends in `git` (`origin/foo.git --hard`) is missed by design.
+    A redirection's `&`/`|` (`2>&1`, `&>`, `>|`) stays in its word, as in `_GIT_PUSH_ARGS`."""
+    word = rf'(?:{_GIT_WORD}|(?<=[<>])&|(?<![<>])&(?=>)|(?<=>)\|)++'
+    return rf'(?>[^\S\n]+(?!{flag}){word})*+[^\S\n]+{flag}'
 
 
 HARDLINE_PATTERNS = [

@@ -29,6 +29,10 @@ from approval.gate import detect_dangerous_command
         'git reset "$(git merge-base HEAD main)" --hard',
         "git reset `git rev-parse HEAD` --hard",
         "git clean -e 'a;b' -f",
+        "git reset -q 2>&1 --hard",
+        "git reset &>/dev/null --hard",
+        "git reset >| reset.log --hard",
+        "git clean -d >&2 -f",
     ],
 )
 def test_destructive_flag_after_other_arguments_is_flagged(cmd):
@@ -44,6 +48,9 @@ def test_destructive_flag_after_other_arguments_is_flagged(cmd):
         "git reset HEAD file.txt",
         "git reset -q && echo --hard",
         "git reset -q; ls --hard",
+        "git reset -q 2>&1 | grep -e --hard",
+        "git clean -d 2>&1 && rm -f x",
+        "git clean -n |& grep -f patterns.txt",
         "git clean -n",
         "git clean -d -n",
         "git clean --dry-run",
@@ -59,7 +66,7 @@ def test_safe_reset_and_clean_are_not_flagged(cmd):
     assert not detect_dangerous_command(cmd)[0], cmd
 
 
-@pytest.mark.parametrize("unit", ["-q ", "HEAD ", "git reset ", "git clean ", "a/git -d ", "'a' ", "$(x) ", "$( "])
+@pytest.mark.parametrize("unit", ["-q ", "HEAD ", "git reset ", "git clean ", "a/git -d ", "'a' ", "$(x) ", "$( ", ">&", "2>&1 ", "&>x ", ">| "])
 def test_a_long_argument_run_is_scanned_linearly(unit):
     """The argument scan is atomic and stops at a `git` word, so neither a long run nor a repeated
     subcommand re-scans the rest. The detector's parser budget refuses huge commands before the
