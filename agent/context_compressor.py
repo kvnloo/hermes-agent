@@ -668,7 +668,8 @@ def _classify_summary_failure(e: Exception, verdict: ClassifiedError) -> _Summar
         # _validate_llm_response, and Gemini's prompt block of the summary request (once empty content).
         empty_content=getattr(e, "code", None) == "gemini_prompt_blocked" or (isinstance(e, RuntimeError) and any(
             m in err for m in (
-                "empty content", "refusal content", "llm returned none response", "llm returned invalid response",
+                "empty content", "refusal content", "attempted tool calls", "llm returned none response",
+                "llm returned invalid response",
             )
         )),
         # Truncated summary: one main-model retry, then ABORT preserving the session.
@@ -3561,13 +3562,13 @@ Summary generation was unavailable, so this is a best-effort deterministic fallb
         # and making the model forget the in-progress task (#11978, #11914). Treat empty content as a
         # failure so it routes through the same main-model fallback + cooldown machinery as a transport
         # error, rather than replacing real context with an empty summary.
+        finish_reason = _response_finish_reason(response)
+        if response_attempted_tool_calls(response, finish_reason):
+            raise RuntimeError(f"Context compression LLM attempted tool calls instead of summarizing {where}")
         if not content.strip():
             raise RuntimeError(f"Context compression LLM returned empty content {where}")
         if _is_refusal_response(response, content):
             raise RuntimeError(f"Context compression LLM returned refusal content {where}")
-        finish_reason = _response_finish_reason(response)
-        if response_attempted_tool_calls(response, finish_reason):
-            raise RuntimeError(f"Context compression LLM attempted tool calls instead of summarizing {where}")
         # A length stop means the summary text is PARTIAL; persisting it truncates memory (#pi7048).
         if finish_reason == "length":
             raise RuntimeError(

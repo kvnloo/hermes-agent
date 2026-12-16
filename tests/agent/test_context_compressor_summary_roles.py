@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from agent.context_compressor import ContextCompressor
 
 
@@ -80,4 +82,18 @@ class TestSummaryRequestRoles:
         with patch("agent.context_compressor.call_llm", return_value=bad_resp):
             assert compressor._generate_summary(turns) is None
         assert compressor._last_summary_error is not None
+        assert "tool calls" in compressor._last_summary_error
+
+    @pytest.mark.parametrize("text", ["", "Let me check that:"], ids=["tool-call-only", "narration"])
+    def test_tool_call_reply_aborts_compaction_and_keeps_every_turn(self, text):
+        """A rejected tool-call reply must not fall through to the destructive static fallback (#160985)."""
+        compressor = ContextCompressor(
+            model="test/model", quiet_mode=True, protect_first_n=1, protect_last_n=1, config_context_length=100_000,
+        )
+        reply = self._resp(text=text)
+        reply.choices[0].finish_reason = "tool_calls"
+        reply.choices[0].message.tool_calls = [{"id": "tc1", "function": {"name": "memory", "arguments": "{}"}}]
+        messages = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"turn {i} " * 2000} for i in range(30)]
+        with patch("agent.context_compressor.call_llm", return_value=reply):
+            assert compressor.compress(messages, force=True) == messages
         assert "tool calls" in compressor._last_summary_error
