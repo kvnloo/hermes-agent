@@ -1,7 +1,7 @@
 """Exact operator controls for canonical hosted attempts, never legacy replay."""
 from gateway import hosted_room_driver as tasks
 from persistence.core.errors import AuthorityRefusal
-from tui_gateway.hosted_room_driver import HostedRoomBinding, discarded_receipt
+from tui_gateway.hosted_room_driver import HostedRoomBinding, HostedRoomRuntime, discarded_receipt
 from tui_gateway.hosted_room_prepare_stall import RETRY_TASK_PREFIX
 from tui_gateway.hosted_room_service import attempt_action, task_member_id
 
@@ -9,6 +9,8 @@ _GRANT_ERRORS = frozenset({'invalid_room_grant', 'room_reauthorization_required'
 
 
 class HostedControls:
+    runtime: HostedRoomRuntime
+
     def _control_task(self, room_id, member_id, task_id, execution_generation):
         if (type(execution_generation) is not int or execution_generation < 1
                 or not isinstance(member_id, str) or not member_id
@@ -102,7 +104,11 @@ class HostedControls:
             self._local_retry_probe(room_id, member_id, task_id, execution_generation)
             candidate, candidate_binding = self._control_task(room_id, member_id, task_id, execution_generation)
             if candidate['status'] == 'deferred':
-                recovered = self.runtime._inspect_recovery_session(candidate_binding, candidate).terminal
+                # Best effort: an unreadable session (e.g. its home is gone) must not block Retry.
+                try:
+                    recovered = self.runtime._inspect_recovery_session(candidate_binding, candidate).terminal
+                except (RuntimeError, ValueError, OSError) as exc:
+                    self.runtime._record_error(f'task {task_id} retry found no saved attempt: {exc}')
         with self._policy_lock:
             task, binding = self._control_task(room_id, member_id, task_id, execution_generation)
             # Unknown is not non-admission. Never advance its hosted generation

@@ -81,3 +81,43 @@ def test_unknown_discard_is_exact_and_never_requeues(tmp_path, monkeypatch):
         assert len(calls) == 1
         with pytest.raises(AuthorityRefusal):
             service.discard_room_task(**{**args, 'execution_generation': 1})
+
+
+def test_retry_requeues_when_the_saved_session_cannot_be_read(tmp_path, monkeypatch):
+    from gateway.session_hosted_service import CanonicalHostedRoomService
+    from gateway import hosted_room_driver as tasks
+    from gateway.hosted_rooms import local_authority_gateway_id
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path))
+    with open_persistence(profile_scope(home=tmp_path)) as db:
+        authority = SimpleNamespace(db=db, persistence=storage_handle(tmp_path), profile_id=str(tmp_path),
+                                    epoch=db.runtime.begin_epoch(instance_id='test'))
+        service = CanonicalHostedRoomService(authority, None)
+        service.insert_room(room_id='room', name='Room', owner='alice', members=[
+            {'member_id': 'one', 'profile': 'default', 'handle': 'one'},
+            {'member_id': 'two', 'profile': 'other', 'handle': 'two'}])
+        identity = HostedTaskIdentity('room', 'task', 'thread', 'turn')
+        tasks.admit_task(db, identity, placement='profile', clock=time.time, payload={
+            'target_profile': 'default', 'target_member_id': 'one', 'source_event_seq': 1, 'prompt': 'frozen'})
+        lease = tasks.acquire_lease(db, placement='profile', room_id='room',
+                                    gateway_id=local_authority_gateway_id(), authority_epoch=1,
+                                    process_generation='test', ttl_seconds=30, clock=time.time)
+        tasks.start_task(db, identity, lease, placement='profile', expected_cancel_generation=0, clock=time.time)
+        later = time.time() + 31
+        monkeypatch.setattr(service.runtime, 'clock', lambda: later)
+        recovered = service.runtime._ensure_lease(service.bindings()[0])
+        tasks.recover_room(db, recovered, placement='profile', clock=lambda: later)
+        tasks.defer_indeterminate_task(db, identity, recovered, placement='profile',
+            expected_execution_generation=1, expected_cancel_generation=0,
+            reason='test-deferred', clock=lambda: later)
+        rpc = SimpleNamespace(ref=SimpleNamespace(session_id='session'),
+                              info=lambda **kw: {'status': 'idle', 'active': False})
+        monkeypatch.setattr(service, '_resolve_member_transport', lambda *args: rpc)
+
+        def unreadable(*args):
+            raise OSError('session store unreadable')
+
+        monkeypatch.setattr(service.runtime, '_inspect_recovery_session', unreadable)
+        retried = service.retry_room_task(
+            'room', task_id='task', member_id='one', execution_generation=1)
+        assert retried['status'] == 'queued'
+        assert retried['execution_generation'] == 1
