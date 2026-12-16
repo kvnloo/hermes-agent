@@ -620,7 +620,8 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
         """True when a running turn took ``text``. Takes the turn the way ``_claim_turn_or_queue`` does,
         but never queues: a queued prompt is not steering, so the client is told to send it itself."""
         with state.runtime_lock:
-            if not state.is_running:
+            # A stopped turn stays ``is_running`` while it unwinds; it will not answer new text.
+            if not state.is_running or (state.cancel_event and state.cancel_event.is_set()):
                 return False
             agent = state.agent
             try:
@@ -830,8 +831,9 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
                 state.current_prompt_text = user_text or "[Image attachment]"
                 return None
             # Redirect steers a live turn; a state-mutating command (command_op) has none.
-            if state.is_running and text_only and isinstance(user_content, str) and hasattr(state.agent, "redirect") and (
-                getattr(state.agent, "_supports_active_turn_redirect", False) is True
+            stopped = bool(state.cancel_event and state.cancel_event.is_set())
+            if state.is_running and not stopped and text_only and isinstance(user_content, str) and (
+                getattr(state.agent, "_supports_active_turn_redirect", False) is True and hasattr(state.agent, "redirect")
             ):
                 try:
                     if state.agent.redirect(user_content):

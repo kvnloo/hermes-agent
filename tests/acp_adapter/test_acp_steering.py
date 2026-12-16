@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import acp
 import pytest
+from acp.schema import TextContentBlock
 
 from acp_adapter.gateway_server import GatewayACPAgent
 from acp_adapter.server import HermesACPAgent
@@ -166,6 +167,18 @@ async def test_an_unknown_session_and_unknown_methods_are_errors():
     with pytest.raises(acp.RequestError) as caught:
         await server.ext_method("session/other", _params())
     assert caught.value.code == -32601
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_turn_still_unwinding_takes_neither_guidance_nor_the_follow_up_prompt():
+    """``cancel()`` leaves ``is_running`` set until the turn unwinds; text accepted then gets no reply."""
+    agent = _TurnAgent()
+    server, state = _standalone(agent, running=True)
+    await server.cancel(state.session_id)
+    assert await server.ext_method("session/steering", _params(session_id=state.session_id)) == PROMPT_REQUIRED
+    await server.prompt([TextContentBlock(type="text", text="use pytest")], state.session_id)
+    assert agent.redirected == [] and agent.steered == []
+    assert state.queued_prompts == ["use pytest"]
 
 
 class _WatchedLock:
