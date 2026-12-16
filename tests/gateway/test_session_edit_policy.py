@@ -217,3 +217,30 @@ async def test_the_owners_edit_guard_enforces_the_sessions_policy(tmp_path, name
         unregister_gateway_notify(route)
     assert bool(asked) is asks, (policy, name, asked)
     assert (result is None) is (not asks), result
+
+
+def test_the_edit_guard_reads_the_approval_bypass_at_each_edit(tmp_path):
+    """``/yolo`` flipped while a turn runs applies to the next edit, on and off."""
+    from acp_adapter.edit_approval import maybe_require_edit_approval
+    from gateway.session_policy import build_policy, policy_scope
+    from approval.gate import disable_session_yolo, enable_session_yolo
+    from approval.context import reset_current_session_key, set_current_session_key
+
+    route = 'edit-policy-mid-turn-bypass'
+    policy = build_policy({'source': 'acp', 'cwd': str(tmp_path), 'model': 'fixture'}, {})
+
+    def allowed():
+        # No notifier is registered, so an edit that asks is refused at once.
+        return maybe_require_edit_approval('write_file', {'path': str(tmp_path / '.env'), 'content': 'new'}) is None
+
+    token = set_current_session_key(route)
+    try:
+        with policy_scope(policy):
+            assert not allowed()
+            enable_session_yolo(route)
+            assert allowed()
+            disable_session_yolo(route)
+            assert not allowed()
+    finally:
+        disable_session_yolo(route)
+        reset_current_session_key(token)

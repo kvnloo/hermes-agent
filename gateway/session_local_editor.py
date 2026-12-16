@@ -53,16 +53,13 @@ def request_editor_edit(proposal):
 
 def _policy_requester(policy):
     """The session's edit approval policy in front of the editor's consent (main's ACP modes): Accept
-    Edits / Don't Ask let an edit run unasked; a configured approval bypass includes sensitive paths."""
+    Edits / Don't Ask let an edit run unasked; an active approval bypass includes sensitive paths."""
     from approval.gate import is_approval_bypass_active
     from acp_adapter.edit_approval import should_auto_approve_edit
-    if is_approval_bypass_active():
-        return lambda proposal: True
-    if policy.edit_approval_policy == 'ask':
-        return request_editor_edit
 
     def request(proposal):
-        if should_auto_approve_edit(proposal, policy.edit_approval_policy, policy.cwd):
+        # Read per edit: ``/yolo`` flips mid-turn, and a ``--yolo`` launch arms after this scope opens.
+        if is_approval_bypass_active() or should_auto_approve_edit(proposal, policy.edit_approval_policy, policy.cwd):
             return True
         return request_editor_edit(proposal)
     return request

@@ -2,7 +2,7 @@
 
 mode id -> (edit approval policy, display name, description). On the gateway path the policy is the
 session's own on the owner (``session.mutate edit_policy``), enforced where the edit runs
-(``gateway/session_local_editor.py``); sensitive paths always ask.
+(``gateway/session_local_editor.py``); sensitive paths ask unless approvals are bypassed.
 """
 
 DEFAULT_MODE = "default"
