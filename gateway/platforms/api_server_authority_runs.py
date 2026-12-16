@@ -77,18 +77,19 @@ def run_projection(adapter, run_id):
     result = saved.get('result', {}) if saved else {}
     terminal_fields = {}
     if row['status'] == 'terminal':
-        if result.get('interrupted') or row['outcome'] == 'interrupted':
-            status = 'cancelled'
-        elif result.get('failed') or result.get('error'):
-            status = 'failed'
-        elif row['outcome'] == 'completed' and saved:
-            # The run SSE's own mapper: a `partial` or `completed: false` turn (iteration
-            # budget, truncation) settles with outcome `completed` but is a failed run there,
-            # so polling must not report `completed` for the same receipt.
+        interrupted = result.get('interrupted') or row['outcome'] == 'interrupted'
+        if saved:
+            # The run SSE's own mapper, for every settled turn: a `partial` or `completed: false`
+            # turn (iteration budget, truncation) settles with outcome `completed` but is a failed
+            # run there, and stopped or failed turns carry the same flags on a poll.
             from gateway.platforms.api_server_runs import terminal_run_status
-            status, fields = terminal_run_status(result)
+            status, fields = terminal_run_status({
+                **result, 'interrupted': interrupted,
+                'failed': result.get('failed') or result.get('error') or row['outcome'] == 'failed'})
             terminal_fields = {key: fields[key]
                                for key in ('completed', 'partial', 'interrupted', 'turn_exit_reason') if key in fields}
+        elif interrupted:
+            status = 'cancelled'
     pending, progress = [], {}
     live = authority.sessions.get(row['target_session_id'])
     if live is not None and row['status'] == 'started':

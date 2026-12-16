@@ -1,4 +1,4 @@
-"""Poll the final response after a turn exhausts its iteration budget."""
+"""Poll the final response and terminal flags of a turn that did not finish."""
 
 import pytest
 from aiohttp import web
@@ -11,7 +11,12 @@ from gateway.session_results import finish_result
 
 
 @pytest.mark.asyncio
-async def test_polling_reports_the_reason_for_a_max_iteration_handoff(api, owner, monkeypatch):
+@pytest.mark.parametrize('flags, status', [
+    ({'turn_exit_reason': 'max_iterations_reached(8/8)'}, 'failed'),
+    ({'interrupted': True, 'turn_exit_reason': 'interrupted_by_user'}, 'cancelled'),
+    ({'failed': True, 'error': 'HTTP 401', 'turn_exit_reason': 'provider_error'}, 'failed'),
+])
+async def test_polling_reports_how_an_unfinished_turn_ended(api, owner, monkeypatch, flags, status):
     async def no_execution(*args, **kwargs):
         pass
 
@@ -31,7 +36,7 @@ async def test_polling_reports_the_reason_for_a_max_iteration_handoff(api, owner
             'completed': False,
             'partial': False,
             'interrupted': False,
-            'turn_exit_reason': 'max_iterations_reached(8/8)',
+            **flags,
         }
         finish_result(authority_persistence(owner), epoch=owner.epoch, row=row, outcome='completed',
                       response=handoff['final_response'], result={'result': handoff, 'usage': {}})
@@ -39,9 +44,9 @@ async def test_polling_reports_the_reason_for_a_max_iteration_handoff(api, owner
         assert response.status == 200, await response.text()
         polled = await response.json()
 
-    assert polled['status'] == 'failed'
+    assert polled['status'] == status
     assert polled['output'] == handoff['final_response']
     assert polled['completed'] is False
     assert polled['partial'] is False
-    assert polled['interrupted'] is False
+    assert polled['interrupted'] is flags.get('interrupted', False)
     assert polled['turn_exit_reason'] == handoff['turn_exit_reason']
