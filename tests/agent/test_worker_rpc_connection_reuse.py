@@ -143,6 +143,42 @@ def test_adoption_redials_a_refused_owner_with_a_new_ticket_before_sending(owner
         rpc.close()
 
 
+@pytest.mark.parametrize('gap', ['socket_gone_before_ticket', 'hung_up_mid_handshake'])
+def test_adoption_redials_an_owner_that_exits_after_discovery(owner, tmp_path, monkeypatch, gap):
+    from agent import runtime_session_store as store
+    from hermes_cli import gateway_client
+    from websockets.sync import client
+    connect, ticket, attempts = client.connect, gateway_client._session_ticket, []
+
+    def exiting_ticket(*args, **kwargs):
+        if gap == 'socket_gone_before_ticket' and not attempts:
+            attempts.append(gap)
+            raise FileNotFoundError('control socket unlinked')
+        return ticket(*args, **kwargs)
+
+    def exiting_connect(url, **kwargs):
+        if gap == 'hung_up_mid_handshake' and not attempts:
+            attempts.append(gap)
+            with socket.create_server(('127.0.0.1', 0)) as dying:
+                def hang_up():
+                    peer, _ = dying.accept()
+                    with peer:
+                        peer.recv(65536)
+                threading.Thread(target=hang_up, daemon=True).start()
+                return connect(f'ws://127.0.0.1:{dying.getsockname()[1]}/api/ws', **kwargs)
+        return connect(url, **kwargs)
+
+    monkeypatch.setattr(gateway_client, '_session_ticket', exiting_ticket)
+    monkeypatch.setattr(client, 'connect', exiting_connect)
+    monkeypatch.setattr(store, '_RECOVERY_REDIAL_PAUSE_S', 0)
+    rpc = store.WorkerRPC(tmp_path)
+    try:
+        assert rpc('worker.adopt') == {'n': 1}
+        assert (attempts, owner.requests) == ([gap], ['worker.adopt'])
+    finally:
+        rpc.close()
+
+
 @pytest.mark.parametrize(('state', 'reason', 'calls'), [
     ('inaccessible', 'control_timeout', 3), ('absent', None, 3), ('starting', None, 3),
     ('inaccessible', 'authorization', 1), ('draining', None, 1),

@@ -215,10 +215,14 @@ class WorkerRPC:
     def _adoption_connection(self):
         # Only the connection is retried: nothing has been sent yet. Once worker.adopt is sent,
         # its outcome belongs to the owner and is never resent here.
+        from websockets.exceptions import InvalidMessage
+        # An owner exiting after discovery unlinks its control socket (FileNotFoundError) or hangs up
+        # mid-handshake, which websockets reports as InvalidMessage even for a TCP reset.
         for _ in range(2):
             try:
                 return self._connection()
-            except (ConnectionRefusedError, ConnectionResetError, _WorkerOwnerNotReady):
+            except (ConnectionRefusedError, ConnectionResetError, FileNotFoundError, InvalidMessage,
+                    _WorkerOwnerNotReady):
                 self.endpoint = None  # the retry must rediscover a ready owner, even during a drain
                 logger.warning('worker.adopt: owner not reachable before send; retrying')
                 time.sleep(_RECOVERY_REDIAL_PAUSE_S)
