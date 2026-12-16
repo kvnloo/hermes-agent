@@ -88,5 +88,31 @@ class TestConfiguredFloorStillCannotBeLowered:
 
         monkeypatch.setattr(aux, "_effective_aux_timeout", lambda task, timeout: 300.0)
 
-        assert resolve_context_compression_timeouts({"context_timeout_seconds": 30}) == (300.0, 300.0)
-        assert resolve_context_compression_timeouts({"context_timeout_seconds": 1}) == (300.0, 300.0)
+        assert resolve_context_compression_timeouts({"context_timeout_seconds": 30}) == (300.0, 600.0)
+        assert resolve_context_compression_timeouts({"context_timeout_seconds": 1}) == (300.0, 600.0)
+
+
+@pytest.mark.parametrize("force, expected", [(False, (60.0, 60.0)), (True, (300.0, 600.0))])
+def test_run_budget_cap_applies_to_automatic_compaction_only(monkeypatch, force, expected):
+    """The budget clock is not cleared at turn end, so a later manual /compress must ignore it."""
+    from run_agent import AIAgent
+
+    agent = object.__new__(AIAgent)
+    agent.session_id = "s1"
+    agent._conversation_root_id = lambda: None
+    agent.run_budget_seconds = 300.0
+    agent._run_budget_started_at = time.time() - 3600
+    seen = {}
+
+    def fake_wrapper(**kwargs):
+        seen["windows"] = (kwargs["idle_timeout_seconds"], kwargs["total_ceiling_seconds"])
+        return kwargs["messages"], "sys"
+
+    monkeypatch.setattr(
+        "agent.conversation_compression.resolve_context_compression_timeouts", lambda: (300.0, 600.0)
+    )
+    monkeypatch.setattr("agent.conversation_compression.run_compress_context_with_progress_timeout", fake_wrapper)
+
+    agent._compress_context([{"role": "user", "content": "x"}], "sys", force=force)
+
+    assert seen["windows"] == expected
