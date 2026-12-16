@@ -1,4 +1,5 @@
 """A slash command after a finished turn: the stale error/done outcome gives way to idle."""
+import queue
 from unittest.mock import MagicMock
 
 import pytest
@@ -16,6 +17,7 @@ def _cli(outcome):
     cli._program_turn_outcome = outcome
     cli._program_status_last = (outcome[0], "", outcome[1])  # what the tab shows now
     cli._pending_agent_seed = None
+    cli._pending_input = queue.Queue()
     cli._should_exit = False
     cli._app = MagicMock()
     cli._sync_program_resume = MagicMock()
@@ -30,6 +32,23 @@ def test_slash_command_clears_finished_outcome(outcome):
     cli = _cli(outcome)
     assert cli._tui_run_slash_input("/help") is None
     assert cli.reports == ["idle"]
+    assert cli._program_turn_outcome is None
+
+
+@pytest.mark.parametrize("via", ["seed", "queue"])
+def test_command_that_starts_a_turn_skips_idle(via):
+    cli = _cli(("done", ""))
+
+    def command(_):
+        if via == "seed":  # /prompt, /moa, /blueprint
+            cli._pending_agent_seed = "go"
+        else:  # /retry, /goal, /plan
+            cli._pending_input.put("go")
+        return True
+
+    cli.process_command = command
+    cli._tui_run_slash_input("/x")
+    assert cli.reports == []
     assert cli._program_turn_outcome is None
 
 

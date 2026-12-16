@@ -201,7 +201,9 @@ class CLITuiRuntimeMixin:
         if not self._should_exit:
             # The person acted on the tab: the last turn's error/done is stale, so it reads idle again.
             self._program_turn_outcome = None
-            self._sync_program_status()  # ty: ignore[missing-attribute]
+            # A command that queued a turn (seed or input queue) goes straight to working, not via idle.
+            if not _seed and self._pending_input.empty():  # ty: ignore[missing-attribute]
+                self._sync_program_status()  # ty: ignore[missing-attribute]
             self._sync_program_resume()
         return _seed or None
 
