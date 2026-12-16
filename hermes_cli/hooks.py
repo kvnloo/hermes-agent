@@ -89,14 +89,14 @@ def _mtime_drift(shell_hooks, spec, entry) -> tuple[bool | None, str, str]:
     if not (mtime_now and mtime_at):
         return None, mtime_at, mtime_now
     # Compare instants, not strings: "...:53.848680Z" sorts BELOW "...:53Z" ('.' < 'Z'), so a
-    # string compare flags an untouched script whose approval record lacks sub-second precision.
+    # string compare gets mixed sub-second precision backwards.
     try:
-        now, at = (datetime.fromisoformat(v.replace("Z", "+00:00")) for v in (mtime_now, mtime_at))
-    except (TypeError, ValueError):
+        now, at = (datetime.fromisoformat(v) for v in (mtime_now, mtime_at))
+        if now > at:
+            return True, mtime_at, mtime_now
+        return (False if now == at else None), mtime_at, mtime_now
+    except (TypeError, ValueError):  # unparseable, or a hand-edited record without an offset
         return None, mtime_at, mtime_now
-    if now > at:
-        return True, mtime_at, mtime_now
-    return (False if now == at else None), mtime_at, mtime_now
 
 
 # ---------------------------------------------------------------------------

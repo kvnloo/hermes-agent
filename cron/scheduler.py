@@ -47,7 +47,7 @@ from hermes_cli.fallback_config import get_fallback_chain, scoped_fallback_chain
 from hermes_time import now as _hermes_now, safe_strftime
 from agent.interrupt_compat import request_hard_interrupt
 from agent.delegation_context import (
-    enter_non_dispatcher_owned_context, exit_non_dispatcher_owned_context)
+    DELEGATED_CHILD_ENV_MARKER, enter_non_dispatcher_owned_context, exit_non_dispatcher_owned_context)
 from agent.memory_provider import ctx_bound
 from agent.session_activity import AwakeIdleMeter
 from agent.turn_failure_copy import is_max_iteration_handoff
@@ -3720,7 +3720,7 @@ def _launch_external_cron_worker(job: dict) -> bool:
     for _presence_var in (
         "HERMES_INTERACTIVE",
         "HERMES_GATEWAY_SESSION",
-        "HERMES_EXEC_ASK",
+        "HERMES_EXEC_ASK", DELEGATED_CHILD_ENV_MARKER,  # the supervised gateway owns this worker (#87650)
     ):
         worker_env.pop(_presence_var, None)
     # `-m cron.scheduler` has no hermes_cli.main bootstrap; pin this checkout explicitly

@@ -12,6 +12,7 @@ import pytest
 
 from agent.delegation_context import DELEGATED_CHILD_ENV_MARKER, delegated_child_context
 from cron.scheduler_script import _run_job_script
+from gateway.status import acquire_gateway_runtime_lock, release_gateway_runtime_lock
 
 
 @pytest.fixture
@@ -25,22 +26,29 @@ def probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return script
 
 
-def test_gateway_cron_script_runs_without_inherited_marker(probe, monkeypatch):
+@pytest.fixture
+def gateway_owner(probe, monkeypatch):
     monkeypatch.setenv("_HERMES_GATEWAY", "1")
+    assert acquire_gateway_runtime_lock()
+    yield
+    release_gateway_runtime_lock()
+
+
+def test_gateway_cron_script_runs_without_inherited_marker(probe, gateway_owner):
     ok, out = _run_job_script(str(probe))
     assert ok, out
     assert "MARKER=None" in out
 
 
-def test_non_gateway_lineage_keeps_fence(probe, monkeypatch):
-    monkeypatch.delenv("_HERMES_GATEWAY", raising=False)
+def test_inherited_gateway_env_without_ownership_keeps_fence(probe, monkeypatch):
+    # A delegate child's shell under the gateway inherits both variables, then `hermes cron tick`.
+    monkeypatch.setenv("_HERMES_GATEWAY", "1")
     ok, out = _run_job_script(str(probe))
     assert ok, out
     assert "fenced-root" in out
 
 
-def test_in_process_delegate_child_keeps_fence(probe, monkeypatch):
-    monkeypatch.setenv("_HERMES_GATEWAY", "1")
+def test_in_process_delegate_child_keeps_fence(probe, gateway_owner):
     with delegated_child_context("child"):
         ok, out = _run_job_script(str(probe))
     assert ok, out

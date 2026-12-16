@@ -188,6 +188,7 @@ class TestHooksDoctor:
         ("2026-10-08T00:32:53.848680Z", "2026-10-08T00:32:53Z", True),
         ("2026-10-08T00:32:54Z", "2026-10-08T00:32:53.999999Z", True),
         ("garbage", "2026-10-08T00:32:53Z", None),
+        ("2026-10-08T00:32:53Z", "2026-10-08T00:32:53", None),
     ])
     def test_mtime_drift_compares_instants_not_strings(self, now, at, expected):
         spec = SimpleNamespace(command="/x/hook.sh")

@@ -482,11 +482,12 @@ def _run_job_script(
         env.update(env_overlay)
         # The gateway's cron ticker owns its jobs: a script it fires is not a delegate_task
         # descendant, but a gateway (re)started from a fenced lineage carries the marker in
-        # os.environ and the factory above re-adds it, so every `hermes kanban <mutation>` in the
-        # script is refused (#87650). Drop it only at that owner boundary; an in-process
-        # delegate child (ContextVar) or a non-gateway lineage keeps its fence.
+        # os.environ and the factory above re-adds it (#87650). Drop it only in the process that
+        # holds the gateway runtime lock: ``_HERMES_GATEWAY`` is inherited by every shell the
+        # gateway spawns, so a delegate child running ``hermes cron tick`` would shed its fence.
         from agent.delegation_context import DELEGATED_CHILD_ENV_MARKER, is_delegated_child_context
-        if os.environ.get("_HERMES_GATEWAY") == "1" and not is_delegated_child_context():
+        from gateway.status import owns_gateway_runtime_lock
+        if owns_gateway_runtime_lock() and not is_delegated_child_context():
             env.pop(DELEGATED_CHILD_ENV_MARKER, None)
         # Subprocess cwd only (default: scripts-dir parent). NEVER os.chdir() the process.
         # Use the job's workdir as the subprocess cwd when configured, otherwise default to the scripts-dir
