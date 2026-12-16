@@ -965,6 +965,8 @@ def _trailing_env_in_args(cmd_args: list[str]) -> bool:
     nothing or another ``hermes mcp add`` option (``... --connect-timeout 90``).
     For ``docker`` the image name trails the env pair, so it stays quiet.
     """
+    # argparse also takes `--env=KEY=VALUE`, so read that spelling as the same two tokens.
+    cmd_args = [t for a in cmd_args for t in (a.split("=", 1) if a.startswith("--env=") else [a])]
     if "--env" not in cmd_args:
         return False
     i = len(cmd_args) - cmd_args[::-1].index("--env")
