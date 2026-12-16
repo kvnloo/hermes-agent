@@ -132,6 +132,28 @@ def test_resync_uses_the_edited_timeout_once_for_the_same_hook(home, tmp_path, m
         calls.clear()
 
 
+def test_resync_applies_an_edited_fail_closed_but_not_a_mistyped_one(home, tmp_path, monkeypatch):
+    from gateway import run
+    from gateway.session_policy import build_policy, refresh_profile_hooks
+    from hermes_cli.plugins import get_plugin_manager
+
+    monkeypatch.setattr(run, "_hermes_home", home)
+    policy = build_policy({"source": "cli", "cwd": str(tmp_path)}, {})
+    cfg = _cfg(_script(tmp_path, "guard.sh"))
+    hook = cfg["hooks"]["pre_tool_call"][0]
+    shell_hooks.register_from_config(cfg, accept_hooks=True)
+    monkeypatch.setattr(shell_hooks, "_spawn",
+                        lambda spec, payload: {"timed_out": True, "elapsed_seconds": 1, "error": None})
+
+    # quoted "false" after True: a typo keeps the guard armed
+    for value, blocks in ((True, True), ("false", True), (False, False)):
+        hook["fail_closed"] = value
+        (home / "config.yaml").write_text(json.dumps(cfg))
+        refresh_profile_hooks(policy)
+        results = get_plugin_manager().invoke_hook("pre_tool_call", tool_name="terminal")
+        assert bool(results) is blocks, value
+
+
 def test_resync_keeps_in_memory_consent_and_never_disarms_on_bad_input(home, tmp_path, monkeypatch):
     """Review of #139067: a launch's --accept-hooks survives a failed allowlist write; the gateway's
     own --accept-hooks covers hooks added later; a malformed hooks: entry never disarms a guard and

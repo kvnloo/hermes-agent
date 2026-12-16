@@ -228,7 +228,7 @@ def sync_from_config(load_cfg: Callable[[], dict[str, Any]]) -> None:
             # In-memory consent ends with the hook's config entry, so a removed-and-re-added hook asks again.
             configured = {(home_key, spec.event, spec.command) for spec in specs}
             _launch_consent.difference_update({c for c in _launch_consent if c[0] == home_key and c not in configured})
-            keep = _refresh_timeouts(manager, home_key, wanted)
+            keep = _refresh_settings(manager, home_key, wanted)
             stale = {k for k in _registered if k[0] == home_key and k not in keep}
             _registered.difference_update(stale)
             for event in {k[1] for k in stale}:
@@ -290,15 +290,16 @@ def _key(home_key: str, spec: ShellHookSpec) -> tuple[str, str, Optional[str], s
     return (home_key, spec.event, spec.matcher, spec.command)
 
 
-def _refresh_timeouts(manager: Any, home_key: str, specs: list[ShellHookSpec]):
-    """Keep callback identity for the plugin manager's in-flight gate. As in _wire, first entry wins."""
-    timeouts = {_key(home_key, spec): spec.timeout for spec in reversed(specs)}
+def _refresh_settings(manager: Any, home_key: str, specs: list[ShellHookSpec]):
+    """Apply edits the key excludes (timeout, fail_closed) in place: callback identity is what the
+    plugin manager's in-flight gate tracks. As in _wire, first entry wins."""
+    latest = {_key(home_key, spec): spec for spec in reversed(specs)}
     for event in {spec.event for spec in specs}:
         for cb in manager._hooks.get(event, []):
-            timeout = timeouts.get(getattr(cb, "shell_hook_key", None))
-            if timeout is not None:
-                cb.shell_hook_spec.timeout = timeout
-    return timeouts.keys()
+            spec = latest.get(getattr(cb, "shell_hook_key", None))
+            if spec is not None:
+                cb.shell_hook_spec.timeout, cb.shell_hook_spec.fail_closed = spec.timeout, spec.fail_closed
+    return latest.keys()
 
 
 def _wire(manager: Any, home_key: str, specs: list[ShellHookSpec]) -> list[ShellHookSpec]:
@@ -415,6 +416,9 @@ def _parse_hooks(hooks_cfg: Any) -> tuple[list[ShellHookSpec], bool]:
             continue
         parsed = [_parse_single_entry(event_name, i, raw) for i, raw in enumerate(entries)]
         complete = complete and None not in parsed
+        # A quoted "true" parses as false: a typo, which must not disarm a live guard.
+        complete = complete and all(isinstance(raw.get("fail_closed", raw.get("failClosed", False)), bool)
+                                    for raw in entries if isinstance(raw, dict))
         specs.extend(spec for spec in parsed if spec is not None)
     return specs, complete
 
