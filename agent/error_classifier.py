@@ -1547,7 +1547,14 @@ def _400_rate_limit_text(c: _Ctx) -> str:
     if c.headers and any(str(k).lower() == "retry-after" for k in c.headers):
         return c.msg
     body_msg = next((m.strip().lower() for m in _body_message_candidates(c.body) if isinstance(m, str) and m.strip()), "")
-    return body_msg or c.msg
+    if not body_msg:
+        return c.msg
+    # OpenRouter's message is only "Provider returned error"; the upstream's own wording is in metadata.raw.
+    err = _error_obj(c.body)
+    metadata = err.get("metadata")
+    raw = metadata.get("raw") if isinstance(metadata, dict) else None
+    plain_raw = raw.lower() if isinstance(raw, str) and _json_dict(raw) is None else ""
+    return f"{body_msg} {_openrouter_wrapped_message(err) or plain_raw}"
 
 
 def _classify_400(c: _Ctx) -> Verdict:
