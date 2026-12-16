@@ -661,6 +661,7 @@ def _prepare_borrowed_launch(root: Path, owner: Path, *, current: bool) -> Path 
     import pm
     from hermes_cli._launchers import resolve_store_python
     from hermes_cli.update_lock import UpdateLock
+    from pm.environments import install_key, install_state_dir
 
     if not current:
         # This root's sync spends the same retry budget as the owner's: unrecorded, a sync that
@@ -676,7 +677,10 @@ def _prepare_borrowed_launch(root: Path, owner: Path, *, current: bool) -> Path 
         if not lock.acquire():
             raise RuntimeError("an update is still running; wait for it to exit, then relaunch Hermes")
         try:
-            _sync_source_dependencies(root, arm=False, borrowed_from=owner)
+            # An ``installs`` symlink makes this sync the owner's too: leave the owner its tail.
+            shared = install_state_dir(root).resolve() == (owner / "installs" / install_key(root)).resolve()
+            _sync_source_dependencies(
+                root, arm=shared and not _tree_matches_completed_stamp(root), borrowed_from=owner)
         except Exception:  # not BaseException: a user's Ctrl+C does not spend the budget
             record_failed_sync(root)
             raise
