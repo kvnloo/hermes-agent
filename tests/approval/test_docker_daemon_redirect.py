@@ -115,6 +115,21 @@ class TestDockerDaemonRedirect:
         assert "daemon redirect" in desc
 
 
+    def test_declaration_builtin_assignment_flagged(self):
+        # These builtins set the variable even after other names or under `declare`.
+        for command in (
+            "export PATH DOCKER_HOST=tcp://x",
+            "declare -x DOCKER_HOST=tcp://x; docker ps",
+            "typeset -x DOCKER_HOST=tcp://x",
+            "readonly DOCKER_HOST=tcp://x",
+            "command export FOO DOCKER_HOST=tcp://x",
+        ):
+            assert detect_dangerous_command(command)[0] is True, command
+
+    def test_declaration_builtin_stops_at_end_of_command(self):
+        for command in ("export PATH\necho DOCKER_HOST=x", "export PATH # DOCKER_HOST=x"):
+            assert detect_dangerous_command(command)[0] is False, command
+
     # -- negatives: local docker usage stays out of the deny ----------------
 
     def test_plain_docker_ps_not_flagged(self):

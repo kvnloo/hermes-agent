@@ -25,6 +25,9 @@ _REDIRECT_ASSIGNMENT_RE = re.compile(
 # `ssh host "cmd"`, `plink host "cmd"`, `kubectl exec pod -- sh -c "cmd"`, `ansible -m shell -a "cmd"`.
 _REMOTE_COMMAND_LAUNCHERS = frozenset({"ssh", "plink", "mosh", "ansible", "kubectl"})
 
+# Builtins that take several names, bare or assigned: `export PATH DOCKER_HOST=x`.
+_DECLARATION_BUILTINS = frozenset({"export", "declare", "typeset", "readonly", "local"})
+
 # Literal prefilter for the executed-string walk: it only reads strings of a shell carrier
 # (`eval`/`bash`/`source`/`.`), a remote-command launcher or a `env -S` split. The word
 # boundary keeps `sshd`, `evaluate` and `envoy` out; the plain names bound the expensive
@@ -116,17 +119,21 @@ class _DockerEnvRedirectMatcher:
             _read_shell_word,
         )
         # Words after which the shell still accepts assignments or another wrapper before the
-        # executable. `export`/`set` persist the assignment (the danger the rule exists for);
+        # executable. `export`/`declare -x`/`set` persist the assignment (the danger the rule exists for);
         # _COMMAND_WRAPPER_WORDS tracks the prefix wrappers the command-position walker accepts.
-        redirect_prepositions = _COMMAND_WRAPPER_WORDS | {"export", "set"}
-        pos, wrapper, options, positionals = start, None, True, 0
+        redirect_prepositions = _COMMAND_WRAPPER_WORDS | _DECLARATION_BUILTINS | {"set"}
+        pos, wrapper, options, positionals, declaring = start, None, True, 0, False
         while pos < len(text):
             redirect = _SHELL_REDIRECTION_RE.match(text, pos)
             if redirect:
                 _, pos, _ = _read_shell_word(text, redirect.end())
                 continue
+            gap = pos
             word_start, pos, word = _read_shell_word(text, pos)
             if word_start == pos:
+                return None
+            # The bare-name skip below must not run on into the next line or a comment.
+            if declaring and ("\n" in text[gap:word_start].replace("\\\n", "") or word.startswith("#")):
                 return None
             if _REDIRECT_ASSIGNMENT_RE.search(_deobfuscate_shell_word_for_detection(word)):
                 return word
@@ -135,6 +142,7 @@ class _DockerEnvRedirectMatcher:
             name = os.path.basename(
                 re.split(r"[\\/]", _deobfuscate_shell_word_for_detection(word))[-1]).lower()
             if name in redirect_prepositions:
+                declaring = declaring or name in _DECLARATION_BUILTINS
                 if wrapper is None:
                     wrapper, options = name, True
                     positionals = _COMMAND_WRAPPER_POSITIONAL_ARGS.get(name, 0)
@@ -152,8 +160,8 @@ class _DockerEnvRedirectMatcher:
                     _, pos, _ = _read_shell_word(text, pos)  # the option's operand is data
                     continue
                 continue
-            if positionals:
-                positionals -= 1
+            if positionals or declaring:
+                positionals = max(positionals - 1, 0)
                 continue
             return None
         return None
