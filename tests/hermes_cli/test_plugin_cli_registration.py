@@ -4,12 +4,11 @@ import argparse
 import sys
 
 
-def test_parser_discovery_redirects_plugin_banner(tmp_path, monkeypatch, capsys):
-    """Plugin registration must not corrupt stdio protocols (regression for #167617)."""
-    from hermes_cli import main, plugins
+def _install_banner_plugin(tmp_path, monkeypatch):
+    """An enabled user plugin whose register() prints, on an isolated plugin manager."""
+    from hermes_cli import plugins
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    monkeypatch.setattr(sys, "argv", ["hermes", "banner-test"])
     plugin_dir = tmp_path / "plugins" / "banner-test"
     plugin_dir.mkdir(parents=True)
     (tmp_path / "config.yaml").write_text(
@@ -29,6 +28,14 @@ def test_parser_discovery_redirects_plugin_banner(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(plugins, "get_plugin_manager", lambda: manager)
     monkeypatch.setattr(manager, "_scan_entry_points", list)
     monkeypatch.setattr(plugins, "get_bundled_plugins_dir", lambda: tmp_path / "bundled")
+
+
+def test_parser_discovery_redirects_plugin_banner(tmp_path, monkeypatch, capsys):
+    """Plugin registration must not corrupt stdio protocols (regression for #167617)."""
+    from hermes_cli import main
+
+    monkeypatch.setattr(sys, "argv", ["hermes", "banner-test"])
+    _install_banner_plugin(tmp_path, monkeypatch)
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="command")
     capsys.readouterr()
@@ -39,6 +46,22 @@ def test_parser_discovery_redirects_plugin_banner(tmp_path, monkeypatch, capsys)
     assert captured.out == ""
     assert "[banner-test] registered" in captured.err
     assert parser.parse_args(["banner-test"]).command == "banner-test"
+
+
+def test_acp_startup_discovery_keeps_stdout_for_json_rpc(tmp_path, monkeypatch, capsys):
+    """``hermes acp`` speaks JSON-RPC on stdout, so plugin banners belong on stderr."""
+    from hermes_cli import main, plugins
+
+    _install_banner_plugin(tmp_path, monkeypatch)
+    monkeypatch.setattr(plugins, "_background_discovery_thread", None)
+    capsys.readouterr()
+
+    main._prepare_agent_startup(argparse.Namespace(command="acp"))
+    plugins.discover_plugins()  # joins a background discovery, if one was started
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "[banner-test] registered" in captured.err
 
 
 # ── Memory plugin CLI discovery ───────────────────────────────────────────

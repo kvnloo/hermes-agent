@@ -2610,18 +2610,18 @@ def _prepare_agent_startup(args) -> None:
     if not (_is_tui_chat_launch(args) or _chat_runs_at_gateway(args)):
         # The TUI backend and the gateway (chat turns, plugin commands, pre_command) discover their own.
         try:
-            from hermes_cli.plugins import start_background_plugin_discovery
-
-            # Daemon thread: ~150ms of manifest scanning overlaps the rest of
-            # startup. Every synchronous reader goes through discover_plugins(),
-            # which joins this thread first (incl. model_tools at import time).
-            start_background_plugin_discovery()
+            if args.command == "acp":  # stdout is JSON-RPC: load inline, plugin prints on stderr
+                from hermes_cli.plugins import discover_plugins
+                with contextlib.redirect_stdout(sys.stderr):
+                    discover_plugins()
+            else:  # daemon thread overlaps ~150ms of scanning; sync readers join it in discover_plugins()
+                from hermes_cli.plugins import start_background_plugin_discovery
+                start_background_plugin_discovery()
         except Exception:
             logger.warning("plugin discovery failed at CLI startup", exc_info=True)
-    # -t/--toolsets narrows which configured MCP servers get spawned, on
-    # every discovery path (background thread, TUI/desktop
-    # deferred start). Built-in toolset names never match a server key, so
-    # `-t terminal` simply spawns nothing; `-t all` keeps the full set.
+    # -t/--toolsets narrows which configured MCP servers get spawned, on every discovery path
+    # (background thread, TUI/desktop deferred start). Built-in toolset names never match a
+    # server key, so `-t terminal` simply spawns nothing; `-t all` keeps the full set.
     try:
         from hermes_cli.mcp_startup import set_mcp_server_filter
 
