@@ -105,9 +105,7 @@ class CLITuiRuntimeMixin:
         from hermes_cli.cli_loops_mixin import _GoalContinuation
         self._tui_dock_drop_dequeued()
         if isinstance(user_input, _GoalContinuation):
-            if not user_input.is_current(self):
-                return
-            user_input = str(user_input)
+            user_input = user_input.current_prompt(self)
         user_input, is_voice_input, is_seeded_query = self._tui_unwrap_input(user_input)
         if not user_input:
             return

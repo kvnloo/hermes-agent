@@ -91,16 +91,19 @@ class _GoalContinuation(str):
         item.identity = _identity(mgr.state)
         return item
 
-    def is_current(self, cli) -> bool:
+    def current_prompt(self, cli) -> str | None:
+        """The continuation to run now; None once its goal was cleared, paused or replaced. Rebuilt
+        from fresh state, so criteria added while it was queued are included."""
         from hermes_cli.goals.manager import _identity
         mgr = cli._get_goal_manager()
         if mgr is None or mgr.session_id != self.session_id:
-            return False
+            return None
         if mgr.refresh() is False:  # The gateway could not refresh its cached state.
-            return False
+            return None
         state = mgr.state
-        return (state is not None and _identity(state) == self.identity
-                and self == mgr.next_continuation_prompt())
+        if state is None or _identity(state) != self.identity:
+            return None
+        return mgr.next_continuation_prompt()
 
 
 class CLILoopsMixin:

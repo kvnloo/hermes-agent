@@ -189,7 +189,7 @@ def viewer(cli, monkeypatch):
 
 
 @pytest.mark.parametrize('gateway', [False, True], ids=['local', 'gateway'])
-@pytest.mark.parametrize('change', ['clear', 'replace', 'same-text', 'pause', 'unchanged'])
+@pytest.mark.parametrize('change', ['clear', 'replace', 'same-text', 'pause', 'unchanged', 'add-criterion'])
 def test_queued_goal_is_checked_again_before_preview_and_chat(viewer, gateway, change):
     """A second viewer can change the goal while its wakeup sits in the classic CLI queue."""
     import time
@@ -217,10 +217,13 @@ def test_queued_goal_is_checked_again_before_preview_and_chat(viewer, gateway, c
         writer.pause()
     elif change in ('replace', 'same-text'):
         writer.set('replace the deployment' if change == 'replace' else 'finish the migration')
+    if change == 'add-criterion':
+        writer.refresh()
+        writer.add_subgoal('tests pass')
 
     queued = viewer._pending_input.get_nowait()
     viewer._tui_process_one_input(queued)
-    if change != 'unchanged':
+    if change not in ('unchanged', 'add-criterion'):
         viewer._print_user_message_preview.assert_not_called()
         viewer.chat.assert_not_called()
         if change == 'clear':
