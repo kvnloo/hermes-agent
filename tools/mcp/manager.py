@@ -695,6 +695,17 @@ def _not_connected(wanted: set[str], scope) -> set[str]:
     return _unregistered(wanted, scope) | serving_nothing
 
 
+def shareable_route_keys() -> list[str]:
+    """Sorted keys for the current profile's connections that another profile could borrow."""
+    with _owner_secret_scope():
+        return sorted(
+            repr((name, _registration._connection_identity(cfg), digest))
+            for name, cfg in _config._load_mcp_config().items()
+            if mcp_server_enabled(cfg) and _registration._auth_type(cfg) != "oauth"
+            and (digest := _registration._adopter_identity_digest(name, cfg)) is not None
+        )
+
+
 def mcp_servers_not_connected() -> list[str]:
     """Enabled ``mcp_servers`` entries the current registry scope has no live, connecting or lazy
     registration for, in connect cooldown or not, or whose registration (lazy included) is parked or
