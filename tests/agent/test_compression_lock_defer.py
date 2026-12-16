@@ -283,6 +283,23 @@ class TestPreApiLockDeferDoesNotBurnBudget:
         assert not result.get("compression_exhausted")
         assert result["failed"] is False
 
+    def test_provider_reported_smaller_window_is_adopted(self, agent):
+        """The server's window is below the configured one: recovery must use the server's."""
+        agent.context_compressor.context_length = 262_144
+        message = "the prompt does not fit: it is 40000 tokens and the context is 32768"
+        agent.client.chat.completions.create.side_effect = MockAPIError(
+            f"Error code: 400 - {message}", status_code=400, body={"message": message},
+        )
+
+        with (
+            patch.object(agent, "_compress_context", side_effect=_lock_skipping_compress(agent)),
+            patch.object(agent, "_persist_session"),
+        ):
+            result = agent.run_conversation("hello", conversation_history=list(_PREFILL))
+
+        assert agent.context_compressor.context_length == 32_768
+        assert result["compression_deferred"] is True
+
     def test_lock_loser_turn_recovers_after_lock_release(self, agent):
         """End-to-end shape of the live bug at cap=1:
 
