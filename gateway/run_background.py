@@ -122,8 +122,9 @@ class GatewayBackgroundMixin:
             result = await self._run_in_executor_with_context(run_sync)
 
             response = result.get("final_response", "") if result else ""
-            if not response and result and result.get("error"):
-                response = t("gateway.shared.error_prefix", error=result["error"])
+            # A failed turn returns its failure copy without raising: label it, not an answer.
+            if result and (result.get("failed") or not response) and (detail := response or result.get("error")):
+                response = t("gateway.shared.error_prefix", error=detail)
             # Fresh conversation, so history_offset=0: every message in the run belongs to this turn.
             if response:
                 response = repair_explicit_computer_use_media_paths(response, result.get("messages", []))

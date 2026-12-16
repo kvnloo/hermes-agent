@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import threading
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -14,6 +15,8 @@ from agent import side_question
 from gateway import session_tui_side
 from gateway.session_contract import SessionRef
 from gateway.session_runtime_workers import join_authority_work
+from tests.gateway.test_background_command import _make_event, _make_runner
+from tests.test_agent_close_lifecycle import _make_cli
 
 COPY = "Anthropic didn't respond in time on any of 3 attempts."
 FAILED = {"final_response": COPY, "completed": False, "failed": True, "error": "timeout"}
@@ -136,3 +139,33 @@ def test_sidecar_publishes_error_only_when_the_turn_failed(tmp_path, monkeypatch
 def test_side_result_text_edges(result, text):
     from tui_gateway.methods_prompt import _side_result_text
     assert _side_result_text(result) == text
+
+
+@pytest.mark.asyncio
+async def test_messaging_background_labels_a_failed_turn_as_an_error():
+    adapter = AsyncMock()
+    adapter.extract_media = MagicMock(side_effect=lambda text: ([], text))
+    adapter.extract_images = MagicMock(side_effect=lambda text: ([], text))
+    runner = _make_runner()
+    source = _make_event().source
+    runner.adapters[source.platform] = adapter
+    with patch("gateway.run._resolve_runtime_agent_kwargs", return_value={"api_key": "k"}), \
+         patch("run_agent.AIAgent") as agent_cls:
+        agent_cls.return_value.run_conversation.return_value = dict(FAILED)
+        await runner._run_background_task("say hello", source, "bg_test")
+    assert f"Error: {COPY}" in adapter.send.call_args.kwargs["content"]
+
+
+def test_classic_cli_background_labels_a_failed_turn_as_an_error(monkeypatch):
+    cli = _make_cli()
+    produced = []
+    cli._side_worker = lambda produce, **_kw: produced.append(produce) or SimpleNamespace(start=lambda: None)
+    monkeypatch.setattr("run_agent.AIAgent", lambda **_kw: SimpleNamespace(
+        run_conversation=lambda **_k: dict(FAILED), close=lambda: None))
+    for name in ("cli.set_sudo_password_callback", "cli.set_approval_callback", "cli.set_secret_capture_callback",
+                 "agent.vault_backends.unlock.set_code_prompt_callback",
+                 "agent.vault_backends.unlock.set_save_login_prompt_callback",
+                 "agent.vault_backends.unlock.set_unlock_prompt_callback"):
+        monkeypatch.setattr(name, lambda *_a, **_kw: None)
+    cli._handle_background_command("/bg say hello")
+    assert produced[0]() == f"Error: {COPY}"

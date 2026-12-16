@@ -1237,8 +1237,8 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
                 try:
                     result = bg_agent.run_conversation(user_message=prompt, task_id=task_id)
                     response = result.get("final_response", "") if result else ""
-                    if not response and result and result.get("error"):
-                        response = _gt("model.error_prefix", error=result["error"])
+                    if result and (result.get("failed") or not response) and (detail := response or result.get("error")):
+                        response = _gt("model.error_prefix", error=detail)
                     return response
                 finally:
                     # One agent per /bg task in a long-lived CLI: close() is the owner boundary (memory,
