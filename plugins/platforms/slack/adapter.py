@@ -1090,6 +1090,10 @@ class SlackAdapter(BasePlatformAdapter):
         # Durable mentioned-thread markers (persisted beside the routing index): threads a human
         # started by @-mentioning the bot keep waking it across gateway restarts, like bot-authored
         # roots already do via the Slack-API-derived check (#63530 Gap B follow-up).
+        from hermes_constants import get_hermes_home
+        # Bound here: the runner builds each adapter inside its profile scope, but injects the
+        # session store only afterwards, and that one store is shared by every profile.
+        self._mentioned_threads_path = get_hermes_home() / "sessions" / "slack_mentioned_threads.json"
         self._load_mentioned_threads()
         # (team_id, channel_id, thread_ts) → Assistant thread metadata; lifecycle
         # events may precede message events and carry session-scoping identity.
@@ -4067,21 +4071,12 @@ class SlackAdapter(BasePlatformAdapter):
         self._trim_mentioned_threads()
         self._persist_mentioned_threads()
 
-    def _durable_mentioned_threads_path(self) -> Any:
-        """``<sessions_dir>/slack_mentioned_threads.json`` beside the routing index, so it lives
-        and dies with the profile's session store (never ``os.environ`` or a module constant —
-        profiles are independent islands)."""
-        from hermes_constants import get_hermes_home
-        base = getattr(getattr(self, "_session_store", None), "sessions_dir", None)
-        root = _Path(base) if base else (get_hermes_home() / "sessions")
-        return root / "slack_mentioned_threads.json"
-
     def _persist_mentioned_threads(self) -> None:
         """Write the mentioned-thread markers to disk (bounded, oldest-ts eviction already
         applied by ``_trim_mentioned_threads``). Best-effort: persistence is an optimization
         over the live set, never a correctness gate."""
         try:
-            path = self._durable_mentioned_threads_path()
+            path = self._mentioned_threads_path
             path.parent.mkdir(parents=True, exist_ok=True)
             markers = []
             for marker in self._mentioned_threads:
@@ -4101,10 +4096,10 @@ class SlackAdapter(BasePlatformAdapter):
         ``ts`` strings or ``{"team", "ts"}`` dicts; tuples from an older writer are tolerated.
         The live set stays authoritative — loaded entries only ADD wake checks."""
         try:
-            path = self._durable_mentioned_threads_path()
+            path = self._mentioned_threads_path
             if not path.is_file():
                 return
-            for marker in json.loads(path.read_text(encoding="utf-8")):
+            for marker in json.loads(path.read_text(encoding="utf-8-sig")):
                 if isinstance(marker, dict):
                     self._mentioned_threads.add(
                         self._workspace_message_marker(str(marker.get("team") or ""), str(marker.get("ts") or "")))
