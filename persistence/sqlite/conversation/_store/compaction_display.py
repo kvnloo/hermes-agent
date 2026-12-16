@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 from typing import Any, Iterable
-from session_rules.turns import _STEER_MARKER_LEAD, MODEL_ONLY_DISPLAY_METADATA_KEY, STEER_DISPLAY_KIND
+from session_rules.turns import (
+    _STEER_MARKER_LEAD, MODEL_ONLY_DISPLAY_METADATA_KEY, STEER_DISPLAY_KIND, is_content_blank,
+)
 from persistence.sqlite._schema_ddl import _sql_json_extract
 
 
@@ -11,17 +13,49 @@ _ORIGINAL_VISIBLE_SQL = (
     f"COALESCE({_sql_json_extract('original.display_metadata', '$.' + MODEL_ONLY_DISPLAY_METADATA_KEY)}, 0) = 0")
 
 
+def _blank_content_sql(alias: str) -> str:
+    """SQL twin of ``is_content_blank`` over stored content: NULL, ASCII whitespace, or an encoded parts
+    list with no visible text. The parts prefix opens with NUL, so it is read as a blob."""
+    content, space = f"{alias}.content", "char(9,10,11,12,13,32)"
+    blob = f"CAST({content} AS BLOB)"
+    payload = f"CAST(substr({blob}, 7) AS TEXT)"
+    return (f"CASE WHEN substr({blob}, 1, 6) IS NOT X'006A736F6E3A' THEN TRIM(COALESCE({content}, ''), {space}) = '' "
+            f"WHEN json_valid({payload}) AND substr({payload}, 1, 1) = '[' THEN NOT EXISTS ("
+            f"SELECT 1 FROM json_each({payload}) AS part WHERE CASE WHEN part.type = 'object' "
+            f"THEN json_extract(part.value, '$.type') = 'text' "
+            f"AND TRIM(COALESCE(json_extract(part.value, '$.text'), ''), {space}) != '' ELSE 0 END) "
+            "ELSE 0 END")
+
+
 def display_copy_order_sql(alias: str) -> str:
     """ORDER BY that puts the row shown for a display slot first among its *alias* rows: a copy carrying
-    visible content, then the live copy, then the newest. A blank copy (``''``/``'[]'`` after trimming,
-    the encoded shapes an empty content takes) never stands for a prose-bearing original sharing its
-    slot (#166351). A steer row whose content holds the turn's prompt (its words are only in the ``api_content``
+    visible content, then the live copy, then the newest. A blank copy (:func:`_blank_content_sql`) never
+    stands for a prose-bearing original sharing its slot (#166351). A steer row whose content holds the turn's prompt (its words are only in the ``api_content``
     sidecar) comes after every other row: one stored before its sidecar was keyed shares the prompt's slot and
     never stands for it. The marker's lead is ASCII, so it reads the same in a JSON-encoded parts list."""
     return (f"CASE WHEN {alias}.display_kind = '{STEER_DISPLAY_KIND}' "
             f"THEN instr(COALESCE({alias}.content, ''), '{_STEER_MARKER_LEAD}') = 0 ELSE 0 END, "
-            f"CASE WHEN TRIM(COALESCE({alias}.content, '')) IN ('', '[]') THEN 1 ELSE 0 END, "
+            f"{_blank_content_sql(alias)}, "
             f"{alias}.active DESC, {alias}.id DESC")
+
+
+def _row_has_visible_content(row) -> bool:
+    """Whether a stored copy carries visible text. A stable-tool-key group excludes content from its
+    identity, so its copies can differ in content alone (#166351)."""
+    from persistence.sqlite.conversation._store.messages import _decode_content
+    try:
+        return not is_content_blank(_decode_content(row["content"]))
+    except TypeError:  # a text part whose "text" is not a string
+        return False
+
+
+def copy_outranks(row, current) -> bool:
+    """Representative order inside one display group: a copy carrying visible content first,
+    then the live copy, then the newest (the Python twin of :func:`display_copy_order_sql`)."""
+    content = (_row_has_visible_content(row), _row_has_visible_content(current))
+    if content[0] != content[1]:
+        return content[0]
+    return (row["active"], row["id"]) > (current["active"], current["id"])
 
 
 def not_a_later_tool_copy_sql(alias: str) -> str:

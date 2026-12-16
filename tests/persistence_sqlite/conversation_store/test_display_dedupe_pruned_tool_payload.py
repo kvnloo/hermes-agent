@@ -115,3 +115,17 @@ def test_blank_newer_copy_does_not_hide_prose_original_indexed(db, store):
     visible = get_messages(db, sid, include_compacted=True)
 
     assert [m.get("content") for m in visible if m["role"] == "assistant"] == ["Earlier progress"]
+
+
+@pytest.mark.parametrize("blank", ["", None, "\n\n", "\t", [], [{"type": "text", "text": "\n"}]], ids=repr)
+def test_sql_read_ranks_every_blank_shape(db, blank):
+    """``get_messages`` picks its copy in SQL; every shape ``is_content_blank`` accepts must lose there."""
+    create_session(db, "paged", source="test")
+    call = {"id": "stable-call", "type": "function", "function": {"name": "demo_tool", "arguments": "{}"}}
+    append_messages_batch(db, "paged", [
+        {"role": "assistant", "content": content, "timestamp": 101.0, "tool_calls": [call]}
+        for content in ("Earlier progress", blank)])
+
+    page = get_messages(db, "paged", include_compacted=True, limit=10)
+
+    assert [m.get("content") for m in page] == ["Earlier progress"]
