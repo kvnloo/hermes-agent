@@ -42,9 +42,13 @@ def _reviewing(live):
     return run is not None and not run.request_done.is_set()
 
 
+def retirement_count(authority, session_id):
+    return getattr(authority, '_retirements', {}).get(session_id, 0)
+
+
 def pop_live_session(authority, session_id):
     # A cold resume can see None both before and after a concurrent restore and retirement.
-    authority._retirement_generation = getattr(authority, '_retirement_generation', 0) + 1
+    authority.__dict__.setdefault('_retirements', {})[session_id] = retirement_count(authority, session_id) + 1
     return authority.sessions.pop(session_id, None)
 
 

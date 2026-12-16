@@ -59,11 +59,13 @@ def _local_target(store, sid):
     return row, bound
 
 
-async def resume_local_target(authority, actor, tip):
+async def resume_local_target(authority, actor, tip, *, reread_refused=True):
     """Prepare a canonical resume off-loop. Never adopt, authorize or publish in a worker."""
     from gateway.session_authorities import require_serving
-    from gateway.session_local_recovery import _CatchUpPending, prepare_local_session, publish_local_session
+    from gateway.session_local_recovery import (_CatchUpPending, _ReceiptRefused, prepare_local_session,
+                                               publish_local_session)
     from gateway.session_policy_refresh import refresh_settled
+    from gateway.session_retirement import retirement_count
     store = authority_persistence(authority)
     row, bound = await asyncio.to_thread(_local_target, store, tip)
     if not bound or actor.profile_id != authority.profile_id or 'session:read' not in actor.capabilities:
@@ -76,15 +78,20 @@ async def resume_local_target(authority, actor, tip):
     if live is not None:
         authority.authorize(actor, ref, 'session:read')
     fence = live.event_stream.durable_watermark() if live else None
-    retire_gen = getattr(authority, '_retirement_generation', 0)
+    retirements = retirement_count(authority, owner)
     try:
         prepared = await asyncio.to_thread(prepare_local_session, authority, owner, catch_up=False)
     except _CatchUpPending:
         # The synchronous restore schedules a tracked write; a plain worker must never commit it.
         return resolve_local_target(authority, actor, tip)
+    except _ReceiptRefused:
+        # A compression can commit between the receipt read and its lineage check: read once more.
+        if not reread_refused:
+            raise
+        return await resume_local_target(authority, actor, tip, reread_refused=False)
     await refresh_settled(authority, owner)
     require_serving(authority)
-    if (authority.sessions.get(owner) is not live or getattr(authority, '_retirement_generation', 0) != retire_gen
+    if (authority.sessions.get(owner) is not live or retirement_count(authority, owner) != retirements
             or (live and live.event_stream.durable_watermark() != fence)):
         return resolve_local_target(authority, actor, tip)  # a delete, restore or turn overtook the read
     publish_local_session(authority, owner, prepared)

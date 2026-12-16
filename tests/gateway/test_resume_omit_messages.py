@@ -123,6 +123,61 @@ async def test_cold_resume_does_not_republish_a_deleted_session(tmp_path, monkey
 
 
 @pytest.mark.asyncio
+async def test_resume_rereads_a_receipt_a_compression_overtook(tmp_path, monkeypatch):
+    from gateway import session_local_recovery as recovery
+
+    authority, actor, ref, physical = await _local_session(tmp_path, monkeypatch)
+    db, read = authority.persistence, recovery.owned_receipt
+
+    def read_then_compress(*args):
+        result = read(*args)
+        monkeypatch.setattr(recovery, 'owned_receipt', read)  # once, between the read and its lineage check
+        db.lineage.publish_compression_child(physical, CompressionChild(session_id='child', source='gui'), [
+            NewMessage.from_live({'role': 'user', 'content': 'summary'})], require_compression_lease=False)
+        return result
+
+    monkeypatch.setattr(recovery, 'owned_receipt', read_then_compress)
+    assert (await _resume(authority, actor, ref, omit_messages=True))['session_id'] == ref.session_id
+    assert authority.runner.session_store._entries[authority.sessions[ref.session_id].route].session_id == 'child'
+
+
+@pytest.mark.asyncio
+async def test_unrelated_retirement_keeps_resume_preparation_off_loop(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    from gateway import session_local, session_local_recovery as recovery
+    from gateway.session_mutations import retire_live_sessions
+
+    authority, actor, ref, _ = await _local_session(tmp_path, monkeypatch)
+    other = session_local.create_local_session(authority, actor, dict(
+        request_id='other', source='gui', cwd=str(tmp_path), model='frozen', toolsets=[]))
+    loop, on_loop = threading.get_ident(), []
+    prepare, publish, to_thread = recovery.prepare_local_session, recovery.publish_local_session, asyncio.to_thread
+    published = []
+
+    def recording_prepare(*args, **kwargs):
+        if not published:  # resolution only; the later attach restores on the loop by design
+            on_loop.append(threading.get_ident() == loop)
+        return prepare(*args, **kwargs)
+
+    def recording_publish(*args, **kwargs):
+        published.append(True)
+        return publish(*args, **kwargs)
+
+    async def retire_other_after_prepare(func, *args, **kwargs):
+        result = await to_thread(func, *args, **kwargs)
+        if func is recording_prepare:
+            retire_live_sessions(authority, [other.session_id])
+        return result
+
+    monkeypatch.setattr(recovery, 'prepare_local_session', recording_prepare)
+    monkeypatch.setattr(recovery, 'publish_local_session', recording_publish)
+    monkeypatch.setattr(asyncio, 'to_thread', retire_other_after_prepare)
+    await _resume(authority, actor, ref, omit_messages=True)
+    assert on_loop == [False]
+
+
+@pytest.mark.asyncio
 async def test_omit_messages_resume_reads_no_transcript(tmp_path, monkeypatch):
     authority, actor, ref, physical = await _local_session(tmp_path, monkeypatch)
     _seed_compacted(authority.persistence, physical)
