@@ -67,14 +67,15 @@ class DiscordReactionsMixin:
             message = await self._reaction_target(event)
             if hasattr(message, "add_reaction"):
                 acked = await self._add_reaction(message, "👀")
-        event.metadata["_discord_eyes_sent"] = acked
+        # Not ``event.metadata``: gateway admission refuses a Discord event that carries any.
+        event._discord_eyes_sent = acked  # ty: ignore[missing-attribute]  # adapter-private
         await asyncio.to_thread(self._record_discord_processing_start, event, emoji_ack=acked)
 
     async def on_processing_complete(self, event: MessageEvent, outcome: ProcessingOutcome) -> None:
         """Swap the in-progress reaction for final reaction and durable state."""
         await asyncio.to_thread(self._record_discord_processing_complete, event, outcome)
         reactions_enabled = self._reactions_enabled()
-        eyes_sent = event.metadata.get("_discord_eyes_sent", False)
+        eyes_sent = getattr(event, "_discord_eyes_sent", False)
         if not reactions_enabled and not eyes_sent:
             return
         message = await self._reaction_target(event)

@@ -7,10 +7,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from gateway.config import Platform, PlatformConfig
+from gateway import session_finite
+from gateway.config import GatewayConfig, Platform, PlatformConfig
 from gateway.platforms.base import SendResult
 from gateway.platforms.event import MessageEvent, MessageType, ProcessingOutcome
+from gateway.run import GatewayRunner
 from gateway.session import SessionSource, build_session_key
+from gateway.session_authority import initialize_session_authority
 
 
 def _ensure_discord_mock():
@@ -158,6 +161,38 @@ async def test_removes_ack_when_reactions_are_disabled_mid_turn(adapter, monkeyp
     raw_message.add_reaction.assert_awaited_once_with("👀")
 
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reactions", ["true", "false"])
+async def test_acknowledged_message_is_still_admitted_by_the_gateway(tmp_path, monkeypatch, reactions):
+    """The start hook runs before the gateway handler: its bookkeeping must not get the message refused."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("DISCORD_ALLOWED_USERS", "42")
+    monkeypatch.setenv("DISCORD_REACTIONS", reactions)
+    runner = GatewayRunner(GatewayConfig())
+    adapter = DiscordAdapter(PlatformConfig(enabled=True, token="***", typing_indicator=False))
+    runner.adapters = {Platform.DISCORD: adapter}
+    authority = await initialize_session_authority(runner, profile_id="default", instance_id="test-ack")
+    runner._wire_adapter_handlers(adapter)
+    executed = []
+
+    async def execute(_authority, _ref, row):
+        executed.append(row["payload"]["text"])
+        return "ack"
+
+    monkeypatch.setattr(session_finite, "execute_finite_admission", execute)
+    adapter.send = AsyncMock(return_value=SendResult(success=True, message_id="999"))
+    raw_message = SimpleNamespace(add_reaction=AsyncMock(), remove_reaction=AsyncMock())
+    event = _make_event("7", raw_message)
+    event.source = adapter.build_source(chat_id="123", chat_type="dm", user_id="42")
+    try:
+        await asyncio.wait_for(
+            adapter._process_message_background(event, build_session_key(event.source)), 30)
+    finally:
+        authority.persistence.close()
+
+    assert executed == ["hello"], adapter.send.await_args_list
 
 
 class FakeChannel:
