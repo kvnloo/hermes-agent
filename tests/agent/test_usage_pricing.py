@@ -969,3 +969,16 @@ def test_anthropic_fast_response_without_a_fast_rate_is_unknown():
     result = estimate_usage_cost("claude-sonnet-4-6", _anthropic_usage("fast"), provider="anthropic")
     assert result.amount_usd is None
     assert result.status == "unknown"
+
+
+@pytest.mark.parametrize("alias", ["claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-5"])
+def test_anthropic_dated_snapshot_prices_like_its_alias(monkeypatch, alias):
+    """The Messages API answers an alias with a dated snapshot id; that id must keep the alias's price."""
+    # No models.dev or endpoint catalog: only the bundled rows can answer.
+    monkeypatch.setattr("agent.models_dev.get_model_info", lambda *a, **k: None)
+    monkeypatch.setattr("agent.usage_pricing.fetch_endpoint_model_metadata", lambda *a, **k: {})
+
+    served = estimate_usage_cost(f"{alias}-20260101", _anthropic_usage(), provider="anthropic")
+
+    assert served.amount_usd == estimate_usage_cost(alias, _anthropic_usage(), provider="anthropic").amount_usd
+    assert served.amount_usd is not None

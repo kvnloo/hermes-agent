@@ -511,8 +511,10 @@ def _normalize_bedrock_model_name(model: str) -> str:
 
 
 def _normalize_anthropic_model_name(model: str) -> str:
-    """Strip an ``anthropic/`` prefix and map dotted versions (4.7 → 4-7)."""
-    return re.sub(r"(\d+)\.(\d+)", r"\1-\2", _strip_prefix(model.lower().strip(), ("anthropic/",)))
+    """Strip an ``anthropic/`` prefix and a ``-YYYYMMDD`` snapshot date, and map dotted versions
+    (4.7 → 4-7). Exact rows are looked up first, so a snapshot with its own rate keeps it."""
+    name = re.sub(r"(\d+)\.(\d+)", r"\1-\2", _strip_prefix(model.lower().strip(), ("anthropic/",)))
+    return re.sub(r"-\d{8}$", "", name)
 
 
 # Anthropic dot-notation (opus-4.7) and Bedrock region-prefixed ids need
