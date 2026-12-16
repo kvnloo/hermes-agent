@@ -331,6 +331,32 @@ class TestAuditVerdicts:
         assert "running" in reason
 
 
+    def test_tree_shared_with_a_live_task_is_kept(self, repo, tmp_path, monkeypatch):
+        """A finished owner does not free a tree another live task works in (real board schema)."""
+        from hermes_cli import kanban_db
+        from hermes_cli.kanban_db_connect import connect
+
+        monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path / "kanban-home"))
+        monkeypatch.delenv("HERMES_KANBAN_DB", raising=False)
+        conn = connect()
+        owner = kanban_db.create_task(conn, title="owner")
+        tree, _ = _add_worktree(repo, owner, branch=f"wt/{owner}")
+        sharer = kanban_db.create_task(
+            conn, title="follow-up", workspace_kind="dir", workspace_path=str(tree)
+        )
+        conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (owner,))
+        conn.commit()
+
+        eligible, reason = worktree_gc.kanban_worktree_eligibility(owner)
+        assert eligible is False
+        assert sharer in reason
+
+        conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (sharer,))
+        conn.commit()
+        conn.close()
+        assert worktree_gc.kanban_worktree_eligibility(owner)[0] is True
+
+
 class TestReclaim:
     def test_reap_removes_tree_and_branch(self, repo):
         tree, branch = _add_worktree(repo, "hermes-clean")

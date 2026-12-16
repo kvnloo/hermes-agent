@@ -20,6 +20,7 @@ import sqlite3
 import subprocess
 import time
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import List, Optional
 
@@ -89,11 +90,23 @@ def _kanban_board_db_paths() -> list[Path]:
     return found
 
 
+def _live_sharer(rows: list, name: str) -> Optional[str]:
+    """Id of a non-terminal task whose ``workspace_path`` is in ``.worktrees/<name>``."""
+    for row in map(dict, rows):
+        if row.get("status") in _KANBAN_TERMINAL_STATUSES or not row.get("workspace_path"):
+            continue
+        parts = Path(row["workspace_path"]).expanduser().resolve(strict=False).parts
+        if (".worktrees", name) in pairwise(parts):
+            return str(row["id"])
+    return None
+
+
 def kanban_worktree_eligibility(name: str) -> tuple[bool, str]:
     """Whether a ``t_<hex>`` worktree is eligible for native sweep reclaim.
 
     Fails safe (not eligible) on any DB read ambiguity. Eligible when no board DB
-    has a non-terminal row for the task (orphaned or fully terminal).
+    has a non-terminal row for the task (orphaned or fully terminal) and no other
+    non-terminal task uses the tree as its workspace.
     """
     if not _KANBAN_RE.match(name):
         return True, ""
@@ -116,6 +129,7 @@ def kanban_worktree_eligibility(name: str) -> tuple[bool, str]:
             row = conn.execute(
                 "SELECT status FROM tasks WHERE id = ? LIMIT 1", (name,)
             ).fetchone()
+            sharer = _live_sharer(conn.execute("SELECT * FROM tasks").fetchall(), name)
         except Exception:
             if conn is not None:
                 with contextlib.suppress(Exception):
@@ -124,6 +138,8 @@ def kanban_worktree_eligibility(name: str) -> tuple[bool, str]:
         else:
             with contextlib.suppress(Exception):
                 conn.close()
+        if sharer:
+            return False, f"kanban task tree (workspace of live task {sharer})"
         if row is None:
             continue
         saw_any = True
