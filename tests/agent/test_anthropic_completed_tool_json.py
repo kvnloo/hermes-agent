@@ -189,3 +189,20 @@ def test_relay_accumulator_rejects_truncated_tool_json():
 
     with pytest.raises(EmptyStreamError, match="tool_use block 0"):
         accumulator.finalize()
+
+
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "model_context_window_exceeded"])
+def test_output_limit_cut_tool_block_reaches_length_recovery(stop_reason, monkeypatch):
+    monkeypatch.setenv("HERMES_STREAM_RETRIES", "0")
+    events = [
+        _message_start(),
+        *_tool_block(0, "call_1", "todo_list", ['{"todos":[{"content":"pro']),
+        *_message_end(stop_reason),
+    ]
+    agent = _anthropic_agent(events)
+
+    response = agent._interruptible_streaming_api_call(
+        {"model": "claude-opus-4-7", "messages": [], "max_tokens": 32}
+    )
+
+    assert response.stop_reason == stop_reason

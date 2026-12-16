@@ -23,6 +23,11 @@ _EMPTY_SCHEMA = {"type": "object", "properties": {}}
 _BEDROCK_REGION_PREFIXES = ("global.", "us.", "eu.", "apac.", "ap.", "au.", "jp.", "ca.", "sa.", "me.", "af.")
 
 
+# stop_reasons under which a half-written ``tool_use`` input is expected: the length-recovery path
+# refuses to run the call and retries with a larger output cap, so it must receive the message.
+OUTPUT_LIMIT_STOP_REASONS = frozenset({"max_tokens", "model_context_window_exceeded"})
+
+
 def parse_completed_tool_input(raw_json: str, *, index: int) -> dict[str, Any]:
     """Strictly parse a completed Anthropic ``tool_use`` input JSON buffer."""
     try:

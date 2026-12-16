@@ -27,7 +27,7 @@ from agent.anthropic_endpoints import (
 )
 from agent.anthropic_message_convert import (
     convert_messages_to_anthropic, convert_tools_to_anthropic, normalize_model_name,
-    parse_completed_tool_input,
+    OUTPUT_LIMIT_STOP_REASONS, parse_completed_tool_input,
 )
 from agent.errors import EmptyStreamError, RedirectRefusedError
 from agent.tool_history_as_text import tool_history_for_request
@@ -891,6 +891,8 @@ class _AnthropicStreamGuard:
         from anthropic.types import MessageDeltaUsage, Usage
         output_tokens = 0
         tool_input_json: dict[int, str] = {}
+        # Held until stop_reason is known: it arrives after the block's content_block_stop.
+        invalid_input: EmptyStreamError | None = None
         for event in self._inner:
             etype = getattr(event, "type", None)
             if etype == "message_start":
@@ -912,16 +914,27 @@ class _AnthropicStreamGuard:
                 if isinstance(index, int):
                     raw_json = tool_input_json.pop(index, None)
                     if raw_json:
-                        parse_completed_tool_input(raw_json, index=index)
+                        try:
+                            parse_completed_tool_input(raw_json, index=index)
+                        except EmptyStreamError as exc:
+                            invalid_input = invalid_input or exc
             elif etype == "message_delta" and getattr(event, "usage", None) is None:
                 # accumulate_event() assigns delta output_tokens unconditionally; carry
                 # message_start's count forward instead of clobbering it with 0.
                 event.usage = MessageDeltaUsage(output_tokens=output_tokens)
             elif etype == "message_stop":
+                if invalid_input is not None:
+                    raise invalid_input
                 for index, raw_json in sorted(tool_input_json.items()):
                     if raw_json:
                         parse_completed_tool_input(raw_json, index=index)
                 tool_input_json.clear()
+            stop_reason = getattr(getattr(event, "delta", None), "stop_reason", None)  # message_delta only
+            if stop_reason in OUTPUT_LIMIT_STOP_REASONS:
+                invalid_input = None
+                tool_input_json.clear()
+            elif stop_reason is not None and invalid_input is not None:
+                raise invalid_input
             yield event
 
 
