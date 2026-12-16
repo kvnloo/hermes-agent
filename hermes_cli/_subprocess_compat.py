@@ -1041,6 +1041,7 @@ def run_bounded(
     if not argv:
         raise ValueError("argv must be a non-empty command")
     popen_kwargs: dict = (
+        # detached-spawn: ok — awaited; any exit from communicate() tree-kills the group (kill_and_drain)
         {"creationflags": windows_hide_flags()} if IS_WINDOWS else {"process_group": 0}
     )
     try:
@@ -1049,7 +1050,7 @@ def run_bounded(
         proc, job = spawn_server(
             list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
-            text=text, encoding="utf-8" if text else None, errors=errors,
+            text=text, encoding="utf-8" if text else None, errors=errors if text else None,
             env=dict(env) if env is not None else None, cwd=cwd, **popen_kwargs)
     except Exception:
         if raise_on_spawn_failure:
@@ -1057,9 +1058,12 @@ def run_bounded(
         return None
     try:
         stdout, stderr = proc.communicate(input=input, timeout=timeout)
-    except Exception:
+    except BaseException as exc:
+        # The child leads its own group, so a terminal Ctrl+C never reaches it: only we can.
         _close_job(job)
         kill_and_drain(proc, 1)
+        if not isinstance(exc, Exception):
+            raise
         return None
     _close_job(job)
     return subprocess.CompletedProcess(list(argv), proc.returncode, stdout, stderr)
