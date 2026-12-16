@@ -30,7 +30,9 @@ def outcome_line(to: str, entry: dict) -> str:
         return f"{to} answered." if entry.get("reply") else f"{to} finished its turn without replying."
     why = str(entry.get("error") or entry.get("detail") or "").strip().rstrip(".")
     if status == "cancelled":
-        where = _blocked_where(entry.get("target_state"))
+        state = entry.get("target_state")
+        # The cancelled request is over, so a running turn on their side is a different one.
+        where = "it is busy with another turn" if state == "working" else _blocked_where(state)
         if where:
             return (f"{to} never answered: the request was cancelled. Right now {where}. "
                     "Tell your user, do not resend.")

@@ -111,3 +111,12 @@ def test_a_cancelled_wait_still_says_why_the_teammate_was_blocked():
         "user to approve a command. Tell your user, do not resend.")
     assert line("@lauren", {"status": "cancelled"}) == (
         "@lauren never answered: the request was cancelled.")
+
+
+def test_a_cancelled_request_is_never_reported_as_still_running():
+    """A withdrawn queued request reads ``working`` while the teammate runs other work: that turn
+    is not the cancelled one, so the sentence must not say "its turn is still running"."""
+    line = bot_mode_dm_outcome.outcome_line("@lauren", {"status": "cancelled", "target_state": "working"})
+
+    assert "busy with another turn" in line
+    assert "still running" not in line
