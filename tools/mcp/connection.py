@@ -201,10 +201,13 @@ class MCPServerTask:
         self._recycled_reason = None
         self._advance_generation()
 
+    def _rpc_busy(self) -> bool:
+        # Parallel HTTP calls release the RPC lock before they run, so check inflight tasks too.
+        return self._rpc_lock.locked() or any(not t.done() for t in self._inflight_tasks)
+
     def _stdio_recycle_deadlines(self):
-        # Never recycle under a call: parallel HTTP calls release the RPC lock before they run,
-        # so also stay alive while any inflight task is pending.
-        if self._rpc_lock.locked() or any(not t.done() for t in self._inflight_tasks):
+        # Never recycle under a call.
+        if self._rpc_busy():
             return []
         limits = (
             (self._lifecycle_started_at, self._max_lifetime_seconds, "max_lifetime_seconds"),
@@ -448,6 +451,8 @@ class MCPServerTask:
         return True
 
     async def _wait_for_rpc_idle(self) -> None:
+        while pending := [t for t in self._inflight_tasks if not t.done()]:
+            await asyncio.wait(pending)
         async with self._rpc_lock:
             pass
 
@@ -477,7 +482,8 @@ class MCPServerTask:
                 if recycle_deadline is not None:
                     recycle_timeout = max(0.0, recycle_deadline - time.monotonic())
                     timeout = recycle_timeout if timeout is None else min(timeout, recycle_timeout)
-                elif not is_http and self._rpc_lock.locked():
+                elif self._rpc_busy():
+                    # Deadlines are hidden while busy; wake when the call ends to re-arm them.
                     rpc_idle_task = rpc_idle_task or asyncio.ensure_future(self._wait_for_rpc_idle())
                 waiters = [t for t in (shutdown_task, reconnect_task, rpc_idle_task) if t is not None]
                 done, _pending = await asyncio.wait(
@@ -502,7 +508,7 @@ class MCPServerTask:
                         self._mark_session_proven()
                     continue
                 if self.session:
-                    if self._rpc_lock.locked() or any(not t.done() for t in self._inflight_tasks):
+                    if self._rpc_busy():
                         continue
                     try:
                         async with self._rpc_lock:

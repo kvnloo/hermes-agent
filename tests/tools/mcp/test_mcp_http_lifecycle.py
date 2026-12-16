@@ -520,3 +520,23 @@ def test_http_idle_recycle_skips_while_call_inflight() -> None:
         assert server._stdio_recycle_reason() is None
         assert server._recycle_if_due() is False
         assert server._recycled_reason is None
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_http_idle_recycle_follows_a_call_longer_than_idle_timeout(parallel: bool) -> None:
+    with RunningFakeHttpMcpServer() as srv:
+        srv.faults.read_delay_s = 2.5
+        assert register_mcp_servers({"slow": {
+            "url": srv.url, "trust": "full", "idle_timeout_seconds": 1,
+            "supports_parallel_tool_calls": parallel,
+        }})
+        out = _call("mcp__slow__read_item", {"item_id": "s1"})
+        assert json.loads(out["result"])["item_id"] == "s1"
+        assert srv.faults.call_counts["read_item"] == 1
+
+        # Well inside the 180 s keepalive interval: the call finishing must re-arm the idle timer.
+        server = get_runtime_store().servers[_resolve_server_key("slow")]
+        deadline = time.monotonic() + 10.0
+        while not server._recycled_reason and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert server._recycled_reason == "idle_timeout_seconds"

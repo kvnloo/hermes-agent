@@ -173,6 +173,7 @@ class HttpFaultConfig:
     _stale_401_release: threading.Event | None = None
     force_oversized_bytes: int = 0
     parallel_barrier_count: int = 0
+    read_delay_s: float = 0.0
     max_in_flight: int = 0
     _in_flight: int = 0
     _barrier_event: asyncio.Event | None = None
@@ -475,6 +476,7 @@ class RunningFakeHttpMcpServer:
                     if faults._in_flight >= faults.parallel_barrier_count:
                         faults._barrier_event.set()
                     await asyncio.wait_for(faults._barrier_event.wait(), timeout=5.0)
+                await asyncio.sleep(faults.read_delay_s)  # health: allow HX013 -- server latency is under test
                 return json.dumps({"item_id": item_id, "calls": faults.bump("read_item")})
             finally:
                 faults._in_flight -= 1
