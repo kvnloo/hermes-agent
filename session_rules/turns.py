@@ -243,6 +243,14 @@ def steer_marker_text(text: Any) -> Optional[str]:
     return text[start:end].strip() or None
 
 
+def steer_row_words(text: str) -> Optional[str]:
+    """``steer_marker_text`` only when *text* is the marker row itself; a marker quoted inside typed text is None."""
+    row = text.strip()
+    if not (row.startswith(_STEER_MARKER_LEAD) and row.endswith(STEER_MARKER_CLOSE)):
+        return None
+    return steer_marker_text(row)
+
+
 def steer_display_text(message: Mapping[str, Any]) -> Optional[str]:
     """The user's words in a stored steer row: from the marker in its ``content``, else from its sidecar.
 
@@ -458,6 +466,10 @@ MAX_ITERATIONS_SUMMARY_REQUEST = (
     "summarizing what you've found and accomplished so far, without calling any more tools."
 )
 _BACKGROUND_PROCESS_NOTIFICATION_PREFIX = "[IMPORTANT: Background process "
+# Heartbeats and batched completions do not open with the prefix above.
+_BACKGROUND_PROCESS_NOTICE_RE = re.compile(
+    r"\[Background process \S+ heartbeat #|\[IMPORTANT: \d+ background process(?:es)? (?:completed|results arrived)"
+)
 
 
 # Explicit end boundary: weak models otherwise read quoted headers as fresh
@@ -643,7 +655,7 @@ def _is_synthetic_compression_user_turn(message: Any) -> bool:
         _DEGENERATE_FINAL_NUDGE, _DROPPED_TOOLCALL_NUDGE_CONTENT, _EMPTY_TOOL_RESPONSE_NUDGE,
         _LENGTH_CONTINUATION_NETWORK_STUB, _LEGACY_LENGTH_CONTINUATION_NETWORK_STUB,
         _LENGTH_CONTINUATION_OUTPUT_LIMIT,
-    } or text.startswith((
+    } or bool(_BACKGROUND_PROCESS_NOTICE_RE.match(text)) or text.startswith((
         _BACKGROUND_PROCESS_NOTIFICATION_PREFIX, TODO_INJECTION_HEADER + "\n", _LENGTH_CONTINUATION_DROPPED_TOOLS_PREFIX,
     ))
 

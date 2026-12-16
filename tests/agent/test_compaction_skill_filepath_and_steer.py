@@ -8,7 +8,10 @@
 
 import json
 
+import pytest
+
 from agent.context_compressor import (
+    ContextCompressor,
     _build_verbatim_user_section,
     collect_ghosted_skill_refs,
     _extract_pruned_skill_names,
@@ -89,3 +92,23 @@ def test_background_notices_are_not_quoted():
     section = _build_verbatim_user_section(rows)
     assert "real words" in section
     assert "proc_" not in section and "background process" not in section.lower().split("(every real")[0]
+
+
+def test_quoted_marker_and_apostrophe_path_are_not_lost():
+    typed = f"Why is this logged?\n{STEER_MARKER_OPEN}\nold\n{STEER_MARKER_CLOSE}\nFix the logger."
+    section = _build_verbatim_user_section([_user(typed)])
+    assert "Why is this logged?" in section and "Fix the logger." in section
+    path = "references/bob's notes.md"
+    assert _extract_pruned_skill_refs(_skill_pruned_marker("demo-skill", path)) == [("demo-skill", path)]
+
+
+@pytest.mark.parametrize("notice", [
+    "[Background process proc_ab12 heartbeat #3 — still running after 120s]",
+    "[IMPORTANT: 2 background processes completed. Results follow.]",
+    "[IMPORTANT: 2 background process results arrived while this session was busy.]",
+])
+def test_background_notice_does_not_become_the_latest_user_task(notice):
+    turns = [_user("Keep the report local."), {"role": "assistant", "content": "ok"}, _user(notice)]
+    compressor = ContextCompressor.__new__(ContextCompressor)
+    assert "Keep the report local." in ContextCompressor._latest_user_task_snapshot(turns)
+    assert compressor._fallback_anchors(turns)["user_asks"] == ["Keep the report local."]

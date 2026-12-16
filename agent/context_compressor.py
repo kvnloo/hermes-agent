@@ -798,7 +798,7 @@ def _skill_pruned_marker(skill_name: str, file_path: str | None = None) -> str:
 # Anchored on the shared prefix. Parses the original ``skill_view(name='X')`` shape and the ``file_path`` shape.
 _SKILL_PRUNED_MARKER_RE = re.compile(
     re.escape(SKILL_PRUNED_MARKER_PREFIX)
-    + r"[^\]]*?reload with skill_view\(name='([^']+)'(?:, file_path='([^']+)')?\)",
+    + r"[^\]]*?reload with skill_view\(name='([^']+)'(?:, file_path='([^\n]+?)')?\)",
 )
 
 # A pruned skill reference: (skill name, file_path or None for the SKILL.md itself).
@@ -827,7 +827,7 @@ def _skill_view_failed(content: Any) -> bool:
 _PRUNED_SKILLS_SECTION_HEADING = "## Pruned Skills"
 
 
-def _reinject_pruned_skill_markers(summary: str, skill_names: "list[str | SkillRef]") -> str:
+def _reinject_pruned_skill_markers(summary: str, skill_names: "Sequence[str | SkillRef]") -> str:
     """Deterministically restore prune markers the summarizer dropped (*skill_names*: names or ``(name, file_path)``
     pairs). Presence is checked against the canonical marker; the appended block is plain redacted body text."""
     markers = [_skill_pruned_marker(*((item, None) if isinstance(item, str) else item)) for item in skill_names]
@@ -885,8 +885,8 @@ def _build_verbatim_user_section(turns: list[dict[str, Any]]) -> str:
         if msg.get("role") != "user" or is_compression_continuation_marker(msg):
             continue
         content = _typed_user_text(_content_text_for_contains(msg.get("content")))
-        from session_rules.turns import steer_marker_text  # a steer row: quote the user's words, not the marker
-        content = steer_marker_text(content) or content
+        from session_rules.turns import steer_row_words  # a steer row: quote the user's words, not the marker
+        content = steer_row_words(content) or content
         if _synthetic_user_row(content):
             continue
         remaining = _LEAN_USER_MESSAGES_BUDGET_CHARS - used
@@ -3929,7 +3929,7 @@ Write only the summary body. Do not include any preamble or prefix."""
             _DEGENERATE_FINAL_NUDGE, _DROPPED_TOOLCALL_NUDGE_CONTENT, _EMPTY_TOOL_RESPONSE_NUDGE,
             _LENGTH_CONTINUATION_NETWORK_STUB, _LEGACY_LENGTH_CONTINUATION_NETWORK_STUB,
             _LENGTH_CONTINUATION_OUTPUT_LIMIT,
-        } or text.startswith((
+        } or bool(_turns._BACKGROUND_PROCESS_NOTICE_RE.match(text)) or text.startswith((
             _BACKGROUND_PROCESS_NOTIFICATION_PREFIX, TODO_INJECTION_HEADER + "\n", _LENGTH_CONTINUATION_DROPPED_TOOLS_PREFIX,
         ))
 
