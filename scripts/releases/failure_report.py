@@ -35,7 +35,9 @@ from scripts.releases import waiver
 
 # Setup steps: a red here never reached the job's own work.
 INFRA_STEP = re.compile(r"^(Set up job|Set up runner|Set up .+|Initialize containers|Checkout( .+)?|"
-                        r"Run (useblacksmith|actions)/checkout.*|Run \./\.github/actions/setup-.*)$")
+                        r"Run (useblacksmith|actions)/checkout.*|Run \./\.github/actions/(retry|setup-.*)|"
+                        r"Install (.+ )?dependenc(y|ies)( for .+)?|Install (uv|tmux|bubblewrap|Nix|ripgrep \(.+\))|"
+                        r"Retry (driver tool setup|the chat driver dependencies))$")
 INFRA_LOG = re.compile(
     r"Failed to connect to|Operation timed out|Connection reset by peer|Could not resolve host|"
     r"lost communication with the server|runner has received a shutdown signal|TLS handshake timeout|"

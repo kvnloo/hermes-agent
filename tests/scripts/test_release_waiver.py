@@ -118,6 +118,17 @@ def test_a_leg_whose_setup_step_failed_never_ran_its_tests_so_only_a_person_can_
     assert "WAIVED install-e2e: failure waived" in summary.read_text()
 
 
+# The setup steps of real leg workflows. The macOS bundled leg's first tool setup is continue-on-error,
+# so a double failure is reported on the retry step.
+@pytest.mark.parametrize("setup", ["Retry driver tool setup", "Retry the chat driver dependencies",
+                                   "Install dependencies", "Install system dependencies for Electron",
+                                   "Install ripgrep (prebuilt binary)", "Run ./.github/actions/retry"])
+def test_a_failed_dependency_install_is_a_setup_failure(tmp_path, setup):
+    steps = [{"name": setup, "conclusion": "failure"}, {"name": "Run tests", "conclusion": "skipped"}]
+    with pytest.raises(ValueError, match="install-e2e=failure"):
+        _gate(tmp_path, {"install-e2e": "failure"}, [], steps={LEG: steps})
+
+
 def _source_legs(result: str) -> dict[str, str]:
     """One source leg per OS besides LEG, each concluded ``result``."""
     return {f"Install and update E2E / {os_name}: installer-script -> installer-script (v0.22.0 -> HEAD) / {job}": result

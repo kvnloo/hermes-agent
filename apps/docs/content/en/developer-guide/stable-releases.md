@@ -303,7 +303,7 @@ planner or setup job a leg needs (`Install and update E2E / Expand
 combinations`, `Full CI pipeline / Python tests / e2e-upgrade-plan`,
 `termux-checks / Detect R2 credentials`) keeps its caller blocking: the tests
 never ran. So does a test leg whose first failed step is a setup step (`Set up
-job`, checkout, `Set up locked Python and test dependencies`): rerun it, or waive
+job`, checkout, `Set up locked Python and test dependencies`, a dependency install): rerun it, or waive
 it by name. A job with job-level `continue-on-error: true` (install-e2e's
 `Prepare <os> leg inputs`, which every step of keeps green anyway) is best
 effort: the jobs that need it still run, so its red neither blocks nor needs a
