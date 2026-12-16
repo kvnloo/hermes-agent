@@ -1,5 +1,6 @@
 """Cron admissions retain exact job identity and stored-job model policy."""
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -197,10 +198,7 @@ def test_draining_owner_still_answers_status_and_cancel_of_admitted_cron_work(tm
 
 
 def test_cron_submit_without_workdir_uses_agent_cwd(tmp_path, monkeypatch):
-    """When a cron job omits workdir, the fallback cwd uses resolve_agent_cwd().
-    An absolute path is passed to build_policy instead of "." or absent,
-    which fails gateway validation on Windows (Docker terminal backends, #163743).
-    """
+    """A workdir-less job under a relative runtime cwd is admitted with an absolute one (#163743)."""
     from cron import jobs
     from gateway import run, session_cron
     from gateway.session import SessionStore
@@ -208,11 +206,12 @@ def test_cron_submit_without_workdir_uses_agent_cwd(tmp_path, monkeypatch):
     from gateway.session_contract import SessionActor
 
     monkeypatch.setenv('HERMES_HOME', str(tmp_path))
-    monkeypatch.setattr(jobs, 'get_job', lambda jid: {'id': jid, 'prompt': 'test'})
+    monkeypatch.setattr(jobs, 'get_job', lambda jid: {'id': jid, 'prompt': 'test', 'model': 'per-job-model'})
     monkeypatch.setattr(run, '_load_gateway_config', lambda: {'model': {}, 'platform_toolsets': {'cli': []}})
-    fake_cwd = tmp_path / 'my-workspace'
-    fake_cwd.mkdir()
-    monkeypatch.setattr(session_cron, 'resolve_agent_cwd', lambda: fake_cwd)
+    workspace = tmp_path / 'my-workspace'
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    monkeypatch.setenv('TERMINAL_CWD', '.')
     db = storage_handle(tmp_path)
     from gateway.config import GatewayConfig
     store = SessionStore(tmp_path / 'sessions', GatewayConfig())
@@ -229,10 +228,19 @@ def test_cron_submit_without_workdir_uses_agent_cwd(tmp_path, monkeypatch):
         params = {'job_id': 'job-no-workdir', 'request_id': 'fire', 'extra_prompt': None}
         receipt = await session_cron.operation(authority, 'submit', params, actor)
         policy = runner.adapters[next(iter(runner.adapters))].policies[receipt['session_id']]
-        assert policy.cwd is not None
-        assert 'my-workspace' in str(policy.cwd)
+        assert Path(policy.cwd) == workspace.resolve()
 
     try:
         asyncio.run(probe())
     finally:
         db.close()
+
+
+def test_omitted_cwd_is_absolute_for_non_cron_callers(tmp_path, monkeypatch):
+    from gateway.session_policy import build_policy
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('TERMINAL_CWD', '.')
+    config = {'model': {}, 'platform_toolsets': {'cli': []}}
+    policy = build_policy({'source': 'gui'}, config, private_secrets={})
+    assert Path(policy.cwd) == tmp_path.resolve()

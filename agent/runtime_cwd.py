@@ -106,7 +106,7 @@ def _resolve_configured_cwd(
 
 def resolve_agent_cwd() -> Path:
     """Configured cwd, else the launch dir (os.getcwd()'s OSError on a deleted cwd deliberately propagates)."""
-    return _resolve_configured_cwd(override_is_final=False) or Path(os.getcwd())
+    return (_resolve_configured_cwd(override_is_final=False) or Path(os.getcwd())).absolute()
 
 
 def resolve_context_cwd(*, include_session_override: bool = True) -> Path | None:
