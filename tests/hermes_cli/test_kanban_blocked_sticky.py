@@ -207,3 +207,25 @@ def test_block_todo_child_stays_blocked_after_parent_completes(kanban_home: Path
         promoted = kb.recompute_ready(conn)
         assert promoted == 0, "blocked todo child must not auto-promote after parent completes"
         assert kb.get_task(conn, child).status == "blocked"
+
+
+def test_block_todo_keeps_pending_review_phase(kanban_home: Path) -> None:
+    """A card sent back to ``todo`` from ``review`` still owes that review
+    after being blocked there and unblocked."""
+    with kbc.connect() as conn:
+        parent = kb.create_task(conn, title="parent")
+        kb.complete_task(conn, parent, result="v1")
+        child = kb.create_task(conn, title="child", parents=[parent], assignee="worker")
+        kb.claim_task(conn, child)
+        run_id = kb.get_task(conn, child).current_run_id
+        assert kb.request_review(conn, child, summary="ready", expected_run_id=run_id)
+
+        # Reopen the parent: the child is re-gated to ``todo``.
+        with kb.write_txn(conn):
+            conn.execute("UPDATE tasks SET status = 'ready' WHERE id = ?", (parent,))
+        kb.invalidate_descendants_for_parent_reopen(conn, parent, author="operator")
+        assert kb.block_task(conn, child, reason="hold")
+
+        kb.complete_task(conn, parent, result="v2")
+        assert kb.unblock_task(conn, child)
+        assert kb.get_task(conn, child).status == "review"

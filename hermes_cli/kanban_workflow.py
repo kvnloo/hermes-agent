@@ -124,7 +124,7 @@ DEFAULT_WORKFLOW = Workflow(
     ),
     manual=_frozen_manual({
         "triage": ("todo", "ready"),
-        "todo": ("triage", "scheduled", "ready"),
+        "todo": ("triage", "scheduled", "ready", "blocked"),
         "scheduled": ("triage", "todo", "ready"),
         "ready": ("triage", "todo", "scheduled", "blocked", "review", "done"),
         "running": ("triage", "todo", "scheduled", "ready", "blocked", "review", "done"),
