@@ -238,6 +238,7 @@ _LOCAL_FUSE_FSTYPES = frozenset({
     "fuse.ntfs3g", "fuse.ntfs-3g",
     "fuse.rofs", "fuse.squashfuse",  # read-only image mounts
     "fuse.loopback", "fuse.bindfs", "fuse.mergerfs", "fuse.mhddfs",  # local path stacking
+    "fuse.fuse-overlayfs", "fuse.unionfs",  # local union layers (fuse-overlayfs: rootless container storage)
     "fuse.encfs", "fuse.gocryptfs", "fuse.cryfs", "fuse.truecrypt",  # local crypto layers
 })
 _network_fs_cache: dict[str, bool] = {}

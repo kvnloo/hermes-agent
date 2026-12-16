@@ -123,6 +123,8 @@ def test_warning_names_the_mount_fstype_and_server(mountinfo):
     ("fuseblk", False),
     ("fuse.rofs", False),
     ("fuse.mergerfs", False),
+    ("fuse.fuse-overlayfs", False),  # rootless Podman/Docker container root: a local union, like kernel overlay
+    ("fuse.unionfs", False),
     ("ext4", False),
     ("overlay", False),
     ("tmpfs", False),
