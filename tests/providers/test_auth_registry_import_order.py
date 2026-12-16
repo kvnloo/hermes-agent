@@ -73,14 +73,18 @@ def test_tui_import_exposes_auth_registry_to_provider_plugins(tmp_path):
     assert "partially initialized module 'hermes_cli.auth'" not in probe.stderr
 
 
-@pytest.mark.parametrize("first_module", ["agent.model_metadata", "hermes_cli.models"])
-def test_provider_plugin_can_import_cli_models_during_discovery(tmp_path, first_module):
-    """The first provider listing should not omit a plugin that imports the models CLI."""
+@pytest.mark.parametrize(("first_module", "plugin_import"), [
+    ("agent.model_metadata", "hermes_cli.models"),
+    ("hermes_cli.models", "hermes_cli.models"),
+    ("agent.model_metadata", "agent.usage_pricing"),
+])
+def test_provider_plugin_can_import_cli_models_during_discovery(tmp_path, first_module, plugin_import):
+    """The first provider listing should not omit a plugin that imports modules built on model_metadata."""
     hermes_home = tmp_path / ".hermes"
     plugin_dir = hermes_home / "plugins" / "model-providers" / "models-import-probe"
     plugin_dir.mkdir(parents=True)
     (plugin_dir / "__init__.py").write_text(
-        "import hermes_cli.models\n"
+        f"import {plugin_import}\n"
         "from providers import register_provider\n"
         "from providers.base import ProviderProfile\n"
         "register_provider(ProviderProfile(\n"

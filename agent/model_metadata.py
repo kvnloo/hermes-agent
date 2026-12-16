@@ -79,18 +79,6 @@ def codex_extended_window(slug: Optional[str], ctx: Any = None, max_ctx: Any = N
     return CODEX_EXTENDED_CONTEXT_CAP if stale else None
 
 
-# Snapshot for callers inspecting this constant; prefix routing queries the registry live.
-try:
-    from providers import list_providers as _list_providers
-except Exception:
-    def _list_providers():
-        return []
-
-_PROVIDER_PREFIXES: frozenset[str] = frozenset(
-    value.lower()
-    for profile in _list_providers()
-    for value in (profile.name, *profile.aliases)
-)
 _OLLAMA_TAG_PATTERN = re.compile(r"^(\d+\.?\d*b|latest|stable|q\d|fp?\d|instruct|chat|coder|vision|text)", re.IGNORECASE)
 # Tailscale CGNAT (RFC 6598): `ipaddress.is_private` excludes it, yet Ollama
 # reached over Tailscale must count as local (timeout auto-bumps).
@@ -503,15 +491,6 @@ _URL_TO_PROVIDER: dict[str, str] = {
     "tokenhub.tencentmaas.com": "tencent-tokenhub", "api.lkeap.cloud.tencent.com": "tencent-tokenplan",
     "ollama.com": "ollama-cloud",
 }
-
-# Auto-extend with provider-profile hostnames not already mapped.
-try:
-    for _pp in _list_providers():
-        _host = _pp.get_hostname()
-        if _host and _host not in _URL_TO_PROVIDER:
-            _URL_TO_PROVIDER[_host] = _pp.name
-except Exception:
-    pass
 
 
 def _infer_provider_from_url(base_url: str) -> Optional[str]:
@@ -2579,3 +2558,24 @@ def _estimate_tools_tokens_rough(tools: list[dict[str, Any]]) -> int:
         _TOOLS_TOKENS_CACHE.pop(next(iter(_TOOLS_TOKENS_CACHE)), None)
     _TOOLS_TOKENS_CACHE[key] = (*signature, tokens)
     return tokens
+
+
+# Discovery runs last: a plugin it loads may import this module, so every name must already exist.
+try:
+    from providers import list_providers as _list_providers
+except Exception:  # health: allow BLE001 -- moved as-is; no registry means an empty snapshot
+    def _list_providers():
+        return []
+
+_PROVIDER_PREFIXES: frozenset[str] = frozenset(
+    value.lower()
+    for profile in _list_providers()
+    for value in (profile.name, *profile.aliases)
+)
+try:  # auto-extend _URL_TO_PROVIDER with profile hostnames
+    for _pp in _list_providers():
+        _host = _pp.get_hostname()
+        if _host and _host not in _URL_TO_PROVIDER:
+            _URL_TO_PROVIDER[_host] = _pp.name
+except Exception:
+    logger.debug("Provider hostname auto-extend failed", exc_info=True)
