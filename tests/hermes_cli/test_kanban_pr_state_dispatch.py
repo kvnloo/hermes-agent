@@ -109,3 +109,35 @@ def test_lookup_uses_system_fallback_when_gateway_path_omits_gh(tmp_path, monkey
     monkeypatch.setattr(prs, '_cache', {})
     assert prs.resolve_pr(PR) == ('MERGED', None)
     assert os.environ['PATH'] == gateway_path
+
+
+@pytest.mark.parametrize('state', ['OPEN', None])
+def test_timeout_after_partial_pr_gets_independent_scope_review(board, monkeypatch, state):
+    monkeypatch.setattr(kbd, 'resolve_pr', lambda url: (state, 'login'))
+    tid = _card(board, f'First deliverable: {PR}. Second is waiting for capacity.')
+    with kb.write_txn(board):
+        kb._synthesize_ended_run(board, tid, outcome='timed_out', error='Iteration budget exhausted (150/150)')
+    kbd.dispatch_once(board, dry_run=True)
+    assert kb.get_task(board, tid).status == 'ready'
+    kbd.dispatch_once(board, spawn_fn=lambda *_: pytest.fail('duplicate implementation'))
+    task = kb.get_task(board, tid)
+    assert (task.status, task.assignee) == ('review', 'reviewer')
+    row = board.execute("SELECT payload FROM task_events WHERE task_id=? AND kind='review_requested'", (tid,)).fetchone()
+    summary = json.loads(row[0])['summary']
+    assert 'timed out' in summary and 'deliverables' in summary and PR in summary
+
+
+def test_no_reviewer_parks_partial_work_and_repeated_unknown_has_one_event(board, monkeypatch):
+    monkeypatch.setattr(kbd, 'resolve_pr', lambda url: (None, None))
+    monkeypatch.setattr(profiles, 'list_profiles', lambda **kw: [SimpleNamespace(name='dev')])
+    tid = _card(board, PR)
+    with kb.write_txn(board):
+        kb._synthesize_ended_run(board, tid, outcome='timed_out')
+    other = _card(board, PR)
+    for _ in range(3):
+        result = kbd.dispatch_once(board, spawn_fn=lambda *_: pytest.fail('duplicate implementation'))
+        assert dict(result.respawn_guarded)[other] == 'active_pr'
+    task = kb.get_task(board, tid)
+    assert (task.status, task.block_kind) == ('blocked', 'needs_input')
+    assert board.execute("SELECT count(*) FROM task_events WHERE task_id=? AND kind='respawn_guarded'",
+                         (other,)).fetchone()[0] == 1

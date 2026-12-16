@@ -50,3 +50,63 @@ def resolve_pr(url: str) -> tuple[str | None, str | None]:
         _cache.pop(next(iter(_cache)))
     _cache[key] = time.monotonic(), state, author
     return state, author
+
+
+def review_guard(refs, latest_outcome, resolve, open_prs):
+    """A timeout leaves the scope incomplete even when one PR is open."""
+    partial = latest_outcome == "timed_out"
+    candidates, unknown = [], False
+    for _, url, author in refs:
+        state, login = resolve(url)
+        if state == "OPEN" or (partial and state is None):
+            candidates.append((url, author, login))
+        unknown |= state is None
+    if not candidates:
+        return "active_pr" if unknown else None
+    if open_prs is not None:
+        open_prs.extend(candidates)
+    return "pr_partial_review" if partial else "pr_review"
+
+
+def handoff(conn, task_id, assignee, run_id, candidates, profile_exists, *, partial, dry_run):
+    """Keep the implementer out of review. Never infer completion from a URL."""
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.profiles import list_profiles
+
+    excluded = {assignee.casefold()}
+    excluded.update(name.casefold() for _, author, login in candidates for name in (author, login) if name)
+    last_worker = conn.execute(
+        "SELECT profile FROM task_runs WHERE task_id = ? ORDER BY id DESC LIMIT 1", (task_id,),
+    ).fetchone()
+    if last_worker and last_worker[0]:
+        excluded.add(last_worker[0].casefold())
+    reviewer = next((p.name for p in list_profiles(lazy_skill_count=True)
+                     if p.name.casefold() not in excluded
+                     and (profile_exists is None or profile_exists(p.name))), None)
+    snapshot = (assignee, run_id)
+    urls = ", ".join(dict.fromkeys(url for url, _, _ in candidates))
+    if reviewer is None:
+        if partial and not dry_run:
+            kb.block_task(conn, task_id, kind="needs_input", ready_snapshot=snapshot,
+                          reason="Worker timed out. Assign an independent reviewer to check all deliverables "
+                                 "and the existing PR before resuming: " + urls)
+        return "pr_review_needs_reviewer"
+    summary = ("Worker timed out. Verify PR state and all deliverables. Request changes for missing work "
+               "on the existing PR, avoid duplicate PRs: " if partial else "Review open PR: ")
+    if dry_run or kb.request_review(conn, task_id, reviewer=reviewer, ready_snapshot=snapshot, summary=summary + urls):
+        return None
+    return "pr_review_retry"
+
+
+def repeated_hold(conn, task_id, reason):
+    """Keep the first event of a continuous PR hold. Still probe on every tick."""
+    if reason not in ("active_pr", "pr_review_needs_reviewer", "pr_review_retry"):
+        return False
+    row = conn.execute(
+        "SELECT kind, payload FROM task_events WHERE task_id=? ORDER BY id DESC LIMIT 1", (task_id,),
+    ).fetchone()
+    if not row or row[0] != "respawn_guarded":
+        return False
+    from hermes_cli import kanban_db as kb
+
+    return kb._json_dict(row[1]).get("reason") == reason
