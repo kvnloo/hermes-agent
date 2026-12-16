@@ -526,7 +526,7 @@ def _warn_orphaned_update_autostashes(
         print("  They may hold changes you have not restored; check `git status` before applying.")
         print("  Review with:  git stash show -p --include-untracked <sha>  (staged-only: git diff <sha>^1 <sha>^2)")
         print("  Restore with: git stash apply <sha>  (add --index to restore staged state too)")
-        print("  Discard with: git stash list --format='%gd %H %s'  (match <sha>, then git stash drop <stash@{n}>)")
+        print('  Discard with: git stash list --format="%gd %H %s"  (match <sha>, then git stash drop <stash@{n}>)')
         return len(stale)
     except Exception as exc:
         logger.debug("Autostash age check failed: %s", exc)

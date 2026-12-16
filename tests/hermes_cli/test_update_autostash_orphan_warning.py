@@ -9,6 +9,7 @@ test.
 """
 
 import re
+import shlex
 import subprocess
 from datetime import datetime, timedelta, timezone, UTC
 
@@ -80,10 +81,22 @@ def test_a_fresh_park_is_named_when_the_age_filter_is_off(tmp_path, capsys):
     assert "git diff <sha>^1 <sha>^2" in out
     assert "git stash apply <sha>" in out
     assert "--index" in out
-    assert "git stash list --format='%gd %H %s'" in out
+    assert "git stash list --format=" in out
     assert "match <sha>" in out
     assert short_sha in out
     assert name in out
+
+
+def test_printed_listing_command_runs_without_single_quote_quoting(tmp_path, capsys):
+    """cmd.exe groups with double quotes only, so the pasted command must not need single quotes."""
+    _make_repo_with_autostash(tmp_path, age_days=8)
+    update_cmd._warn_orphaned_update_autostashes(["git"], tmp_path)
+    command = re.search(r"Discard with: (git stash list .+?)  \(", capsys.readouterr().out).group(1)
+    lexer = shlex.shlex(command, posix=True)
+    lexer.whitespace_split, lexer.quotes, lexer.escape = True, '"', ""
+    result = subprocess.run(list(lexer), cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert _git(tmp_path, "rev-parse", "refs/stash").stdout.strip() in result.stdout
 
 
 def test_custom_positive_max_age_days_prints_configured_threshold(tmp_path, capsys):
