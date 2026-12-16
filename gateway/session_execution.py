@@ -57,6 +57,18 @@ def _refresh_local_compaction(agent: Any) -> None:
         apply_live_compaction_settings(agent, section)
 
 
+def skip_context_files_for(policy, user_config, platform_key) -> bool:
+    """A session policy's ``ignore_rules``, else ``gateway.platforms.<plat>.skip_context_files``."""
+    if policy:
+        return policy.ignore_rules
+    platforms_cfg = (user_config.get("gateway") or {}).get("platforms") or {}
+    # ``hermes gateway setup`` writes ``gateway.platforms`` as a LIST of enabled platform names,
+    # not a dict; treat any non-dict shape as "no per-platform overrides" rather than crashing.
+    if not isinstance(platforms_cfg, dict):
+        return False
+    return bool((platforms_cfg.get(platform_key) or {}).get("skip_context_files"))
+
+
 class GatewaySessionAgentMixin:
     # ── agent resolution (cache reuse vs fresh build) ───────────────────────────────────────
 
@@ -71,14 +83,7 @@ class GatewaySessionAgentMixin:
         filesystem-heavy context-file discovery (SOUL.md, AGENTS.md, .cursorrules)."""
         from gateway.session_policy import policy_for_source
         policy = policy_for_source(self._runner, self._ctx.source)
-        if policy:
-            return policy.ignore_rules
-        platforms_cfg = (self._ctx.user_config.get("gateway") or {}).get("platforms") or {}
-        # ``hermes gateway setup`` writes ``gateway.platforms`` as a LIST of enabled platform names,
-        # not a dict; treat any non-dict shape as "no per-platform overrides" rather than crashing.
-        if not isinstance(platforms_cfg, dict):
-            return False
-        return bool((platforms_cfg.get(platform_key) or {}).get("skip_context_files"))
+        return skip_context_files_for(policy, self._ctx.user_config, platform_key)
 
     def _cached_sid_is_dead(self, cache_lock, cache) -> tuple:
         """(peeked cached session_id, is_dead) — checked OUTSIDE the cache lock. "cached sid != current

@@ -200,3 +200,46 @@ def test_bare_refine_runs_while_automatic_reviews_are_disabled(tmp_path):
 
     assert seen['automatic'] == 0, ('enabled: false must stop the automatic review', seen)
     assert all(seen[leg][0] and seen[leg][1] for leg in ('warm', 'cold')), seen
+
+
+@pytest.mark.platforms("linux")  # the chaos harness reaps by POSIX signals
+def test_cold_refine_keeps_the_platforms_context_file_opt_out(tmp_path):
+    """``gateway.platforms.<name>.skip_context_files`` keeps project files out of a restarted gateway's
+    review request too, while the persona (SOUL.md) stays, as on the resident agent."""
+    peer = ThreadingHTTPServer(('127.0.0.1', 0), _Model)
+    peer.requests = []
+    threading.Thread(target=peer.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{peer.server_port}/v1'
+    root, project = Path(tmp_path) / 'gw', Path(tmp_path) / 'project'
+    root.mkdir()
+    project.mkdir()
+    (project / 'AGENTS.md').write_text('PROJECT_RULE_MARKER\n')
+    overrides = {'terminal': {'backend': 'local', 'cwd': str(project)},
+                 'gateway': {'platforms': {'chaosfake': {'skip_context_files': True}}}}
+    try:
+        warm = _gateway(root, url, **overrides)
+        (warm.hermes_home / 'SOUL.md').write_text('PERSONA_MARKER\n')
+        try:
+            warm.start()
+            mark = warm.mark()
+            warm.send_user('OPENED_PR_42')
+            assert warm.wait_for(lambda e: e.ev == 'send' and 'ACK_OPENED_PR_42' in e.data.get('text', ''),
+                                 60, 'turn reply', since=mark), warm.log_tail()
+        finally:
+            warm.stop()
+        cold = _gateway(root, url, **overrides)  # restarted: no cached agent
+        try:
+            cold.start()
+            mark = cold.mark()
+            cold.send_user('/refine cold pass')
+            assert cold.wait_for(lambda e: e.ev == 'send' and '💾' in e.data.get('text', ''),
+                                 60, 'cold summary', since=mark), cold.log_tail()
+        finally:
+            cold.stop()
+    finally:
+        peer.shutdown()
+        peer.server_close()
+
+    review = next(json.dumps(r['messages']) for r in peer.requests if _is_review(r))
+    assert 'PERSONA_MARKER' in review
+    assert 'PROJECT_RULE_MARKER' not in review

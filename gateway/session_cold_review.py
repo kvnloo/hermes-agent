@@ -54,6 +54,7 @@ def cold_review_parent(runner, source, session_key, session_id):
     from gateway.run import _load_gateway_config, _platform_config_key
     from gateway.session_api_turn import api_runtime_locked
     from gateway.session_authorities import active_authority
+    from gateway.session_execution import skip_context_files_for
     from gateway.session_policy import policy_for_source, policy_scope, policy_turn_toolsets
     from gateway.session_worker_construct import session_prefill, session_routing
     from run_agent import AIAgent
@@ -89,6 +90,8 @@ def cold_review_parent(runner, source, session_key, session_id):
             persistence=getattr(runner, "persistence", None),
             # The session's backup providers, as its next turn would carry them: the reviewer inherits the chain.
             fallback_model=None if api_runtime_locked() else runner._refresh_fallback_model(),
+            skip_context_files=skip_context_files_for(policy, user_config, platform_key),
+            load_soul_identity=not bool(policy and policy.ignore_rules),
             # The reviewer reads the transcript excerpt; this agent never runs a turn of its own.
             skip_memory=True)
         agent._end_session_on_close = False
