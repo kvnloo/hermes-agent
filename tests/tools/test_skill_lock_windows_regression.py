@@ -45,3 +45,28 @@ def test_windows_write_verbs_refused(locked_home, command):
 def test_copy_from_locked_skill_is_allowed(locked_home):
     source = (locked_home / 'skills' / 'locked' / 'SKILL.md').as_posix()
     assert command_refusal(f'Copy-Item {source} outside', str(locked_home)) is None
+
+
+@pytest.mark.parametrize('command', [
+    'Remove-Item -Recurse -Force {skills}',
+    'Copy-Item -Destination {target} -Path outside',
+    'robocopy outside {skill} /E',
+    'xcopy outside {skill} /E /I /Y',
+    'powershell -Command "Remove-Item -Recurse {skill}"',
+    'cmd //c "del {target}"',
+])
+def test_windows_write_forms_refused(locked_home, command):
+    skills = locked_home / 'skills'
+    command = command.format(skills=skills.as_posix(), skill=(skills / 'locked').as_posix(),
+                             target=(skills / 'locked' / 'SKILL.md').as_posix())
+    assert command_refusal(command, str(locked_home))
+
+
+@pytest.mark.parametrize('command', [
+    'Copy-Item -Destination outside -Path {skill}',
+    'robocopy {skill} outside /E',
+    'powershell -Command "Get-Content {skill}/SKILL.md"',
+])
+def test_windows_reads_from_locked_skill_allowed(locked_home, command):
+    skill = (locked_home / 'skills' / 'locked').as_posix()
+    assert command_refusal(command.format(skill=skill), str(locked_home)) is None
