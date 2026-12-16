@@ -429,6 +429,8 @@ def _write_to_spillover(content: str, filename: str, subdir: str = SPILLOVER_SUB
         spill_dir = get_hermes_home() / subdir
         spill_dir.mkdir(parents=True, exist_ok=True)
         path = spill_dir / filename
+        if not exclusive:  # a new directory entry, so remote sync's directory snapshot sees a reused name
+            path.unlink(missing_ok=True)
         with open(path, "xb" if exclusive else "wb") as fh:  # exclusive: never overwrite another original
             created = True
             fh.write(data)
