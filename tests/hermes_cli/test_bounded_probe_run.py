@@ -20,10 +20,12 @@ descendant-survival cases live in ``test_git_probe_tree_kill.py`` and now
 exercise the same code path through the ``bounded_git_probe`` delegation.
 """
 
+import signal
 import subprocess
 import sys
 import time
 
+import psutil
 import pytest
 
 from hermes_cli._subprocess_compat import bounded_git_probe, bounded_probe_run
@@ -110,3 +112,27 @@ def test_posix_child_gets_own_process_group():
     )
     assert result is not None
     assert result.stdout.strip() == "True"
+
+
+@pytest.mark.platforms("posix")  # SIGALRM stands in for Ctrl-C; the own-group child never sees SIGINT
+def test_interrupted_probe_takes_its_process_group_down(tmp_path):
+    """Ctrl-C during a probe must not leave the child running with nobody to time it out."""
+    pidfile = tmp_path / "pid"
+
+    def interrupt(*_):
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    signal.setitimer(signal.ITIMER_REAL, 1.0)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            bounded_probe_run(["sh", "-c", f"sleep 30 & echo $! > '{pidfile}'; wait"], timeout=20)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+    pid = int(pidfile.read_text())
+    deadline = time.monotonic() + 5
+    while psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+        assert time.monotonic() < deadline, "the probe's descendant survived the interrupt"
+        time.sleep(0.05)

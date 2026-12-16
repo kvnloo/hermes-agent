@@ -1268,13 +1268,16 @@ def bounded_probe_run(
         own_process_groups([proc.pid])
     try:
         stdout, stderr = proc.communicate(input=input, timeout=timeout)
-    except Exception:
+    except BaseException as exc:
         # Timeout OR any other communicate() failure (torn-down pipe, decode error): tree-kill and
         # drain bounded — leaving it running would leak the suspended-descendant class this guards.
+        # Ctrl-C too: the probe's own process group does not receive the terminal's SIGINT.
         _close_job(job)
         kill_and_drain(proc, 1)
         if owned:
             release_process_group_once_empty(proc.pid, proc=proc)
+        if not isinstance(exc, Exception):
+            raise
         return None
     # The probe exited on its own; anything it left behind (`&` jobs) goes with the job.
     _close_job(job)
