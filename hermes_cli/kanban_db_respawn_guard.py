@@ -65,7 +65,8 @@ def check_respawn_guard(
     a re-queue event arrived after it — a deliberate re-run) and ``"active_pr"``
     (PR URL in a recent comment; re-spawning risks a duplicate PR — unless a
     handoff or an explicit requeue (unblock, promotion, status → ready)
-    followed the comment: the card was put back to work on that PR). The
+    followed the comment). If the latest run timed out, route this partial
+    evidence to independent review (``"pr_partial_review"``). The
     review lane skips the last two: they are the *inputs* to a review handoff.
     Stale / dead claim locks are NOT a guard reason — the reclaim
     passes own those.
@@ -175,6 +176,8 @@ def check_respawn_guard(
                 conn, "task_events", task_id, max(pr_times),
                 f"AND kind IN {_ACTIVE_PR_LIFT_KINDS}", cols=", kind, payload", strict=True)):
             return None
+        if latest_run is not None and latest_run["outcome"] == "timed_out":
+            return "pr_partial_review"
         return "active_pr"
 
     return None
@@ -265,6 +268,36 @@ def _is_handoff_event(kind: str, payload: Optional[str]) -> bool:
         return False
     to = data.get("assignee")
     return bool(to) and "from" in data and data["from"] != to
+
+
+def _handoff_partial_pr(conn, task_id, assignee, run_id, profile_exists):
+    """Never respawn the author on a partial PR or infer completion from a URL."""
+    from hermes_cli.profiles import list_profiles
+
+    excluded = _own_authors(conn, task_id) | {assignee.lower()}
+    reviewer = next((p.name for p in list_profiles(lazy_skill_count=True)
+                     if p.name.lower() not in excluded and profile_exists and profile_exists(p.name)), None)
+    snapshot = (assignee, run_id)
+    note = ("Worker timed out. Verify all deliverables and the existing PR in the comments. "
+            "Request changes for missing work. Avoid duplicate PRs.")
+    if reviewer:
+        return _kb.request_review(conn, task_id, reviewer=reviewer, ready_snapshot=snapshot, summary=note)
+    return _kb.block_task(conn, task_id, kind="needs_input", ready_snapshot=snapshot,
+                          reason="Assign an independent reviewer. " + note)
+
+
+def record_guard(conn, task_id, assignee, run_id, reason, profile_exists):
+    """Route partial work. Keep one event per uninterrupted PR hold."""
+    if reason == "pr_partial_review" and _handoff_partial_pr(conn, task_id, assignee, run_id, profile_exists):
+        return
+    with _kb.write_txn(conn):
+        if reason in ("active_pr", "pr_partial_review"):
+            row = conn.execute(
+                "SELECT kind, payload FROM task_events WHERE task_id=? ORDER BY id DESC LIMIT 1", (task_id,),
+            ).fetchone()
+            if row and row[0] == "respawn_guarded" and _kb._json_dict(row[1]).get("reason") == reason:
+                return
+        _kb._append_event(conn, task_id, "respawn_guarded", {"reason": reason})
 
 
 from hermes_cli import kanban_db as _kb

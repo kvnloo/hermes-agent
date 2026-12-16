@@ -157,3 +157,45 @@ def test_long_guard_hold_warns_naming_the_card(kanban_home, caplog, monkeypatch)
         with caplog.at_level(logging.WARNING):
             kbd.dispatch_once(conn, dry_run=True)
     assert any(tid in r.getMessage() and "held by respawn guard" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("with_reviewer", [True, False])
+def test_timeout_with_own_partial_pr_cannot_spin_or_duplicate(kanban_home, monkeypatch, with_reviewer):
+    from types import SimpleNamespace
+
+    from hermes_cli import profiles
+
+    monkeypatch.setattr(kbd, "_profile_exists_fn", lambda: lambda name: name in {"dev", "reviewer"})
+    names = ["dev", "foreign"] + (["reviewer"] if with_reviewer else [])
+    monkeypatch.setattr(profiles, "list_profiles", lambda **kw: [SimpleNamespace(name=n) for n in names])
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="two deliverables", assignee="dev")
+        kb.add_comment(conn, tid, author="dev", body=f"First: {_PR.format(n=2)}. Second waiting for capacity.")
+        with kb.write_txn(conn):
+            kb._synthesize_ended_run(conn, tid, outcome="timed_out", error="Iteration budget exhausted (150/150)")
+        kbd.dispatch_once(conn, dry_run=True)
+        pending = kb.get_task(conn, tid)
+        assert pending is not None and pending.status == "ready"
+        kbd.dispatch_once(conn, spawn_fn=lambda *_: pytest.fail("duplicate implementation"))
+        task = kb.get_task(conn, tid)
+        assert task is not None
+        if with_reviewer:
+            assert (task.status, task.assignee) == ("review", "reviewer")
+        else:
+            assert (task.status, task.block_kind) == ("blocked", "needs_input")
+        payload = conn.execute("SELECT payload FROM task_events WHERE task_id=? AND kind IN "
+                               "('review_requested','blocked')", (tid,)).fetchone()[0]
+        assert "timed out" in payload and "deliverables" in payload
+
+
+def test_active_pr_repeats_only_after_new_event(kanban_home, monkeypatch):
+    monkeypatch.setattr(kbd, "_profile_exists_fn", lambda: lambda name: True)
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="one deliverable", assignee="dev")
+        for count in (1, 2):
+            kb.add_comment(conn, tid, author="dev", body=_PR.format(n=count))
+            for _ in range(3):
+                res = kbd.dispatch_once(conn, spawn_fn=lambda *_: pytest.fail("duplicate implementation"))
+                assert dict(res.respawn_guarded)[tid] == "active_pr"
+            assert conn.execute("SELECT COUNT(*) FROM task_events WHERE task_id=? AND kind='respawn_guarded'",
+                                (tid,)).fetchone()[0] == count
