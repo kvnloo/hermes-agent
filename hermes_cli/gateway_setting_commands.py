@@ -75,6 +75,12 @@ def run(cli, canonical, cmd):
     from hermes_cli.gateway_plugin_commands import STOPPED
     parts = (cmd or "").strip().split(None, 1)
     arg = parts[1].strip() if len(parts) > 1 else ""
+    # The owner never sees this process's cron marker, so a cron run's /cron add is refused here.
+    if canonical == "cron" and arg.split(None, 1)[:1] in (["add"], ["create"]):
+        from tools.cronjob_tools import CRON_SESSION_CREATE_REFUSAL, _cron_session_create_blocked
+        if _cron_session_create_blocked():
+            _cprint(f"  {CRON_SESSION_CREATE_REFUSAL}")
+            return True
     try:
         reply = _call(cli, connection, canonical, arg)
     except GatewayClientError as exc:

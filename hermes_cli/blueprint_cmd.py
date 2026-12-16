@@ -220,6 +220,9 @@ def handle_blueprint_command(
         return BlueprintCommandResult(text, agent_seed=build_blueprint_seed(blueprint))
 
     # `<name> slot=val …` -> fill + create directly (deterministic shortcut).
+    from tools.cronjob_tools import CRON_SESSION_CREATE_REFUSAL, _cron_session_create_blocked
+    if _cron_session_create_blocked():
+        return BlueprintCommandResult(CRON_SESSION_CREATE_REFUSAL)
     try:
         spec = fill_blueprint(blueprint, values, origin=_resolve_origin(origin))
     except BlueprintFillError as e:

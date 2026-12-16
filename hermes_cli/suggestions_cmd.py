@@ -43,6 +43,9 @@ def _accept(store, rest: str, origin, surface: str) -> str:
     if not rest:
         return "Usage: /suggestions accept <number|id>"
     from cron.scheduler import CronSchedulerRegistrationError
+    from tools.cronjob_tools import CRON_SESSION_CREATE_REFUSAL, _cron_session_create_blocked
+    if _cron_session_create_blocked():
+        return CRON_SESSION_CREATE_REFUSAL
     try:
         job = store.accept_suggestion(rest, origin=origin)
     except CronSchedulerRegistrationError as e:

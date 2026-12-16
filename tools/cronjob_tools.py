@@ -1073,6 +1073,13 @@ def _resolve_job_or_error(job_id: str):
     return job, None
 
 
+CRON_SESSION_CREATE_REFUSAL = (
+    "Blocked: creating cron jobs from inside a cron run is disallowed "
+    "(loop prevention, the same rule that withholds the cronjob tool). "
+    "Add the job from an interactive session, or set "
+    "cron.allow_agent_scheduling: true in config.yaml to allow it.")
+
+
 def _cron_session_create_blocked() -> bool:
     """CLI half of the #25752 loop prevention: the cronjob model tool is withheld from
     cron-spawned agents (``_resolve_cron_disabled_toolsets``) unless
@@ -1133,12 +1140,7 @@ def cronjob(
     try:
         normalized = (action or "").strip().lower()
         if normalized == "create" and _cron_session_create_blocked():
-            return tool_error(
-                "Blocked: creating cron jobs from inside a cron run is disallowed "
-                "(loop prevention, the same rule that withholds the cronjob tool). "
-                "Add the job from an interactive session, or set "
-                "cron.allow_agent_scheduling: true in config.yaml to allow it.",
-                success=False)
+            return tool_error(CRON_SESSION_CREATE_REFUSAL, success=False)
         handler = _JOBLESS_ACTIONS.get(normalized)
         if handler is not None:
             return handler(a)
