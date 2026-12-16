@@ -27,7 +27,7 @@ import threading
 from pathlib import Path
 
 from pm.filesystem import is_junction
-from utils import rmtree_readonly
+from utils import make_dirs_owner_writable, rmtree_readonly
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +179,7 @@ def publish_desktop_tree(source_dir: Path, target: Path, marker: dict | None, ig
     staged = staging / target.name
     try:
         shutil.copytree(source_dir, staged, symlinks=True, ignore=ignore)
+        make_dirs_owner_writable(staged)  # a read-only source: the marker is written here, then renamed
         if marker is None:
             # Only an installer writes the marker or the origin: one shipped in the repository would
             # claim another package's agent half, or a catalog entry (Electron drops both too).
@@ -192,7 +193,7 @@ def publish_desktop_tree(source_dir: Path, target: Path, marker: dict | None, ig
             rmtree_readonly(target)
         os.rename(staged, target)
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        rmtree_readonly(staging, ignore_errors=True)  # a copy that failed midway is still read-only
 
 
 def _desktop_entry(package_dir: Path, name: str) -> tuple[Path, os.stat_result] | None:

@@ -323,6 +323,16 @@ def unlink_files_older_than(directory: str | Path, pattern: str, max_age_seconds
     return removed
 
 
+def make_dirs_owner_writable(tree: str | Path) -> None:
+    """Give every directory of a private copy owner write. ``copytree`` keeps the source's modes, so a tree from a
+    read-only source (a Nix store path) is copied read-only: nothing can be written into it, Linux refuses to rename
+    it into another parent (its ``..`` entry changes), and plain ``rmtree`` cannot empty it."""
+    for dirpath, _dirnames, _filenames in os.walk(tree):
+        mode = os.stat(dirpath).st_mode
+        if not mode & stat.S_IWUSR:
+            os.chmod(dirpath, mode | stat.S_IWUSR)
+
+
 def rmtree_readonly(path: str | Path, *, ignore_errors: bool = False) -> None:
     """``shutil.rmtree`` that can also delete read-only trees.
 
