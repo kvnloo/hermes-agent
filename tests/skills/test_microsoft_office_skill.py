@@ -59,6 +59,15 @@ class PowerPointRenderTests(TestCase):
         with self.assertRaisesRegex(SystemExit, "produced no slide images"):
             self.renderer.render("empty.pptx", str(self.out_dir), "slide", 100)
 
+    def test_glob_characters_in_output_folder_are_literal(self):
+        self.configure_splitter([(b"new",)])
+        out_dir = self.out_dir / "report [v2]"
+
+        result = self.renderer.render("deck.pptx", str(out_dir), "slide", 100)
+
+        self.assertEqual(result["files"], [str(out_dir / "slide-1.png")])
+        self.assertEqual((out_dir / "slide-1.png").read_bytes(), b"new")
+
     def test_missing_tools_reported_without_creating_output(self):
         self.tools.return_value = None, "pdftoppm", ["soffice"]
         result = self.renderer.render("deck.pptx", str(self.out_dir), "slide", 100)
