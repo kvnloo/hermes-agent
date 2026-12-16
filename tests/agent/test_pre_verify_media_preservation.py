@@ -292,3 +292,16 @@ def test_preserve_intercepted_media_tags_does_not_break_intentional_silence():
         {"role": "user", "content": "Run QA.", "ephemeral": True},
     ]
     assert preserve_intercepted_media_tags(messages, "[SILENT]", turn_start=0) == "[SILENT]"
+
+
+def test_recovered_media_stays_ahead_of_a_closing_silence_marker():
+    from agent.turn_stop_gates import preserve_intercepted_media_tags
+    from gateway.response_filters import strip_trailing_silence_marker
+
+    messages = [
+        {"role": "user", "content": "Build it"},
+        {"role": "assistant", "content": "Draft.\nMEDIA:/tmp/shot1.png", "finish_reason": "verify_hook_continue"},
+    ]
+    merged = preserve_intercepted_media_tags(messages, "QA passed.\nNO_REPLY", turn_start=0)
+
+    assert strip_trailing_silence_marker(merged) == "QA passed.\nMEDIA:/tmp/shot1.png"

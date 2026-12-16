@@ -66,7 +66,7 @@ def preserve_intercepted_media_tags(
     """
     if not isinstance(final_response, str):
         return final_response
-    from gateway.response_filters import is_intentional_silence_response
+    from gateway.response_filters import is_intentional_silence_response, strip_trailing_silence_marker
 
     if is_intentional_silence_response(final_response):
         return final_response
@@ -108,9 +108,11 @@ def preserve_intercepted_media_tags(
         directives.append("[[audio_as_voice]]")
     if needs_document and "[[as_document]]" not in final_response:
         directives.append("[[as_document]]")
-    lines = directives + missing_tags
-    base = final_response.rstrip()
-    return "\n".join(lines) if not base else f"{base}\n" + "\n".join(lines)
+    # A closing silence marker is only stripped at delivery while it stays the last line.
+    text = final_response.rstrip()
+    base = strip_trailing_silence_marker(text)
+    marker = text[len(base):].strip()
+    return "\n".join(part for part in (base, *directives, *missing_tags, marker) if part)
 
 
 @dataclass
