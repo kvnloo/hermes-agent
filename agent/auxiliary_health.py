@@ -38,11 +38,17 @@ def _custom_health_base_url(provider: str, explicit_base_url: Optional[str] = No
     return ""
 
 
+# Failures of one model behind a custom router. A dropped connection stays endpoint-wide.
+_ROUTER_MODEL_REASONS = frozenset({
+    "rate limit", "server error", "provider overloaded", "request timed out", "invalid provider response",
+})
+
+
 def quarantine_model(provider: str, base_url: str, reason: Optional[str], model: Optional[str]) -> Optional[str]:
     """Return the failed model for a model-specific cooldown, or None for the whole endpoint."""
     if reason in (MODEL_NOT_FOUND, MODEL_INCOMPATIBLE):
         return model
-    if reason in ("rate limit", "server error", "provider overloaded") and _custom_health_base_url(provider, base_url):
+    if reason in _ROUTER_MODEL_REASONS and _custom_health_base_url(provider, base_url):
         return model
     return None
 

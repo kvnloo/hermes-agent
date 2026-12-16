@@ -950,7 +950,9 @@ def test_a_walk_where_every_entry_fails_tries_each_lane_once(is_async):
     (500, "Internal server error", ["busy", "ready"]),
     (503, "Upstream overloaded", ["busy", "ready"]),
     (429, "Weekly usage limit reached", ["busy"]),
-], ids=["temporary-throttle", "server-error", "overloaded", "account-quota"])
+    (408, "Request timeout", ["busy", "ready"]),
+    (200, "<html>not a completion</html>", ["busy", "ready"]),
+], ids=["temporary-throttle", "server-error", "overloaded", "account-quota", "timeout", "garbled-body"])
 @pytest.mark.parametrize("primary_status", [404, 403], ids=["missing", "upstream-unavailable"])
 def test_custom_router_fallback_models_share_only_account_quarantine(
     is_async, fallback_status, message, expected_fallbacks, primary_status,
@@ -969,6 +971,8 @@ def test_custom_router_fallback_models_share_only_account_quarantine(
                      if primary_status == 403 else {"message": "model not found"})
             return httpx.Response(primary_status, json={"error": error}, request=request)
         if model == "busy":
+            if fallback_status == 200:
+                return httpx.Response(200, text=message, request=request)
             return httpx.Response(fallback_status, json={"error": {"message": message}}, request=request)
         return httpx.Response(200, json={"id": "ok", "object": "chat.completion", "created": 0, "model": model,
                               "choices": [{"index": 0, "message": {"role": "assistant", "content": "ready"},
