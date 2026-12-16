@@ -18,6 +18,8 @@ import pytest
 
 from gateway.run import GatewayRunner
 from gateway.run_shutdown import GatewayShutdownMixin
+from tests.fixtures.storage_seed import seed_session
+from tests.gateway.fixtures.storage_handles import storage_handle
 from tests.gateway.restart_test_helpers import make_restart_runner
 
 
@@ -83,38 +85,78 @@ async def test_a_yielding_managed_worker_lets_the_drain_finish_early(tmp_path, m
         await asyncio.to_thread(worker.close)
 
 
-@pytest.mark.asyncio
-async def test_yielding_managed_worker_does_not_pin_the_restart_when_idle_wait(tmp_path, monkeypatch):
-    """The restart-when-idle wait (#77184 redesign) yields durable managed turns at WAIT START:
-    a real control-pipe child exits at its first frame, the wait reaches idle in seconds, and a
-    busy fleet no longer holds the restart open indefinitely. Chat turns, delegations and
-    notices keep their untouched "never cut on a timer" semantics."""
-    from gateway.restart_when_idle import await_idle
-    from gateway.session_managed_worker import ManagedWorker
+# A managed turn that finishes by itself ~1.5s after its bootstrap, unless a Stop reaches it first.
+_FINISHING_CHILD = """import json, os, queue, sys, threading, psutil
+from hermes_cli.process_identity import worker_birth
+me = psutil.Process()
+out = os.fdopen(os.dup(sys.stdout.fileno()), 'wb', buffering=0)
+def send(frame):
+    out.write((json.dumps(frame) + '\\n').encode())
+frames = queue.Queue()
+threading.Thread(target=lambda: [frames.put(json.loads(l)) for l in sys.stdin.buffer], daemon=True).start()
+send({'type': 'hello', 'pid': me.pid, 'birth': worker_birth(me), 'ancestors': [p.pid for p in me.parents()[:3]]})
+frames.get()  # bootstrap
+try:
+    stopped = frames.get(timeout=1.5) == {'type': 'stop'}
+except queue.Empty:
+    stopped = False
+send({'type': 'result', 'result': {'final_response': '' if stopped else 'done',
+                                   'interrupted': stopped, 'completed': not stopped}})
+while frames.get() != {'type': 'finish'}:
+    pass
+send({'type': 'finished'})
+"""
 
-    seen = tmp_path / "controls"
-    child = subprocess.Popen(  # noqa: ASYNC220 - Popen returns immediately; the wait drives the child
-        [sys.executable, "-c",
-         'import sys; open(sys.argv[1], "wb").write(sys.stdin.buffer.readline()); sys.exit(0)',
-         str(seen)],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    worker = ManagedWorker(child)
-    worker.writer.start()
+
+@pytest.mark.platforms("linux")
+@pytest.mark.usefixtures("authority_cwd_in_tmp")
+def test_restart_when_idle_lets_a_running_managed_turn_finish(tmp_path, monkeypatch):
+    """``updating.md``: live work is never interrupted on a timer, only a forced restart stops it.
+    A stopped admission settles ``interrupted`` and is never replayed, so asking for a restart
+    must not cost a healthy Bot Chat / card turn its answer."""
+    from gateway import session_managed_worker as managed
+    from gateway.restart_when_idle import await_idle
+    from gateway.session_authority import LiveSession, SessionAuthority, admission_row
+    from gateway.session_contract import SessionActor, SessionRef, Submission
+    from gateway.session_policy import build_policy
+    from persistence_assembly import open_persistence, profile_scope
+
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path))
     runner, _adapter = make_restart_runner()
     runner._restart_requested = True
-    runner._restart_after_turn_timeout = 30.0
-    runner.session_authority = SimpleNamespace(sessions={}, _managed_workers={"s": worker})
-    monkeypatch.setattr("gateway.session_runtime_workers.uncounted_runtime_work",
-                        lambda runner: 1 if child.poll() is None else 0)
+    db = storage_handle(tmp_path)
+    seed_session(db, 's', 'test')
+    authority = SessionAuthority(runner, profile_id='owned', instance_id='i',
+                                 epoch=db.runtime.begin_epoch(instance_id='i'),
+                                 persistence=open_persistence(profile_scope(home=tmp_path)))
+    runner.session_authority = authority
+    live = authority.sessions['s'] = LiveSession(
+        SimpleNamespace(platform=None, user_id='human', chat_id='c', profile=None), 'route')
+    actor = SessionActor('human', 'owned', frozenset({'session:submit', 'session:control'}), 'cli')
+    ref = SessionRef('owned', 's')
+
+    class Child(subprocess.Popen):
+        def __init__(self, args, **kw):
+            super().__init__([sys.executable, '-c', _FINISHING_CHILD], **kw)
+    monkeypatch.setattr(managed.subprocess, 'Popen', Child)
     monkeypatch.setattr(runner, "_scale_to_zero_status", lambda *a, **k: None)
-    monkeypatch.setattr(runner, "_describe_active_work", lambda: [])
-    try:
-        started = time.monotonic()
-        idle = await await_idle(runner)
-        waited = time.monotonic() - started
-        assert idle is True
-        assert waited < 10.0, f"held-managed-turn regression: wait pinned {waited:.1f}s of 30s"
-        assert seen.read_bytes() == b'{"type":"stop"}\n'
-    finally:
-        await asyncio.to_thread(child.wait, 10)
-        await asyncio.to_thread(worker.close)
+    monkeypatch.setattr(runner, "_describe_active_work", list)
+    policy = build_policy({'cwd': str(tmp_path), 'model': 'm'}, {}, profile_terminal=False)
+
+    async def scenario():
+        await authority.submit(actor, Submission('turn', ref, {'text': 'hello'}, 'queue'))
+        row = admission_row(db.admissions.claim(epoch=authority.epoch, session_id='s'))
+        authority._stamp_claim(ref, live, row)
+        task = asyncio.create_task(managed.execute_managed(authority, ref, row, policy))
+        async with asyncio.timeout(60):
+            while not getattr(authority, '_managed_workers', None):
+                await asyncio.sleep(0.01)
+            waiter = asyncio.create_task(await_idle(runner))
+            response = await task
+            assert await waiter is True
+        return row, response
+
+    with db:
+        row, response = asyncio.run(scenario())
+    result = authority.pending_results[row['admission_id']]['result']
+    assert response == 'done' and not result['interrupted'], result
