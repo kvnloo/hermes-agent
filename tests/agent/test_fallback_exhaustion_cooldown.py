@@ -318,3 +318,16 @@ class TestRateLimitBackoffEscalation:
 
         assert verdict.action == "break"
         assert agent._rate_limit_backoff_count == expected
+
+    def test_model_switch_starts_a_new_backoff_streak(self):
+        """The old primary's 429 streak must not lengthen the new primary's first wait."""
+        agent = _make_agent(fallback_model=[{"provider": "openai", "model": "gpt-4o"}])
+        agent._rate_limit_backoff_count = 3
+        agent.switch_model("other-model", "custom", api_key="k", base_url="http://127.0.0.1:9/v1",
+                           api_mode="chat_completions")
+        with (
+            patch("hermes_time.deadline_clock", return_value=1000),
+            patch("agent.auxiliary_client.resolve_provider_client", return_value=(_mock_client(), "resolved")),
+        ):
+            assert agent._try_activate_fallback(reason=FailoverReason.rate_limit)
+        assert agent._rate_limited_until == 1000 + 60

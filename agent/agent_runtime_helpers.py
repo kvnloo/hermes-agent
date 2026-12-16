@@ -1866,7 +1866,7 @@ def _finish_switch(agent, new_provider, old_norm, new_norm) -> None:
     agent._fallback_activated = False
     agent._provider_fallback_active = False
     agent._provider_fallback_route = agent._explicit_route_api_key = None
-    agent._fallback_index = 0
+    agent._fallback_index = agent._rate_limit_backoff_count = 0  # new primary, new 429 streak
     agent._credential_pool_revert_id = None
     # On a deliberate provider swap, prune fallback entries targeting the OLD or NEW primary;
     # otherwise a failed turn silently re-activates the provider the user just rejected.
