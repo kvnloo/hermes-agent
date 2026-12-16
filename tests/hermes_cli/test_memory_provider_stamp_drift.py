@@ -1,5 +1,7 @@
 """A dependency stamp that drifted from the tree must not flip a working provider to unavailable."""
 
+import pytest
+
 from hermes_cli import web_server_memory as wsm
 
 
@@ -78,3 +80,30 @@ def test_no_declared_inputs_is_ready_without_probe(monkeypatch):
     info = wsm._memory_provider_setup_info("mnemosyne")
 
     assert info["dependencies_installed"] is True
+
+
+@pytest.mark.parametrize(
+    ("requirement", "ready"), [("packaging", True), ("hermes-absent-sdk==1.0", False)]
+)
+def test_drift_fallback_requires_declared_dependencies(
+    tmp_path, monkeypatch, requirement, ready
+):
+    """A provider with a lazy SDK import loads without the SDK; that must not count as installed."""
+    name = f"lazy_{int(ready)}"
+    plugin = tmp_path / "plugins" / name
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.yaml").write_text(
+        f'name: {name}\npip_dependencies: ["{requirement}"]\n'
+    )
+    (plugin / "__init__.py").write_text(
+        "from agent.memory_provider import MemoryProvider\n"
+        "class Lazy(MemoryProvider):\n"
+        f"    name = {name!r}\n"
+        "    def is_available(self): return True\n"
+        "    def initialize(self, session_id, **kwargs): pass\n"
+        "    def get_tool_schemas(self): return []\n"
+    )
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr("pm.venv_is_current", lambda **kwargs: False)
+
+    assert wsm._memory_provider_setup_info(name)["dependencies_installed"] is ready

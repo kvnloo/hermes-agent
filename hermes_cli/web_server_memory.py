@@ -61,8 +61,8 @@ def _memory_provider_setup_manifest(name: str) -> tuple[dict, dict]:
         if any(dep.values()):
             external_dependencies.append(dep)
     return {
-        # Display only; neither import names nor these labels determine readiness. Shown from the
-        # same declaration PM installs (an authored pyproject.toml wins over the manifest lists).
+        # Shown from the same declaration PM installs (an authored pyproject.toml wins over the
+        # manifest lists).
         "pip_dependencies": list(read_python_declaration(plugin_dir).install_requirements) if plugin_dir else [],
         "python_dependencies_declared": bool(inputs),
         "external_dependencies": external_dependencies,
@@ -71,14 +71,20 @@ def _memory_provider_setup_manifest(name: str) -> tuple[dict, dict]:
 
 
 def _memory_provider_loadable(name: str) -> bool:
-    """True when the provider actually imports in this interpreter.
+    """True when the provider's declared requirements are installed here and it loads.
 
-    The gateway runs on its own toolchain Python, not the PM venv, so a
-    dependency stamp recorded by PM says nothing about what this process can
-    import. After an upgrade rewrites facts.json or the plugin tree the stamp
-    drifts, and every provider flips to "unavailable" while still working.
+    Loading alone proves little: a provider that imports its SDK lazily loads without it.
+    A declaration with nothing to probe stays with PM's stamp.
     """
-    return _load_memory_provider(name, register_skills=False) is not None
+    from hermes_cli.plugins_loader import missing_dependencies_in
+    from plugins.memory import find_provider_dir
+    from pm.plugin_declarations import read_python_declaration
+
+    provider_dir = find_provider_dir(name)
+    if not provider_dir or not read_python_declaration(provider_dir).install_requirements:
+        return False
+    # Probe metadata first: importing the provider can write into the home.
+    return not missing_dependencies_in(provider_dir) and _load_memory_provider(name, register_skills=False) is not None
 
 
 def _memory_provider_setup_info(name: str) -> dict[str, Any]:
@@ -95,11 +101,9 @@ def _memory_provider_setup_info(name: str) -> dict[str, Any]:
     except Exception:
         _log.debug("Could not read dependency state for %s", name, exc_info=True)
         python_ready = False
-    if not python_ready:
-        # A record can drift from the tree it describes: an upgrade rewrites
-        # facts.json or the plugin dir, and PM's stamp then disagrees with what
-        # this runtime can actually import. A provider that loads here is ready
-        # regardless of the stamp.
+    if not python_ready and not inputs.get("extras"):
+        # The stamp can disagree with a runtime that holds everything the provider declares
+        # (#168059). Core extras are not probed, so those keep the stamp's answer.
         python_ready = _memory_provider_loadable(name)
     setup["dependencies_installed"] = python_ready and _memory_provider_external_dependencies_installed(setup)
     return setup
