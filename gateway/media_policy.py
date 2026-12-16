@@ -14,10 +14,15 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, ContextManager, Dict, Generator, Iterable, Optional
 
 logger = logging.getLogger(__name__)
+
+# Routed home whose caches are being SENT from, after its delivery scope has been left.
+_SEND_HOME: ContextVar[Optional[str]] = ContextVar("media_send_home", default=None)
 
 _FLAG_ENVS = (
     ("strict", "HERMES_MEDIA_DELIVERY_STRICT"),
@@ -164,14 +169,33 @@ def apply_media_policy_env(config: Optional[dict[str, Any]] = None) -> None:
         logger.debug("apply_media_policy_env failed", exc_info=True)
 
 
+@contextmanager
+def sending_from_profile(delivery_scope: ContextManager[Any]) -> Generator[None]:
+    """Keep the routed profile's cache roots while its attachments are sent. Some adapters
+    re-validate the path in ``send_*`` (Photon); sends run outside ``delivery_scope``, so only
+    the cache allowlist follows the profile, not its config or credentials."""
+    from hermes_constants import get_hermes_home_override
+
+    with delivery_scope:
+        home = get_hermes_home_override()
+    token = _SEND_HOME.set(home)
+    try:
+        yield
+    finally:
+        _SEND_HOME.reset(token)
+
+
 def _served_profile_home(launch_home: Path) -> Optional[Path]:
     """The routed profile's home while a HERMES_HOME override for ANOTHER home is active (a
     multiplexed secondary's turn, delivery scope or cron fire), else None (the launch profile)."""
     from hermes_constants import get_hermes_home, get_hermes_home_override
 
-    if not get_hermes_home_override():
+    if get_hermes_home_override():
+        home = get_hermes_home()
+    elif send_home := _SEND_HOME.get():
+        home = Path(send_home)
+    else:
         return None
-    home = get_hermes_home()
     same = os.path.realpath(home) == os.path.realpath(launch_home)
     return None if same else home
 

@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional, cast
 from agent.i18n import t
 from agent.retry_utils import jittered_backoff
 from gateway.config import Platform, _BUILTIN_PLATFORM_VALUES
+from gateway.media_policy import sending_from_profile
 from gateway.platforms.base import BasePlatformAdapter, _mark_notify_metadata
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.session import SessionEntry, SessionSource, SessionStore
@@ -291,27 +292,28 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             # Local images and URL images go out in one batch so a platform that bundles native
             # multi-attachment sends (Signal) still gets a single call. ``[[as_document]]`` only
             # applies to local files: a URL has no file to hand to send_document.
-            if image_paths or url_images:
-                try:
-                    images = [(f"file://{_quote(p)}", "") for p in image_paths]
-                    images, _ = caption_with_footer(adapter, [*images, *url_images], footer_line)
-                    result = await adapter.send_multiple_images(chat_id=chat_id, images=images, metadata=_thread_meta)
-                    captioned = caption_landed(result, images)  # only once the send confirmed it
-                except Exception as e:
-                    logger.warning("[%s] Post-stream image batch delivery failed: %s", adapter.name, e)
-            for media_path, is_voice in non_image_media:
-                try:
-                    ext = Path(media_path).suffix.lower()
-                    if should_send_media_as_audio(event.source.platform, ext, is_voice=is_voice):
-                        await adapter.send_voice(
-                            chat_id=chat_id, audio_path=media_path, metadata=_thread_meta, is_voice=is_voice,
-                        )
-                    elif ext in _VIDEO_EXTS:
-                        await adapter.send_video(chat_id=chat_id, video_path=media_path, metadata=_thread_meta)
-                    else:
-                        await adapter.send_document(chat_id=chat_id, file_path=media_path, metadata=_thread_meta)
-                except Exception as e:
-                    logger.warning("[%s] Post-stream media delivery failed: %s", adapter.name, e)
+            with sending_from_profile(self._media_delivery_scope_for_source(event.source)):
+                if image_paths or url_images:
+                    try:
+                        images = [(f"file://{_quote(p)}", "") for p in image_paths]
+                        images, _ = caption_with_footer(adapter, [*images, *url_images], footer_line)
+                        result = await adapter.send_multiple_images(chat_id=chat_id, images=images, metadata=_thread_meta)
+                        captioned = caption_landed(result, images)  # only once the send confirmed it
+                    except Exception as e:
+                        logger.warning("[%s] Post-stream image batch delivery failed: %s", adapter.name, e)
+                for media_path, is_voice in non_image_media:
+                    try:
+                        ext = Path(media_path).suffix.lower()
+                        if should_send_media_as_audio(event.source.platform, ext, is_voice=is_voice):
+                            await adapter.send_voice(
+                                chat_id=chat_id, audio_path=media_path, metadata=_thread_meta, is_voice=is_voice,
+                            )
+                        elif ext in _VIDEO_EXTS:
+                            await adapter.send_video(chat_id=chat_id, video_path=media_path, metadata=_thread_meta)
+                        else:
+                            await adapter.send_document(chat_id=chat_id, file_path=media_path, metadata=_thread_meta)
+                    except Exception as e:
+                        logger.warning("[%s] Post-stream media delivery failed: %s", adapter.name, e)
         return captioned
 
 

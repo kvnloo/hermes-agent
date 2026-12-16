@@ -23,7 +23,7 @@ from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_err
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
 from gateway.platforms.base_kanban_media import _kanban_attachment_roots, _kanban_board_db_paths
-from gateway.media_policy import active_media_cache_roots
+from gateway.media_policy import active_media_cache_roots, sending_from_profile
 from gateway.run_plugin_rewire import snapshot_platform_factories, wire_platform_handlers
 from gateway.runtime_footer import footer_onto_photo_caption, send_footer_unless_captioned
 from gateway.platforms.session_model import _SessionModelSettingsMixin
@@ -4191,13 +4191,14 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         live = self._final_delivery_adapter(event.source)
         human_delay = live._get_human_delay()
         images, media_files, local_files = extracted.images, extracted.media_files, extracted.local_files
-        if images:
-            logger.info("[%s] Extracted %d image(s) to send as attachments", self.name, len(images))
-            await live._send_image_batch(event, images, metadata, human_delay, record_delivery)
-        await live._deliver_media_attachments(
-            event, media_files, local_files,
-            force_document_attachments=extracted.force_document_attachments,
-            human_delay=human_delay, metadata=metadata, record_delivery=record_delivery)
+        with sending_from_profile(self._media_delivery_scope(event.source)):
+            if images:
+                logger.info("[%s] Extracted %d image(s) to send as attachments", self.name, len(images))
+                await live._send_image_batch(event, images, metadata, human_delay, record_delivery)
+            await live._deliver_media_attachments(
+                event, media_files, local_files,
+                force_document_attachments=extracted.force_document_attachments,
+                human_delay=human_delay, metadata=metadata, record_delivery=record_delivery)
         if not (anything_sent or images or local_files or media_files) and extracted.pre_extract.strip():
             logger.error("[%s] response_delivery_dropped: non-empty response "
                          "(%d chars) produced no delivered message or attachment "

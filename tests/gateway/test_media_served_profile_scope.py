@@ -123,7 +123,7 @@ async def test_post_stream_media_validates_under_routed_profile(homes):
 
     await GatewayRunner._deliver_media_from_response(runner, f"done\nMEDIA:{stray}\nMEDIA:{own}", event, adapter)
 
-    assert entered == [source]
+    assert entered and all(s is source for s in entered)
     sent = " ".join(str(a) for c in ok.await_args_list for a in (*c.args, *c.kwargs.values()))
     assert own in sent
     assert stray not in sent
@@ -167,3 +167,44 @@ def test_override_equal_to_launch_home_is_the_launch_profile(homes, monkeypatch)
     img = _file(homes.root / "cache/images/l.png")
     with _as(homes.root / "profiles" / ".."):
         assert _ok(img)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chain", ["post_stream", "non_streaming"])
+async def test_send_time_revalidation_keeps_the_routed_profiles_cache(homes, monkeypatch, chain):
+    """An adapter that re-validates in ``send_document`` (Photon) runs after the delivery scope."""
+    monkeypatch.setenv("HERMES_MEDIA_DELIVERY_STRICT", "true")
+    monkeypatch.setenv("HERMES_MEDIA_TRUST_RECENT_FILES", "false")
+    own = _file(homes.bot / "cache/documents/sheet.pdf")
+    launch_doc = _file(homes.root / "cache/documents/troy.pdf")
+    verdicts = []
+
+    async def send_document(*, file_path, **_):
+        verdicts.append((_ok(file_path), _ok(launch_doc)))
+        return SendResult(success=True, message_id="1")
+
+    source = SessionSource(platform=Platform.TELEGRAM, chat_id="c1", chat_type="dm")
+    event = MessageEvent(text="hi", message_type=MessageType.TEXT, source=source, message_id="m1")
+    if chain == "post_stream":
+        runner = SimpleNamespace(_thread_metadata_for_source=lambda source, anchor=None: {},
+                                 _reply_anchor_for_event=lambda event: None,
+                                 _media_delivery_scope_for_source=lambda source: _as(homes.bot))
+        adapter = SimpleNamespace(name="test", extract_media=base.BasePlatformAdapter.extract_media,
+                                  extract_images=base.BasePlatformAdapter.extract_images,
+                                  send_document=send_document)
+        await GatewayRunner._deliver_media_from_response(runner, f"MEDIA:{own}", event, adapter)
+    else:
+        async def send_files(event, media_files, local_files, **_):
+            for path, _voice in media_files:
+                await send_document(file_path=path)
+
+        live = SimpleNamespace(_get_human_delay=lambda: 0, _deliver_media_attachments=send_files)
+        adapter = SimpleNamespace(name="test", _final_delivery_adapter=lambda source: live,
+                                  _media_delivery_scope=lambda source: _as(homes.bot))
+        extracted = SimpleNamespace(images=[], media_files=[(own, False)], local_files=[],
+                                    force_document_attachments=False, pre_extract="x")
+        await base.BasePlatformAdapter._deliver_attachments(
+            adapter, event, extracted, {}, anything_sent=False, record_delivery=lambda result: None)
+
+    assert verdicts == [(True, False)]
+    assert _ok(launch_doc)   # the binding ends with the send
