@@ -54,6 +54,13 @@ def _graphql_error_types(payload) -> str:
     return ",".join(sorted({str(e.get("type", "unknown")) for e in errors if isinstance(e, dict)})) or "unknown"
 
 
+def _graphql_failure(kinds: str, phase: str) -> _EvidenceError:
+    """A spent rate limit resets on its own, so it stays retryable ``infra``."""
+    retryable = {"RATE_LIMITED", "RATE_LIMIT"} & set(kinds.split(","))
+    return _EvidenceError("infra" if retryable else "malformed_response",
+                          f"GraphQL errors: {kinds} (endpoint {phase})")
+
+
 def _api(endpoint: str, *, query: str | None = None, paginate: bool = False,
          profile_home: str | None = None):
     phase = _endpoint_name(endpoint)
@@ -76,10 +83,10 @@ def _api(endpoint: str, *, query: str | None = None, paginate: bool = False,
         if exc.returncode == 4:  # gh's authentication-required exit: this profile has no login
             raise _GateAuthError(f"gh has no login for {phase}") from None
         # gh exits non-zero on a GraphQL error envelope but still prints it on stdout: that
-        # is a response we cannot read, never a transient blip worth retrying (#167148).
+        # is classified by error type, not by the exit code (#167148).
         kinds = _graphql_error_types(exc.stdout)
         if kinds:
-            raise _EvidenceError("malformed_response", f"GraphQL errors: {kinds} (endpoint {phase})") from None
+            raise _graphql_failure(kinds, phase) from None
         raise _EvidenceError("infra", f"CalledProcessError: gh api exited {exc.returncode} "
                                       f"(endpoint {phase})") from None
     except FileNotFoundError:
@@ -95,7 +102,7 @@ def _api(endpoint: str, *, query: str | None = None, paginate: bool = False,
                              f"JSONDecodeError: gh returned non-JSON stdout (endpoint {phase})") from exc
     kinds = _graphql_error_types(value)
     if kinds:
-        raise _EvidenceError("malformed_response", f"GraphQL errors: {kinds} (endpoint {phase})")
+        raise _graphql_failure(kinds, phase)
     return value
 
 

@@ -401,6 +401,18 @@ def test_acceptance_graphql_error_envelope_names_the_error_type(tmp_path, monkey
 
 
 @pytest.mark.platforms("posix")
+@pytest.mark.parametrize("kind", ["RATE_LIMITED", "RATE_LIMIT"])
+def test_acceptance_graphql_rate_limit_stays_retryable(tmp_path, monkeypatch, kind):
+    _gh_shim(tmp_path, monkeypatch,
+             "import json, sys\n"
+             f"print(json.dumps({{'errors': [{{'type': '{kind}'}}]}}))\n"
+             "sys.exit(1)")
+    receipt = _receipt(tmp_path, monkeypatch)
+    assert receipt["classification"] == "infra"
+    assert kind in receipt["detail"] and "endpoint graphql" in receipt["detail"]
+
+
+@pytest.mark.platforms("posix")
 def test_acceptance_shape_drift_names_the_exception_class_and_phase(tmp_path, monkeypatch):
     """``["data"]["repository"]`` missing is shape drift: a KeyError, not a transient blip."""
     _gh_shim(tmp_path, monkeypatch, "import json\nprint(json.dumps({'data': {}}))")
