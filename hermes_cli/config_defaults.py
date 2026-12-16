@@ -1741,14 +1741,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
     "cron": {
         "catch_up_missed": True,  # False skips recurring misses beyond the local grace window.
-        # Let cron-spawned agents use the cronjob toolset (the "cron-librarian" pattern). Off by
-        # default: policy-denied in cron context to prevent unattended scheduling loops. Jobs
-        # created this way are user-owned in the same flat jobs table. Interactive toolsets
-        # (messaging/clarify) stay denied in cron regardless.
+        # Let cron-spawned agents use the cronjob toolset (the "cron-librarian" pattern). Off by default:
+        # policy-denied in cron context to prevent unattended scheduling loops. Jobs created this way are
+        # user-owned in the same flat jobs table. Interactive toolsets (messaging/clarify) stay denied.
         "allow_agent_scheduling": False,
-        # Turn cap for cron agent runs only. null = inherit agent.max_turns. Lets interactive chats
-        # keep a high cap while unattended runs stay bounded (same spellings as agent.max_turns).
-        "max_turns": None,
+        "max_turns": None,  # Turn cap for cron agent runs only; null = inherit agent.max_turns.
         # Pre-dispatch validation: before building any agent machinery, verify the provider API key
         # resolves (unless a fallback chain exists), attached skills are ready, and delivery
         # platforms are configured. Failure -> last_status=blocked_config, ONE alert, no LLM call.
@@ -1825,14 +1822,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # cron.scheduler.DEFAULT_FAILURE_REPEAT_ALERT_HOURS.
         "failure_repeat_alert_hours": 6,
     },
-    # Kanban multi-agent coordination. The dispatcher ticks every N seconds, reclaims stale claims,
-    # promotes dependency-satisfied todos to ready, and fires `hermes -p <assignee> chat -q ...` per
-    # claimable task. Run ONE dispatcher per profile; two on the same kanban.db race for claims.
+    # Kanban multi-agent coordination. The dispatcher ticks every N seconds, reclaims stale claims, promotes
+    # ready todos and fires `hermes -p <assignee> chat -q ...` per task. Run ONE per profile, or claims race.
     "kanban": {
-        # Turn cap for dispatcher-owned Kanban workers only. null = inherit the assignee profile's
-        # agent.max_turns. Workers get the usual 90% handoff warning before the cap; a capped run is
-        # recorded as timed_out and counts toward failure_limit.
-        "worker_max_turns": None,
+        "worker_max_turns": None,  # Turn cap for dispatcher-owned workers only; null = agent.max_turns.
         # Auto-subscribe the originating gateway/TUI session to completion + block events when
         # kanban_create is called from a session with a persistent delivery channel. Disable for
         # profiles that prefer explicit kanban_notify-subscribe calls per task.

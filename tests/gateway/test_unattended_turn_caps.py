@@ -89,6 +89,11 @@ def test_cron_cap_unlimited_spelling(monkeypatch):
     assert _cron_setup(monkeypatch, cfg) == TURN_LIMIT_UNLIMITED
 
 
+@pytest.mark.parametrize("raw", ["sixty", "", False, [60]])
+def test_cron_unreadable_cap_keeps_agent_cap(monkeypatch, raw):
+    assert _cron_setup(monkeypatch, {"agent": {"max_turns": 1024}, "cron": {"max_turns": raw}}) == 1024
+
+
 def test_defaults_declare_both_keys():
     from hermes_cli.config_defaults import DEFAULT_CONFIG
 
