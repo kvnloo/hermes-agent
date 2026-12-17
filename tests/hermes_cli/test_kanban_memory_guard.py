@@ -17,7 +17,10 @@ Covers the two safeguards added in response:
 
 from __future__ import annotations
 
+import ctypes
+import struct
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -257,26 +260,59 @@ def test_swap_pressure_cap_rule(static, expected):
 
 
 @pytest.mark.parametrize(
-    ("usage", "expected"),
+    ("total_mib", "used_mib", "free_pct", "level", "expected"),
     [
-        ((8192, 6531), None),             # 79.7%: no pressure
-        ((100, 85), None),                # exactly 85% is not over
-        ((100, 86), "swap-over-85%"),
-        ((8192, 7373), "swap-over-85%"),  # the 17:00 incident shape (90%)
-        ((0, 0), None),                   # no swap configured
-        (None, "swap-unavailable"),       # probe failed: keep the reduced cap
+        (9216, 8021, 79, 1, None),  # 171 stalled ticks with normal kernel pressure
+        (8192, 7373, 79, 2, "darwin-vm-pressure"),
+        (8192, 1024, 79, 4, "darwin-vm-pressure"),
+        (0, 0, 4, 1, "darwin-low-memory"),
+        (32768, 16384, 79, 1, "darwin-high-swap"),
+        (9216, 8021, 79, None, "swap-unavailable"),
+        (9216, 8021, None, 1, "swap-unavailable"),
+        (9216, 8021, 101, 1, "swap-unavailable"),
+        (0, 0, 15, 1, None),
     ],
 )
-def test_swap_pressure_classification(usage, expected):
-    assert kbd._swap_pressure_from_usage(usage) == expected
+def test_darwin_pressure_admission(
+    kanban_home, all_assignees_spawnable, monkeypatch,
+    total_mib, used_mib, free_pct, level, expected,
+):
+    """Feed XNU sysctl wire values through the probe and dispatch the last free slot."""
+    total, used = total_mib << 20, used_mib << 20
+    readings = {
+        b"vm.swapusage": struct.pack("=QQQIi", total, total - used, used, 16384, 1),
+        b"kern.memorystatus_level": free_pct,
+        b"kern.memorystatus_vm_pressure_level": level,
+    }
+
+    def read(name, output, length, new, newlen):
+        value = readings[name]
+        if value is None:
+            return -1
+        data = struct.pack("=i", value) if isinstance(value, int) else value
+        assert ctypes.cast(length, ctypes.POINTER(ctypes.c_size_t))[0] == len(data)
+        ctypes.memmove(output, data, len(data))
+        return 0
+
+    libc = Mock()
+    libc.sysctlbyname.side_effect = read
+    with monkeypatch.context() as probe:
+        probe.setattr(ctypes, "CDLL", lambda name: libc)
+        pressure = kbd._swap_pressure_from_usage(kbd.read_darwin_memory())
+    spawns, res = _spawn_ready(
+        1, swap=pressure, max_in_progress=4, running=3, monkeypatch=monkeypatch,
+    )
+    assert len(spawns) == (1 if expected is None else 0)
+    assert res.memory_pressure == expected
 
 
 @pytest.mark.platforms("macos")
 def test_darwin_swap_probe_reads_real_sysctl():
-    usage = kbd._darwin_swap_usage()
+    usage = kbd.read_darwin_memory()
     assert usage is not None
-    total, used = usage
-    assert 0 <= used <= total
+    assert usage.swap_used_bytes >= 0
+    assert 0 <= usage.free_pct <= 100
+    assert usage.pressure_level in (1, 2, 4)
 
 
 def _spawn_ready(n, *, swap, max_in_progress, monkeypatch, running=0):
@@ -303,10 +339,10 @@ def test_swap_pressure_lowers_cap_4_to_3(
     kanban_home, all_assignees_spawnable, monkeypatch,
 ):
     spawns, res = _spawn_ready(
-        6, swap="swap-over-85%", max_in_progress=4, monkeypatch=monkeypatch,
+        6, swap="darwin-high-swap", max_in_progress=4, monkeypatch=monkeypatch,
     )
     assert len(spawns) == 3
-    assert res.memory_pressure == "swap-over-85%"
+    assert res.memory_pressure == "darwin-high-swap"
 
 
 def test_no_swap_pressure_keeps_cap_4(
@@ -323,7 +359,7 @@ def test_swap_pressure_keeps_cap_1_at_1(
     kanban_home, all_assignees_spawnable, monkeypatch,
 ):
     spawns, _ = _spawn_ready(
-        3, swap="swap-over-85%", max_in_progress=1, monkeypatch=monkeypatch,
+        3, swap="darwin-high-swap", max_in_progress=1, monkeypatch=monkeypatch,
     )
     assert len(spawns) == 1
 
@@ -332,10 +368,10 @@ def test_swap_pressure_caps_uncapped_host_at_8(
     kanban_home, all_assignees_spawnable, monkeypatch,
 ):
     spawns, res = _spawn_ready(
-        12, swap="swap-over-85%", max_in_progress=None, monkeypatch=monkeypatch,
+        12, swap="darwin-high-swap", max_in_progress=None, monkeypatch=monkeypatch,
     )
     assert len(spawns) == 8
-    assert res.memory_pressure == "swap-over-85%"
+    assert res.memory_pressure == "darwin-high-swap"
 
 
 def test_swap_probe_failure_keeps_reduced_cap(
@@ -354,7 +390,7 @@ def test_swap_pressure_counts_already_running_workers(
 ):
     """Reduced cap 3 with 2 running leaves room for exactly 1 more."""
     spawns, _ = _spawn_ready(
-        5, swap="swap-over-85%", max_in_progress=4, running=2,
+        5, swap="darwin-high-swap", max_in_progress=4, running=2,
         monkeypatch=monkeypatch,
     )
     assert len(spawns) == 1
@@ -366,7 +402,7 @@ def test_swap_pressure_counts_other_boards_against_host_cap(
     """Per-host accounting survives: other boards' workers use the reduced cap."""
     monkeypatch.setattr(kbd, "count_running_tasks_other_boards", lambda board=None: 2)
     spawns, _ = _spawn_ready(
-        5, swap="swap-over-85%", max_in_progress=4, monkeypatch=monkeypatch,
+        5, swap="darwin-high-swap", max_in_progress=4, monkeypatch=monkeypatch,
     )
     assert len(spawns) == 1
 
@@ -378,7 +414,7 @@ def test_critical_memory_still_wins_over_swap_cap(
         kbd, "_system_memory_sample", lambda: _pressure_sample("critical")
     )
     spawns, res = _spawn_ready(
-        4, swap="swap-over-85%", max_in_progress=4, monkeypatch=monkeypatch,
+        4, swap="darwin-high-swap", max_in_progress=4, monkeypatch=monkeypatch,
     )
     assert not spawns
     assert res.memory_pressure == "critical"
@@ -391,7 +427,7 @@ def test_elevated_memory_still_limits_to_one_under_swap_cap(
         kbd, "_system_memory_sample", lambda: _pressure_sample("elevated")
     )
     spawns, res = _spawn_ready(
-        4, swap="swap-over-85%", max_in_progress=None, monkeypatch=monkeypatch,
+        4, swap="darwin-high-swap", max_in_progress=None, monkeypatch=monkeypatch,
     )
     assert len(spawns) == 1
     assert res.memory_pressure == "elevated"

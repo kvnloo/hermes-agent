@@ -26,6 +26,7 @@ from typing import Mapping
 from typing import Optional
 from typing import TYPE_CHECKING
 
+from hermes_platform.host.darwin_memory import DarwinMemory, read_darwin_memory
 from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
 from hermes_cli._startup_fast import project_root_str
 from hermes_cli.kanban_worker_log import open_task_worker_log as _open_worker_log
@@ -123,7 +124,7 @@ class DispatchResult:
     no DB writes; the lock holder is making progress on the same board."""
     memory_pressure: Optional[str] = None
     """Memory pressure that restricted this tick: ``"critical"`` (no new
-    workers), ``"elevated"`` (at most one), ``"swap-over-85%"`` /
+    workers), ``"elevated"`` (at most one), ``"darwin-*"`` or
     ``"swap-unavailable"`` (macOS host cap reduced), ``None`` (no restriction).
     Reclaim/promotion bookkeeping still ran; deferred tasks stay queued."""
 
@@ -2196,10 +2197,12 @@ def _run_reclaim_phase(
     result.promoted = _kb.recompute_ready(conn, failure_limit=failure_limit)
 
 
-# macOS swap-pressure admission cap. The generic guard above reads /proc and is
-# "unknown" on macOS, so a Studio at 90% swap kept fanning out. Above 85% swap
-# the HOST cap (still shared by every board) drops by one, never above 8.
-_SWAP_PRESSURE_PCT = 85
+# macOS grows swap on demand. Even cold, dormant pages can fill most of
+# the current allocation. Use Studio memguard's free floor and emergency
+# swap watermark alongside XNU's live pressure signal.
+_DARWIN_MIN_FREE_PCT = 15
+_DARWIN_EMERGENCY_SWAP_BYTES = 16 * 1024**3
+_DARWIN_PRESSURE_NORMAL = 1  # NOTE_MEMORYSTATUS_PRESSURE_NORMAL
 _SWAP_PRESSURE_CAP_CEILING = 8
 
 
@@ -2212,46 +2215,16 @@ def _swap_pressure_cap(static: Optional[int]) -> int:
     return min(_SWAP_PRESSURE_CAP_CEILING, static - 1)
 
 
-def _darwin_swap_usage() -> Optional[tuple[int, int]]:
-    """``(total, used)`` bytes from sysctlbyname("vm.swapusage"), None on failure.
-
-    Read in-process: launching ``sysctl`` is itself a fork under memory load.
-    """
-    import ctypes
-
-    class XswUsage(ctypes.Structure):
-        _fields_ = [
-            ("total", ctypes.c_uint64),
-            ("available", ctypes.c_uint64),
-            ("used", ctypes.c_uint64),
-            ("page_size", ctypes.c_uint32),
-            ("encrypted", ctypes.c_int),
-        ]
-
-    usage = XswUsage()
-    length = ctypes.c_size_t(ctypes.sizeof(usage))
-    try:
-        read = ctypes.CDLL(None).sysctlbyname
-        read.argtypes = [ctypes.c_char_p, ctypes.c_void_p,
-                         ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p,
-                         ctypes.c_size_t]
-        read.restype = ctypes.c_int
-        rc = read(b"vm.swapusage", ctypes.byref(usage), ctypes.byref(length), None, 0)
-    except (AttributeError, OSError):
-        return None
-    if rc != 0 or length.value != ctypes.sizeof(usage) or usage.used > usage.total:
-        return None
-    return int(usage.total), int(usage.used)
-
-
-def _swap_pressure_from_usage(usage: Optional[tuple[int, int]]) -> Optional[str]:
-    """Pressure label for a probe result; a failed probe (None) fails closed to
-    the reduced cap, never to zero admission and never back to full fan-out."""
+def _swap_pressure_from_usage(usage: Optional[DarwinMemory]) -> Optional[str]:
+    """Missing telemetry retains the reduced cap without stopping all work."""
     if usage is None:
         return "swap-unavailable"
-    total, used = usage
-    if total > 0 and used * 100 > total * _SWAP_PRESSURE_PCT:
-        return f"swap-over-{_SWAP_PRESSURE_PCT}%"
+    if usage.pressure_level != _DARWIN_PRESSURE_NORMAL:
+        return "darwin-vm-pressure"
+    if usage.free_pct < _DARWIN_MIN_FREE_PCT:
+        return "darwin-low-memory"
+    if usage.swap_used_bytes >= _DARWIN_EMERGENCY_SWAP_BYTES:
+        return "darwin-high-swap"
     return None
 
 
@@ -2259,7 +2232,7 @@ def _darwin_swap_pressure() -> Optional[str]:
     """Live swap-pressure label on macOS, None elsewhere. Test seam (conftest pins it)."""
     if sys.platform != "darwin":
         return None
-    return _swap_pressure_from_usage(_darwin_swap_usage())
+    return _swap_pressure_from_usage(read_darwin_memory())
 
 
 def _tick_spawn_budget(
