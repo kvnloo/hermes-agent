@@ -8,6 +8,13 @@ from hermes_cli import update_cmd, update_cmd_fleet, update_receipt
 from hermes_constants import get_hermes_home
 
 
+@pytest.fixture(autouse=True)
+def _owed_profiles_are_live(monkeypatch):
+    # Every profile these receipts name is a live profile on the host; a retired one is
+    # discharged separately (test_update_fleet_retired_profiles.py).
+    monkeypatch.setattr("hermes_cli.profiles.profile_exists", lambda name: True)
+
+
 @pytest.mark.parametrize("profiles", [["alpha"], ["alpha", "beta"]])
 def test_current_successors_settle_historical_obligations(monkeypatch, profiles):
     home = get_hermes_home()

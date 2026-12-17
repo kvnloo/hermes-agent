@@ -393,6 +393,9 @@ def _marker_only_restart_obsolete() -> bool:
         owed = _marker_owed_gateways(json.loads(fields.get("inventory", "null")))
     except (OSError, UnicodeError, ValueError):
         return False
+    if owed:
+        # A profile retired since the pull (poteto/tek) has no successor to wait for.
+        owed = _drop_retired_profiles(owed)
     if owed is not None and not owed:
         # A pull that recorded no gateway runtime owes no restart; clearing avoids the
         # stuck "Fleet restart incomplete" loop on Desktop-hosted (no-service) installs.
@@ -456,6 +459,27 @@ def _receipt_restart_phase_completed(receipt: dict) -> str | None:
     return str(post_sha) if post_sha else None
 
 
+def _drop_retired_profiles(owed: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """``owed`` minus identities whose profile no longer exists on this host.
+
+    A retired profile (removed or tombstoned after the update ran) cannot come back at the
+    pulled SHA, so it can neither be restarted nor ever vouch for the receipt. Fails open
+    (keeps every identity) when profiles cannot be introspected.
+    """
+    try:
+        from hermes_cli.profiles import profile_exists
+    except Exception:
+        return owed
+    kept: set[tuple[str, str]] = set()
+    for kind, profile in owed:
+        try:
+            if not profile or profile_exists(profile):
+                kept.add((kind, profile))
+        except Exception:
+            kept.add((kind, profile))
+    return kept
+
+
 def _pending_fleet_restart_needed(*, receipt: dict | None = None, pending_manual: list[dict] | None = None) -> bool:
     """Require identity-matched gateways at checkout HEAD for update catch-up."""
     from hermes_cli.update_cmd import _current_checkout_sha
@@ -470,6 +494,14 @@ def _pending_fleet_restart_needed(*, receipt: dict | None = None, pending_manual
     if _fleet_restart_obligation_armed():
         return not _marker_only_restart_obsolete()
     owed = _receipt_owed_gateways(receipt, pending_manual)
+    if owed:
+        live_owed = _drop_retired_profiles(owed)
+        # Every identity this receipt owes belongs to a since-retired profile (deleted or
+        # tombstoned, e.g. poteto/tek): no successor can ever exist to cover it, so the
+        # "mixed sys.modules" warning would otherwise fire on every CLI start forever.
+        if not live_owed:
+            return False
+        owed = live_owed
     if not _receipt_reports_stale_runtime(receipt):
         return False
     return not _live_fleet_covers_receipt(_current_checkout_sha(), receipt, owed)
@@ -489,6 +521,14 @@ def _update_owes_fleet_restart(*, receipt: dict | None = None, pending_manual: l
     if _fleet_restart_obligation_armed():
         return not _marker_only_restart_obsolete()
     owed = _receipt_owed_gateways(receipt, pending_manual)
+    if owed:
+        live_owed = _drop_retired_profiles(owed)
+        # Every identity this receipt owes belongs to a since-retired profile (deleted or
+        # tombstoned, e.g. poteto/tek): no successor can ever exist to cover it, so the
+        # "mixed sys.modules" warning would otherwise fire on every CLI start forever.
+        if not live_owed:
+            return False
+        owed = live_owed
     if not _receipt_reports_stale_runtime(receipt):
         return False
     restarted_to = _receipt_restart_phase_completed(receipt)

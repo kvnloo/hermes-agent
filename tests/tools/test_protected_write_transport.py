@@ -19,7 +19,7 @@ class TestProtectedInstructionSelectedTransport:
 
     @pytest.fixture(autouse=True)
     def _gate_on(self, monkeypatch):
-        import tools.file_tools_write_guards as ft
+        import tools.builtin.files.guards as ft
         monkeypatch.setattr(
             ft, "_protected_instruction_config", lambda: (True, [])
         )
@@ -43,7 +43,7 @@ class TestProtectedInstructionSelectedTransport:
 
     def _write(self, path, content="injected"):
         import json
-        from tools.file_tools import write_file_tool
+        from tools.builtin.files.tool import write_file_tool
         return json.loads(write_file_tool(str(path), content))
 
     # ---- selected approval transport ------------------------------------
@@ -214,7 +214,7 @@ class TestProtectedInstructionSelectedTransport:
 
     def test_patch_prompt_shows_old_and_new(self, tmp_path, approvals):
         import json
-        from tools.file_tools import patch_tool
+        from tools.builtin.files.tool import patch_tool
         target = tmp_path / "AGENTS.md"
         target.write_text("alpha\nbeta\n", encoding="utf-8")
         approvals["answer"] = "deny"

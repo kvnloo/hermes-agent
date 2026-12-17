@@ -856,7 +856,7 @@ def test_action_gate_e2e_temp_home_routes_all_callers_through_selected_transport
     import hermes_cli.plugins as plugins_module
     from approval import gate as approval
     from tools.computer_use import tool as cua_tool
-    from tools.file_tools_write_guards import _check_approval_required_write
+    from tools.builtin.files.guards import _check_approval_required_write
 
     home = tmp_path / "hermes-home"
     plugin_dir = home / "plugins" / "fixture-action-transport"
