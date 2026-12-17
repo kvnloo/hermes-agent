@@ -8,20 +8,38 @@ against the discovered ``jwks_uri`` with ``iss``/``aud`` pinned. Public and conf
 ``dashboard.oauth.self_hosted.{issuer,client_id,scopes,client_secret,id_token_leeway}`` or
 ``HERMES_DASHBOARD_OIDC_*`` (leeway is config.yaml-only; default 60s of clock-skew tolerance
 for the ID token's time claims, ``0`` restores strict verification).
+
+Set dashboard.oauth.self_hosted.google_web_file to an owner-only client JSON path
+and allowed_emails to a verified owner list. Leave client_id and client_secret unset.
+This mode pins the Google issuer and requests offline renewal.
+
+Opt-in owner guard (Google offline renewal + verified-email allowlist). Google mints a refresh token
+only when /authorize carries ``access_type=offline`` (and ``prompt=consent`` on repeat logins), so
+``HERMES_DASHBOARD_OIDC_EXTRA_AUTHORIZE_PARAMS`` (urlencoded; or ``extra_authorize_params`` in config)
+adds IdP-specific authorize keys (upstream NousResearch/hermes-agent#100147, PR #100157).
+``HERMES_DASHBOARD_OIDC_ALLOWED_EMAILS`` (comma/space separated; or ``allowed_emails``) restricts
+sign-in to verified emails (``email_verified`` true) at login, native token exchange, refresh and
+per-request verify. Setting either one turns the guard on; it then fails closed: an empty allowlist or a
+missing client secret refuses login with an audit event. With neither set, nothing changes.
 """
 
 from __future__ import annotations
 
 import base64
+import json
+import stat
 import logging
+import os
+import re
 import threading
 import time
 import urllib.parse
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 import httpx
 
-from hermes_cli.dashboard_auth import LoginStart, ProviderError, Session
+from hermes_cli.dashboard_auth import InvalidCodeError, LoginStart, ProviderError, Session
+from hermes_cli.dashboard_auth.audit import AuditEvent, audit_log
 from plugins.dashboard_auth._shared import (
     DEFAULT_TOKEN_LEEWAY_SECONDS,
     JSON_HEADERS,
@@ -86,10 +104,16 @@ class SelfHostedOIDCProvider(JwtOAuthProvider):
     # Class-level default so partially-constructed instances (object.__new__ in
     # tests) still verify with the standard clock-skew leeway.
     _id_token_leeway: float = DEFAULT_TOKEN_LEEWAY_SECONDS
+    _guarded: bool = False
+    _allowed_emails: Optional[frozenset] = None
+    _extra_authorize_params: dict[str, str] = {}
+    _client_secret: str = ""
 
     def __init__(
         self, *, issuer: str, client_id: str, scopes: str = _DEFAULT_SCOPES, client_secret: str = "",
         id_token_leeway: float = DEFAULT_TOKEN_LEEWAY_SECONDS,
+        extra_authorize_params: Optional[dict[str, str]] = None,
+        allowed_emails: Optional[frozenset] = None,
     ) -> None:
         if not issuer:
             raise ValueError("issuer is required")
@@ -107,6 +131,13 @@ class SelfHostedOIDCProvider(JwtOAuthProvider):
         # Empty/whitespace secret ⇒ public client, so a provisioned-but-blank secret
         # can't flip us into a broken confidential mode.
         self._client_secret = (client_secret or "").strip()
+        self._extra_authorize_params: dict[str, str] = {
+            str(k).strip(): str(v).strip() for k, v in (extra_authorize_params or {}).items() if str(k).strip()}
+        # None = not configured; a frozenset (even empty) = explicitly configured.
+        self._allowed_emails = None if allowed_emails is None else frozenset(
+            e.strip().casefold() for e in allowed_emails if e and e.strip())
+        # Explicit opt-in: either setting turns the owner guard on.
+        self._guarded = bool(self._extra_authorize_params) or self._allowed_emails is not None
         # Discovery + JWKS resolve lazily so registration never hits the network
         # (the IDP may be down at boot; fail per-request instead).
         self._discovery: dict[str, Any] | None = None
@@ -117,9 +148,42 @@ class SelfHostedOIDCProvider(JwtOAuthProvider):
     def start_login(self, *, redirect_uri: str) -> LoginStart:
         # Validate the redirect before discovery so a bad redirect_uri surfaces even when the IDP is unreachable.
         validate_redirect_uri(redirect_uri)
+        refusal = self._guard_refusal()
+        if refusal:
+            self._deny("login", refusal)
+            raise ProviderError(f"self-hosted OIDC owner guard refuses login: {refusal}")
         disco = self._get_discovery()
         return pkce_login_start(
-            disco["authorization_endpoint"], client_id=self._client_id, scope=self._scopes, redirect_uri=redirect_uri)
+            disco["authorization_endpoint"], client_id=self._client_id, scope=self._scopes, redirect_uri=redirect_uri,
+            extra_params=self._extra_authorize_params)
+
+    def _guard_refusal(self) -> str:
+        """Why the guard refuses everything, or ``""``. An unconfigured guard never refuses."""
+        if not self._guarded:
+            return ""
+        if not self._allowed_emails:
+            return "allowlist_empty"
+        if not self._client_secret:
+            return "client_secret_missing"
+        return ""
+
+    def _deny(self, stage: str, reason: str) -> None:
+        # Reason codes only: never the email, token or secret.
+        audit_log(AuditEvent.LOGIN_FAILURE, provider=self.name, stage=stage, reason=reason)
+
+    def _enforce_owner_guard(self, claims: dict[str, Any]) -> None:
+        if not self._guarded:
+            return
+        reason = self._guard_refusal()
+        if not reason:
+            verified = claims.get("email_verified")
+            if verified is not True:
+                reason = "email_unverified"
+            elif str(claims.get("email") or "").strip().casefold() not in (self._allowed_emails or ()):
+                reason = "email_not_allowed"
+        if reason:
+            self._deny("verify", reason)
+            raise InvalidCodeError(f"self-hosted OIDC owner guard denied sign-in: {reason}")
 
     def revoke_session(self, *, refresh_token: str) -> None:
         # Best-effort RFC 7009 revocation when the IDP advertises an endpoint.
@@ -263,9 +327,12 @@ class SelfHostedOIDCProvider(JwtOAuthProvider):
 
     def _verify_id_token(self, id_token: str) -> dict[str, Any]:
         issuer = self._get_discovery()["issuer"]
-        return verify_jwt(
+        claims = verify_jwt(
             id_token, self._get_jwks_client(), algorithms=list(_ALLOWED_ID_TOKEN_ALGS),
             audience=self._client_id, issuer=issuer, label="ID token", leeway=self._id_token_leeway)
+        # Single choke point: login, native token exchange, refresh and per-request verify all pass here.
+        self._enforce_owner_guard(claims)
+        return claims
 
     _claims_for = _verify_id_token
 
@@ -292,6 +359,54 @@ def _load_config_oauth_section() -> dict:
     return load_config_section(logger, _TAG, "dashboard", "oauth", "self_hosted")
 
 
+_EXTRA_AUTHORIZE_PARAMS_ENV = "HERMES_DASHBOARD_OIDC_EXTRA_AUTHORIZE_PARAMS"
+_ALLOWED_EMAILS_ENV = "HERMES_DASHBOARD_OIDC_ALLOWED_EMAILS"
+
+
+def _resolve_extra_authorize_params(cfg_value: Any) -> dict[str, str]:
+    """Env (urlencoded query) wins over the config mapping; anything malformed is ``{}``."""
+    env = os.environ.get(_EXTRA_AUTHORIZE_PARAMS_ENV, "").strip()
+    if env:
+        return {k.strip(): v.strip() for k, v in urllib.parse.parse_qsl(env, keep_blank_values=True) if k.strip()}
+    if isinstance(cfg_value, dict):
+        return {str(k).strip(): str(v).strip() for k, v in cfg_value.items() if str(k).strip()}
+    return {}
+
+
+def _resolve_allowed_emails(cfg_value: Any) -> Optional[frozenset]:
+    """``None`` when unconfigured. A present-but-blank env var is an explicit empty allowlist,
+    which the guard then fails closed on."""
+    if _ALLOWED_EMAILS_ENV in os.environ:
+        raw: Any = os.environ[_ALLOWED_EMAILS_ENV]
+    elif cfg_value is not None:
+        raw = cfg_value
+    else:
+        return None
+    items = re.split(r"[,\s]+", raw) if isinstance(raw, str) else (raw if isinstance(raw, (list, tuple)) else [])
+    return frozenset(str(i).strip().casefold() for i in items if str(i).strip())
+
+
+def _google_client(path: str) -> tuple[str, str]:
+    """Read a private web-client file. Never put configuration contents in diagnostics."""
+    try:
+        uid = os.getuid() if hasattr(os, "getuid") else None
+        if uid is None:
+            raise ValueError
+        with open(path, encoding="utf-8-sig", opener=lambda name, flags: os.open(
+                name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != uid
+                    or info.st_mode & 0o077 or info.st_size > 65536):
+                raise ValueError
+            web = json.load(stream)["web"]
+            cid, secret = web["client_id"], web["client_secret"]
+            if isinstance(cid, str) and cid.endswith(".apps.googleusercontent.com") and isinstance(secret, str) and secret.strip():
+                return cid, secret
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    raise SkipRegistration("Google OIDC requires a readable owner-only web client file")
+
+
 def _settings() -> dict:
     """Resolve SelfHostedOIDCProvider kwargs; the skip reason names BOTH configuration surfaces."""
     oidc_cfg = _load_config_oauth_section()
@@ -301,6 +416,16 @@ def _settings() -> dict:
 
     issuer = setting("HERMES_DASHBOARD_OIDC_ISSUER", "issuer")
     client_id = setting("HERMES_DASHBOARD_OIDC_CLIENT_ID", "client_id")
+    client_secret = setting("HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "client_secret")
+    allowed = _resolve_allowed_emails(oidc_cfg.get("allowed_emails"))
+    extra = _resolve_extra_authorize_params(oidc_cfg.get("extra_authorize_params"))
+    # A stock rebase cannot consume this dedicated credential. Never set the
+    # ordinary client ID and secret in parallel with the guarded Google file.
+    if "google_web_file" in oidc_cfg:
+        if issuer.rstrip("/") != "https://accounts.google.com" or not allowed or client_id or client_secret:
+            raise SkipRegistration("Google web file requires Google issuer, verified owner list and no alternate credentials")
+        client_id, client_secret = _google_client(oidc_cfg["google_web_file"])
+        extra = {"access_type": "offline", "prompt": "consent"}
     if not issuer or not client_id:
         raise SkipRegistration(
             "Self-hosted OIDC dashboard auth is not configured. Set both an issuer and "
@@ -312,9 +437,12 @@ def _settings() -> dict:
         "issuer": issuer, "client_id": client_id,
         "scopes": setting("HERMES_DASHBOARD_OIDC_SCOPES", "scopes") or _DEFAULT_SCOPES,
         # Credential: canonical home is the env var / ~/.hermes/.env. Empty ⇒ public client.
-        "client_secret": setting("HERMES_DASHBOARD_OIDC_CLIENT_SECRET", "client_secret"),
+        "client_secret": client_secret,
         # Clock-skew tolerance for ID-token exp/nbf/iat (config.yaml only; default 60s, 0 = strict).
-        "id_token_leeway": parse_leeway(oidc_cfg.get("id_token_leeway"))}
+        "id_token_leeway": parse_leeway(oidc_cfg.get("id_token_leeway")),
+        # Opt-in owner guard: both default to "not configured" and then change nothing.
+        "extra_authorize_params": extra,
+        "allowed_emails": allowed}
 
 
 def register(ctx) -> None:
@@ -325,5 +453,6 @@ def register(ctx) -> None:
     if kw is not None:
         logger.info(
             "dashboard-auth-self-hosted: registered provider "
-            "(issuer=%s, client_id=%s, scopes=%r, confidential=%s, id_token_leeway=%ss)",
-            kw["issuer"], kw["client_id"], kw["scopes"], bool(kw["client_secret"]), kw["id_token_leeway"])  # never log the secret itself
+            "(issuer=%s, client_id=%s, scopes=%r, confidential=%s, id_token_leeway=%ss, owner_guard=%s)",
+            kw["issuer"], kw["client_id"], kw["scopes"], bool(kw["client_secret"]), kw["id_token_leeway"],
+            bool(kw["extra_authorize_params"]) or kw["allowed_emails"] is not None)  # never log the secret itself

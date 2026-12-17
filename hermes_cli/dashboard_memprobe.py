@@ -66,7 +66,7 @@ def _loop(path: str, every: float) -> None:
                 tracemalloc.Filter(False, tracemalloc.__file__),
                 tracemalloc.Filter(False, "<frozen importlib._bootstrap>"),
             ))
-            cur, peak = tracemalloc.get_traced_memory()
+            cur, _peak = tracemalloc.get_traced_memory()
             lines = [
                 f"=== {time.strftime('%H:%M:%S')} maxrss_mb={_rss_mb():.0f} traced_mb={cur / 1e6:.1f} "
                 f"threads={threading.active_count()}",

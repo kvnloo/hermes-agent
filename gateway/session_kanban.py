@@ -437,7 +437,7 @@ def _run_card_turn(agent, context, prompt, history, **author):
 
 def _run_task_turns(agent, frame, history, context):
     from agent.skill_commands import build_preloaded_skills_prompt
-    skills, loaded, missing = build_preloaded_skills_prompt(context['skills'], task_id=agent.session_id)
+    skills, _loaded, missing = build_preloaded_skills_prompt(context['skills'], task_id=agent.session_id)
     # An unloadable forced skill must never kill the attempt (rc=1, no card-visible reason, and the
     # dispatcher gives up: t_0d1741d2). Run without it and say so where the worker will read it.
     note = ''

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-import utils.files as files
+from utils import files
 from utils import cached_safe_load_text
 
 
@@ -70,7 +70,7 @@ def test_persists_across_processes(fresh):
 
 
 def test_flush_merges_with_other_processes(fresh):
-    cache, calls, new_process = fresh
+    cache, _calls, new_process = fresh
     cached_safe_load_text(DOC)
     files.flush_text_parse_cache()
     new_process()

@@ -80,7 +80,6 @@ def _run_watcher(runner, monkeypatch, *, ticks: int, on_tick=None):
     def _spawn(task, workspace, *, board=None):
         spawned.append(task.id)
         runner.live_workers += 1
-        return None
 
     monkeypatch.setattr(kbd, "_default_spawn", _spawn)
     count = {"tick": 0}
@@ -107,7 +106,7 @@ def _run_watcher(runner, monkeypatch, *, ticks: int, on_tick=None):
 
 
 def test_no_spawn_while_a_restart_waits_for_idle(board, monkeypatch):
-    live, ready = board
+    _live, ready = board
     runner = _Runner()
     runner._restart_requested = True  # SIGUSR1 landed; restart-when-idle is waiting
     spawned = _run_watcher(runner, monkeypatch, ticks=5)
@@ -142,7 +141,7 @@ def test_restart_fires_once_the_live_worker_exits(board, monkeypatch):
     # The real restart wait: no live work and no background units left, so it returns idle (True)
     # instead of waiting for a force.
     runner._awaitable_work_count = lambda: runner.live_workers
-    runner._describe_active_work = lambda: []
+    runner._describe_active_work = list
     runner._scale_to_zero_status = lambda *a, **k: None
     runner._restart_after_turn_timeout = 0.0
     monkeypatch.setattr(rwi, "background_units", lambda _r: [])
@@ -183,7 +182,7 @@ def test_restart_wait_is_bounded_and_escalates_to_a_forced_restart(monkeypatch):
 
     runner = _Runner()
     runner._awaitable_work_count = lambda: 1  # never idle
-    runner._describe_active_work = lambda: []
+    runner._describe_active_work = list
     runner._scale_to_zero_status = lambda *a, **k: None
     runner._restart_after_turn_timeout = 0.0
     runner._restart_force_event = None
