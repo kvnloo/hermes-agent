@@ -387,7 +387,7 @@ def _seed_from_tree_cache(root: Path, paths: list[Path]) -> Optional[dict]:
         _TREE_SEEDED.add(root)
     files: Any = None
     try:
-        raw = json.loads(_tree_cache_path(root).read_text(encoding="utf-8"))
+        raw = json.loads(_tree_cache_path(root).read_text(encoding="utf-8-sig"))
         if isinstance(raw, dict) and raw.get("v") == _TREE_CACHE_FORMAT:
             files = raw.get("files")
     except (OSError, ValueError):

@@ -81,7 +81,7 @@ def _configured_policy_path() -> str:
 def _policy() -> dict:
     path = os.path.expanduser(_configured_policy_path())
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
@@ -150,7 +150,7 @@ def _reported_reset(lane: str, now: float, policy: dict) -> Optional[float]:
     if not d:
         return None
     try:
-        with open(os.path.expanduser(os.environ.get("HERMES_SEAT_HEALTH_FILE") or DEFAULT_HEALTH), encoding="utf-8") as fh:
+        with open(os.path.expanduser(os.environ.get("HERMES_SEAT_HEALTH_FILE") or DEFAULT_HEALTH), encoding="utf-8-sig") as fh:
             seats = (json.load(fh) or {}).get("seats") or {}
         row = seats.get(os.path.normpath(d)) or {}
         until = float(row.get("until"))
@@ -167,7 +167,7 @@ def _empty() -> dict:
 
 def _read(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         if isinstance(data, dict):
             data.setdefault("lanes", {})
             data.setdefault("inflight", {})
@@ -182,7 +182,7 @@ def _locked(write: bool = True):
     """Read-modify-write under an flock so dispatchers on several boards/gateways don't lose updates."""
     path = state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    lock = open(str(path) + ".lock", "a+", encoding="utf-8")
+    lock = open(str(path) + ".lock", "a+", encoding="utf-8-sig")
     try:
         try:
             import fcntl
