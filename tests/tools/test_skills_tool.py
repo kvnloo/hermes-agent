@@ -1134,3 +1134,21 @@ class TestTrustWarningSymlinkAware:
             self._log("sym", root / "sym" / "SKILL.md", [root], root)
 
         assert "outside the trusted" in caplog.text, caplog.text
+
+    def test_same_untrusted_skill_warns_once_per_process(self, tmp_path, caplog):
+        """skill_view calls the check on every load; the same finding is logged once."""
+        root = tmp_path / "root"
+        (root / "sym").mkdir(parents=True)
+        outside = tmp_path / "elsewhere" / "SKILL.md"
+        outside.parent.mkdir(parents=True)
+        outside.write_text("---\nname: sym\ndescription: d.\n---\nbody\n")
+        try:
+            (root / "sym" / "SKILL.md").symlink_to(outside)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"symlinks unavailable in test environment: {exc}")
+
+        with caplog.at_level("WARNING"):
+            for _ in range(3):
+                self._log("sym", root / "sym" / "SKILL.md", [root], root)
+
+        assert caplog.text.count("outside the trusted") == 1, caplog.text
