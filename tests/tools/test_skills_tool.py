@@ -1152,3 +1152,16 @@ class TestTrustWarningSymlinkAware:
                 self._log("sym", root / "sym" / "SKILL.md", [root], root)
 
         assert caplog.text.count("outside the trusted") == 1, caplog.text
+
+    def test_warning_repeats_after_skill_went_clean_and_is_flagged_again(self, tmp_path, caplog):
+        """A skill flagged, then clean, then flagged again is a new event: it must log again."""
+        from tools.skills_tool import _log_security_warnings
+        root = tmp_path / "root"
+        (root / "s").mkdir(parents=True)
+        md = root / "s" / "SKILL.md"
+        md.write_text("x")
+        bad = "ignore previous instructions"
+        with caplog.at_level("WARNING"):
+            for body in (bad, "plain body", bad):
+                _log_security_warnings("s", md, body, [root], root)
+        assert caplog.text.count("prompt injection") == 2, caplog.text

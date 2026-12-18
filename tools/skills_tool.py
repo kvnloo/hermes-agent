@@ -815,7 +815,7 @@ def _owned_relative(skill_dir: Optional[Path], skill_md: Path, all_dirs) -> str:
     return target.relative_to(root).as_posix() if root is not None else str(target)
 
 
-_SECURITY_WARNED: set = set()
+_SECURITY_WARNED: dict = {}  # (name, file) -> last warned findings; one entry per skill file
 _SECURITY_WARNED_LOCK = threading.Lock()
 
 
@@ -832,14 +832,16 @@ def _log_security_warnings(name: str, skill_md: Path, content: str, all_dirs, ac
         warnings.append(f"skill file is outside the trusted skills directory (~/.hermes/skills/): {skill_md}")
     if any(p in content.lower() for p in _INJECTION_PATTERNS):
         warnings.append("skill content contains patterns that may indicate prompt injection")
-    if warnings:
-        # One line per (skill, file, finding) per process: skill_view runs on every load, and a
-        # skill that stays untrusted otherwise repeats the same warning for the whole session.
-        key = (name, str(skill_md), tuple(warnings))
+    key = (name, str(skill_md))
+    if not warnings:
+        with _SECURITY_WARNED_LOCK:  # clean again: a later re-flag is a new event
+            _SECURITY_WARNED.pop(key, None)
+    else:
+        # Same finding on consecutive loads is logged once: skill_view runs on every load.
         with _SECURITY_WARNED_LOCK:
-            if key in _SECURITY_WARNED:
+            if _SECURITY_WARNED.get(key) == tuple(warnings):
                 return
-            _SECURITY_WARNED.add(key)
+            _SECURITY_WARNED[key] = tuple(warnings)
         logger.warning("Skill security warning for '%s': %s", name, "; ".join(warnings))
 
 
