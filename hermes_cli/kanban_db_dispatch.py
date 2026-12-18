@@ -1234,7 +1234,9 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             "WHERE status = 'running' AND worker_pid IS NOT NULL"
         ).fetchall()
         host_prefix = _kb._host_prefix()
-        from hermes_cli.kanban_owner_recovery import apply_attempt_note, managed_run_exit_code, owner_reclaim_blocked
+        from hermes_cli.kanban_owner_recovery import (
+            apply_attempt_note, managed_run_exit_code, owner_interrupted_and_gone, owner_reclaim_blocked,
+        )
         for row in rows:
             lock = row["claim_lock"] or ""
             if not lock.startswith(host_prefix):
@@ -1259,6 +1261,8 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
             if (not dead.rate_limited and not dead.terminal_provider and not dead.protocol_violation
                     and _infra_crashes(conn, row["id"]) < INFRA_REQUEUE_LIMIT):
                 cause = _infrastructure_cause(dead)
+                if not cause and owner_interrupted_and_gone(conn, row["id"]):
+                    cause = "owner admission interrupted; owner process gone"
                 if cause:
                     dead.mark_infrastructure(cause)
             retry_status = _kb._retry_status_for_run(conn, row["id"])

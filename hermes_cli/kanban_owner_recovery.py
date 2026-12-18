@@ -196,6 +196,20 @@ def owner_attempt_provably_over(conn, task_id) -> bool:
     return settled or (bool(pids) and _owner_process_gone(receipt))
 
 
+def owner_interrupted_and_gone(conn, task_id) -> bool:
+    """True when the owner settled the current run's admission ``interrupted`` and that owner is gone.
+
+    A forced gateway restart kills its workers: the owner settles their admissions ``interrupted``
+    and then exits, leaving no ``worker_lost`` event. The dead owner is what makes this the host's
+    doing; an interrupt under a live owner is a deliberate act on one worker and stays a crash.
+    """
+    receipt = _owner_receipt(conn, task_id)
+    if not receipt:
+        return False
+    admission = _admission_row(receipt)
+    return admission == ('terminal', 'interrupted') and _owner_process_gone(receipt)
+
+
 def owner_attempt_note(conn, task_id, lost=None) -> str:
     """One clause naming why the owner says the attempt ended, or ``""``.
 
