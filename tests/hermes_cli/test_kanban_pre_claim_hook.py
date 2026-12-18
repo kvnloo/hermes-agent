@@ -176,3 +176,65 @@ def test_review_reservation_falls_back_to_ready_when_review_defers_late(
         install(lambda **kw: {"action": "defer", "reason": "cap"} if kw["task_id"] == review else None)
         res = kbd.dispatch_once(conn, spawn_fn=lambda *a, **k: 4242, max_spawn=1)
     assert [r[0] for r in res.spawned] == [ready]
+
+
+def test_describe_suppression_counts_claim_deferred_sources():
+    """Pre-claim deferrals must appear in dispatcher-stuck telemetry so zero-spawn ticks
+    name the holding subsystem instead of logging a bare 'stuck' warning."""
+    res = kbd.DispatchResult(
+        claim_deferred=[
+            ("t_1", "placement: Studio Data free is at or below 3% / 15 GiB"),
+            ("t_2", "Placement: Studio disk reserve is low"),
+            ("t_3", "kanban-spend-guard: quota-first hold for 'director'"),
+            ("t_4", "spend-guard: budget cap"),
+            ("t_5", "stop-the-line: source_update active"),
+            ("t_6", "skill dream-loop disabled on poteto"),
+            ("t_7", "arbitrary-prefix: secret-detail"),
+            ("t_8", ""),
+            ("t_9", None),
+            ("t_10", 12345),
+        ],
+    )
+    summary = kbd.describe_suppression([res])
+    assert summary == (
+        "claim_deferred/kanban-spend-guard=1, "
+        "claim_deferred/placement=2, "
+        "claim_deferred/plugin=5, "
+        "claim_deferred/spend-guard=1, "
+        "claim_deferred/stop-the-line=1"
+    )
+    assert "secret-detail" not in summary
+    assert "arbitrary-prefix" not in summary
+
+
+def test_describe_suppression_combines_claim_deferred_with_other_holds():
+    res = kbd.DispatchResult(
+        respawn_guarded=[("t_1", "active_pr")],
+        claim_deferred=[("t_2", "placement: boat")],
+        memory_pressure="elevated",
+    )
+    assert kbd.describe_suppression([res]) == (
+        "active_pr=1, claim_deferred/placement=1, memory_pressure=elevated"
+    )
+
+
+def test_describe_suppression_empty_result_stays_empty():
+    """Negative control: an empty DispatchResult produces an empty suppression string."""
+    assert kbd.describe_suppression([]) == ""
+    assert kbd.describe_suppression([None, kbd.DispatchResult()]) == ""
+
+
+def test_describe_suppression_end_to_end_from_pre_claim_deferral(
+        kanban_home, all_assignees_spawnable, pre_claim):
+    """End-to-end: a forced placement deferral populates res.claim_deferred, creates no
+    worker, and describe_suppression names claim_deferred/placement=1."""
+    install, _ = pre_claim
+    install(lambda **kw: {"action": "defer", "reason": "placement: Studio Data free is at or below 3% / 15 GiB"})
+    spawned = []
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="blocked by disk floor", assignee="alice")
+        res = kbd.dispatch_once(conn, spawn_fn=lambda *a, **k: spawned.append(a) or 4242)
+    assert spawned == []
+    assert res.spawned == []
+    assert res.claim_deferred == [(tid, "placement: Studio Data free is at or below 3% / 15 GiB")]
+    assert kbd.describe_suppression([res]) == "claim_deferred/placement=1"
