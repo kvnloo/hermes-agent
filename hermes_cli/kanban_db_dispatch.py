@@ -128,15 +128,24 @@ class DispatchResult:
     Reclaim/promotion bookkeeping still ran; deferred tasks stay queued."""
 
 
+_CLAIM_DEFERRED_SOURCES = frozenset({
+    "placement",
+    "kanban-spend-guard",
+    "spend-guard",
+    "stop-the-line",
+})
+
+
 def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
     """One line naming why the tick(s) held ready work back, or ``""``.
 
-    ``active_pr=1, recent_success=2, rate_limited=1, skipped_locked=1,
-    memory_pressure=critical`` — the respawn-guard reasons counted per task
-    plus the tick-level holds. Feeds the "dispatcher stuck" warnings of the
-    CLI daemon and the embedded gateway dispatcher, which otherwise report a
-    bare zero-spawn count while ``hermes kanban tail`` is the only place the
-    guard reason is written (#111910).
+    ``active_pr=1, claim_deferred/placement=2, recent_success=2, rate_limited=1,
+    skipped_locked=1, memory_pressure=critical`` — the respawn-guard and
+    pre-claim deferral reasons counted per task plus the tick-level holds.
+    Feeds the "dispatcher stuck" warnings of the CLI daemon and the embedded
+    gateway dispatcher, which otherwise report a bare zero-spawn count while
+    ``hermes kanban tail`` is the only place the guard reason is written
+    (#111910).
     """
     counts: dict[str, int] = {}
     pressure: Optional[str] = None
@@ -145,6 +154,13 @@ def describe_suppression(results: Iterable[Optional[DispatchResult]]) -> str:
             continue
         for _task_id, reason in res.respawn_guarded:
             counts[reason] = counts.get(reason, 0) + 1
+        for _task_id, reason in res.claim_deferred:
+            head, sep, _ = str(reason or "").partition(":")
+            source = head.strip().lower() if sep else ""
+            if source not in _CLAIM_DEFERRED_SOURCES:
+                source = "plugin"
+            key = f"claim_deferred/{source}"
+            counts[key] = counts.get(key, 0) + 1
         if res.rate_limited:
             counts["rate_limited"] = counts.get("rate_limited", 0) + len(res.rate_limited)
         if res.seat_held:
