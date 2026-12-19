@@ -2105,7 +2105,16 @@ def _dispatch_lane_task(
         # owned by ``kanban.default_assignee``, not "unassigned but secretly routed".
         if not dry_run:
             with _kb.write_txn(conn):
-                _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
+                # The review-loop guards hold every tick until a human acts:
+                # one event, not one per tick.
+                last = conn.execute(
+                    "SELECT kind, payload FROM task_events WHERE task_id = ? "
+                    "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+                repeat = (guard_reason in ("review_self", "review_loop_breaker") and last is not None
+                          and last["kind"] == "respawn_guarded"
+                          and _kb._json_dict(last["payload"]).get("reason") == guard_reason)
+                if not repeat:
+                    _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
         return False
     # Plugin veto, BEFORE the claim (kanban_task_claimed fires after it and cannot refuse).
     deferred = _pre_claim_defer(task_id, assignee, lane, board)
