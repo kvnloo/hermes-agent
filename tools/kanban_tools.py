@@ -498,11 +498,41 @@ _GOAL_GATE_MESSAGES = {
             "matching the card before requesting review.")}}
 
 
-def _goal_gate(tool_name: str, task, tid: str, evidence: str) -> None:
+_OWNER_APPROVAL_AUTHOR = "kevin-telegram"
+_OWNER_APPROVAL_WORDS = ("measured", "negative")
+
+
+def _owner_approved_negative_close(kb, conn, tid: str, metadata) -> bool:
+    """True when the owner has approved closing ``tid`` as a measured negative.
+
+    Requires the handoff metadata to carry ``outcome == "measured_negative"`` plus a non-empty
+    ``owner_approval`` AND a board comment authored by ``kevin-telegram`` whose body says
+    "approved" and mentions "measured" or "negative". The judge cannot overrule an owner decision,
+    and workers have no ``kanban_edit`` to re-scope the card."""
+    if not isinstance(metadata, dict):
+        return False
+    if metadata.get("outcome") != "measured_negative" or not metadata.get("owner_approval"):
+        return False
+    try:
+        comments = kb.list_comments(conn, tid)
+    except Exception:
+        return False
+    for c in comments:
+        body = (getattr(c, "body", "") or "").lower()
+        if (getattr(c, "author", None) == _OWNER_APPROVAL_AUTHOR and "approved" in body
+                and any(w in body for w in _OWNER_APPROVAL_WORDS)):
+            return True
+    return False
+
+
+def _goal_gate(tool_name: str, task, tid: str, evidence: str, *, owner_approved: bool = False) -> None:
     """Goal-mode pre-handoff judge gate: a worker must not complete / request
     review before acceptance criteria are met. ``blocked`` gets its own
     guidance; any other non-``done`` verdict gets the ``continue`` guidance.
-    A broken judge fails open (logged) so it cannot permanently wedge work."""
+    A broken judge fails open (logged) so it cannot permanently wedge work.
+    ``owner_approved`` (see ``_owner_approved_negative_close``) skips the judge."""
+    if owner_approved:
+        return
     if not task or not task.goal_mode or not _goal_judge_available():
         return
     try:
@@ -773,7 +803,8 @@ def _handle_complete(args: dict, **kw) -> str:
         # judge by calling kanban_complete before acceptance criteria are met. Only enforce when a judge is
         # actually reachable — see _goal_judge_available for why an unavailable judge fails open.
         task = kb.get_task(conn, tid)
-        _goal_gate("kanban_complete", task, tid, (summary or result or "").strip())
+        _goal_gate("kanban_complete", task, tid, (summary or result or "").strip(),
+                   owner_approved=_owner_approved_negative_close(kb, conn, tid, metadata))
         try:
             ok = kb.complete_task(
                 conn, tid, result=result, summary=summary, metadata=metadata,
@@ -929,7 +960,8 @@ def _handle_request_review(args: dict, **kw) -> str:
                f"reviewer profile {reviewer!r} is not installed. "
                f"Installed profiles: {', '.join(list_profile_names())}")
     with _board(args.get("board")) as (kb, conn):
-        _goal_gate("kanban_request_review", kb.get_task(conn, tid), tid, summary)
+        _goal_gate("kanban_request_review", kb.get_task(conn, tid), tid, summary,
+                   owner_approved=_owner_approved_negative_close(kb, conn, tid, metadata))
         try:
             ok, fail_reason = kb.request_review(
                 conn, tid, summary=summary, metadata=metadata, reviewer=reviewer,
