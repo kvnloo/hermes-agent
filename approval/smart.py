@@ -167,6 +167,27 @@ def _verdict_reasoning() -> dict | None:
     return {"enabled": False}
 
 
+# The verdict is one word, but a reasoning model that ignores "thinking off" (codex) burns the
+# budget on hidden reasoning; 16 tokens returned empty answers (finish_reason=length) and every
+# one escalated to the owner. 1024 leaves room for reasoning plus the word.
+_VERDICT_MAX_TOKENS = 1024
+# Flagged commands carry home paths (T2). With approval.provider "auto" the checker inherits the
+# caller's main model, so a free-lane session (vllm-sr/free-*) 403s with privacy_gate. Default to
+# a paid lane; an operator who pins auxiliary.approval provider/model/base_url keeps their route.
+_PAID_ROUTE = {"provider": "claude-subscription-directsdk-experimental", "model": "claude-haiku-5-5"}
+
+
+def _verdict_route() -> dict:
+    """call_llm route kwargs: {} when the operator pinned a route, else the paid default."""
+    from agent.auxiliary_task_config import _get_auxiliary_task_config
+
+    config = _get_auxiliary_task_config("approval")
+    provider = str(config.get("provider") or "auto").strip().lower()
+    if provider not in ("", "auto") or config.get("base_url") or config.get("model"):
+        return {}
+    return dict(_PAID_ROUTE)
+
+
 def _smart_approve(command: str, description: str) -> str:
     """Ask the auxiliary LLM; return 'approve', 'deny', or 'escalate' (uncertain/failed).
 
@@ -201,7 +222,8 @@ def _smart_approve(command: str, description: str) -> str:
             "Respond with exactly one word: APPROVE, DENY, or ESCALATE"
         )
         response = call_llm(
-            task="approval", temperature=0, max_tokens=16, timeout=smart_timeout,
+            task="approval", temperature=0, max_tokens=_VERDICT_MAX_TOKENS, timeout=smart_timeout,
+            **_verdict_route(),
             messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
             reasoning_config=_verdict_reasoning(),
         )
