@@ -1,0 +1,252 @@
+{
+  "median": [
+    {
+      "load_ms": 251.5386665,
+      "rss_mib": 74.7265625,
+      "modules": 860.0,
+      "terminal": 16
+    },
+    {
+      "load_ms": 1.9723745,
+      "rss_mib": 19.765625,
+      "modules": 72.0,
+      "terminal": 0
+    }
+  ],
+  "paired": {
+    "load_ms": {
+      "verdict": "KEEP",
+      "n": 8,
+      "mean": 0.9921779877304596,
+      "ci_low": 0.9919845335905987,
+      "ci_high": 0.9923828319532845,
+      "p_value": 0.00390625,
+      "wins": 8,
+      "losses": 0,
+      "ties": 0,
+      "reasons": []
+    },
+    "rss_mib": {
+      "verdict": "KEEP",
+      "n": 8,
+      "mean": 0.7351523661192928,
+      "ci_low": 0.7347935852430182,
+      "ci_high": 0.735505791541877,
+      "p_value": 0.00390625,
+      "wins": 8,
+      "losses": 0,
+      "ties": 0,
+      "reasons": []
+    }
+  },
+  "blocks": [
+    [
+      {
+        "load_ms": 271.459625,
+        "rss_mib": 74.53125,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 1.866791,
+        "rss_mib": 19.71875,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 1.904375,
+        "rss_mib": 19.765625,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 238.596291,
+        "rss_mib": 74.53125,
+        "modules": 860,
+        "terminal": true
+      }
+    ],
+    [
+      {
+        "load_ms": 257.577833,
+        "rss_mib": 74.828125,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 1.967375,
+        "rss_mib": 19.828125,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 1.976958,
+        "rss_mib": 19.890625,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 244.606542,
+        "rss_mib": 74.75,
+        "modules": 860,
+        "terminal": true
+      }
+    ],
+    [
+      {
+        "load_ms": 266.557583,
+        "rss_mib": 74.75,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 1.82325,
+        "rss_mib": 19.71875,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 1.927292,
+        "rss_mib": 19.75,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 241.354667,
+        "rss_mib": 74.796875,
+        "modules": 860,
+        "terminal": true
+      }
+    ],
+    [
+      {
+        "load_ms": 256.521584,
+        "rss_mib": 74.796875,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 2.18575,
+        "rss_mib": 19.75,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 2.030083,
+        "rss_mib": 19.828125,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 252.314625,
+        "rss_mib": 74.703125,
+        "modules": 860,
+        "terminal": true
+      }
+    ],
+    [
+      {
+        "load_ms": 253.620625,
+        "rss_mib": 74.625,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 1.980917,
+        "rss_mib": 19.78125,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 1.972458,
+        "rss_mib": 19.84375,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 244.178917,
+        "rss_mib": 74.515625,
+        "modules": 860,
+        "terminal": true
+      }
+    ],
+    [
+      {
+        "load_ms": 250.762708,
+        "rss_mib": 74.75,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 2.018667,
+        "rss_mib": 19.828125,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 1.961417,
+        "rss_mib": 19.71875,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 262.06625,
+        "rss_mib": 74.6875,
+        "modules": 860,
+        "terminal": true
+      }
+    ],
+    [
+      {
+        "load_ms": 253.398458,
+        "rss_mib": 74.765625,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 2.013833,
+        "rss_mib": 19.765625,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 1.972291,
+        "rss_mib": 19.75,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 245.730375,
+        "rss_mib": 74.46875,
+        "modules": 860,
+        "terminal": true
+      }
+    ],
+    [
+      {
+        "load_ms": 245.183417,
+        "rss_mib": 74.765625,
+        "modules": 860,
+        "terminal": true
+      },
+      {
+        "load_ms": 2.026875,
+        "rss_mib": 19.78125,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 1.822042,
+        "rss_mib": 19.765625,
+        "modules": 72,
+        "terminal": false
+      },
+      {
+        "load_ms": 237.758167,
+        "rss_mib": 74.703125,
+        "modules": 860,
+        "terminal": true
+      }
+    ]
+  ]
+}
