@@ -1233,11 +1233,12 @@ class GatewayAgent:
             self._todo_from_result(result)
         diff = payload.get("inline_diff")
         if isinstance(diff, str) and diff:
-            from cli import _cprint
-            from hermes_cli.cli_modern_layout import diff_printer
-            emit = diff_printer(_cprint)
-            for line in diff.rstrip("\n").splitlines():
-                emit(line)
+            if not self.suppress_status_output:
+                from cli import _cprint
+                from hermes_cli.cli_modern_layout import diff_printer
+                emit = diff_printer(_cprint)
+                for line in diff.rstrip("\n").splitlines():
+                    emit(line)
             if name == "delegate_task" and self.tool_complete_callback is not None:
                 self.tool_complete_callback(call_id, name, args, result)
         elif self.tool_complete_callback is not None:

@@ -113,6 +113,24 @@ def test_cli_declares_its_reply_format_to_a_capable_gateway(make_agent):
     assert dict(client.calls)["prompt.replace_queued"]["surface"] == "cli"
 
 
+@pytest.mark.parametrize("quiet", [False, True])
+def test_gateway_inline_diff_respects_quiet_output(make_agent, monkeypatch, quiet):
+    import sys
+    from types import SimpleNamespace
+
+    from hermes_cli.cli_single_query import _configure_quiet_agent
+
+    shown = []
+    monkeypatch.setitem(sys.modules, "cli", SimpleNamespace(_cprint=shown.append))
+    monkeypatch.setattr("hermes_cli.cli_modern_layout.diff_printer", lambda emit: emit)
+    agent, _ = make_agent([])
+    if quiet:
+        _configure_quiet_agent(agent)
+    agent._on_tool_complete({"name": "write_file", "inline_diff": "+saved\n", "tool_id": "c1",
+                             "duration_s": 0.1}, None, {})
+    assert shown == ([] if quiet else ["+saved"])
+
+
 def test_tool_events_drive_progress_and_complete_callbacks(make_agent):
     progress, completes = [], []
     agent, _ = make_agent(
