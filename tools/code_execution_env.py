@@ -18,7 +18,6 @@ from pm.user_facing import git_path_for_children
 from terminal_backends.local_env_policy import (
     _bootstrap_token_env_now, _is_always_strip, _plugin_terminal_env_strip_folded)
 from terminal_backends.workspace_paths import _TERMINAL_CWD_SENTINELS, _registered_task_cwd_override
-from tools.terminal_tool import tool_session_cwd
 
 # Logger name kept as the origin module's so existing log expectations hold.
 logger = logging.getLogger("tools.code_execution_tool")
@@ -335,6 +334,9 @@ def _child_cwd_ladder(mode: str, staging_dir: str, task_id: str = "") -> tuple[s
         return staging_dir, ""
     missing = ""  # the first rung that names a directory which is gone
     if task_id:
+        # A gateway client needs the env policy, not the terminal execution stack.
+        from tools.terminal_tool import tool_session_cwd
+
         recorded = tool_session_cwd(task_id)
         if recorded and os.path.isdir(recorded):
             return recorded, ""
