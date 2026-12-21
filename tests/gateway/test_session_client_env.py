@@ -417,10 +417,14 @@ def test_auto_started_gateway_does_not_inherit_client_behaviour_env(tmp_path, mo
     home.mkdir()
     captured = {}
 
-    def popen(command, **kwargs):
+    def capture_launch(command, **kwargs):
         captured.update(kwargs['env'])
         return SimpleNamespace(pid=1, wait=lambda: 0)
-    monkeypatch.setattr(gateway_runtime_start.subprocess, 'Popen', popen)
+
+    # On macOS the daemon normally goes through launchd. Intercept the job
+    # itself, not launchctl's unrelated subprocess (which has no env kwarg).
+    monkeypatch.setattr(gateway_runtime_start, 'start_gateway_job', capture_launch)
+    monkeypatch.setattr(gateway_runtime_start.subprocess, 'Popen', capture_launch)
     for name in ('HERMES_EPHEMERAL_SYSTEM_PROMPT', 'HERMES_PREFILL_MESSAGES_FILE', 'HERMES_INFERENCE_PROVIDER',
                  'HERMES_ENABLE_PROJECT_PLUGINS', 'HERMES_TUI_CLIENT_ENV'):
         monkeypatch.setenv(name, 'from-the-first-client')
