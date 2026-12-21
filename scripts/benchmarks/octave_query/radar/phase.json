@@ -1,0 +1,1009 @@
+{
+  "version": 1,
+  "provenance": {
+    "probe.py": "5237a2c2825fb6eb2a39a8b611f60ea72da1b01f7b47da0a4972e9d75249c204",
+    "engine.py": "85673933063f12ef411310179f92334a64a12de83b095e4da00f66e880f18c3d",
+    "gateway_client.py": "aff4d6d31f30c7ba975033bd9ff3f88f8f37934ca40d022c6e1bce1944c106a9"
+  },
+  "python": "3.14.9",
+  "panels": {
+    "thin": {
+      "stage": "admission",
+      "control": "REJECT",
+      "verdict": "KEEP",
+      "decision": {
+        "verdict": "KEEP",
+        "n": 12,
+        "mean": 0.9326406394930314,
+        "ci_low": 0.9242307977042796,
+        "ci_high": 0.9391187573353905,
+        "p_value": 0.000244140625,
+        "wins": 12,
+        "losses": 0,
+        "ties": 0,
+        "reasons": []
+      },
+      "rows": [
+        {
+          "arm": "spawn",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 11.068875,
+          "attach": 11.88325,
+          "rpc": 1.662292,
+          "close": 0.307917,
+          "total": 69.356333
+        },
+        {
+          "arm": "reopen",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 0.914625,
+          "attach": 1.521875,
+          "rpc": 1.552667,
+          "close": 0.287708,
+          "total": 4.44425
+        },
+        {
+          "arm": "reopen",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 1.103708,
+          "attach": 1.178417,
+          "rpc": 1.494625,
+          "close": 0.252791,
+          "total": 4.109375
+        },
+        {
+          "arm": "spawn",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 10.688917,
+          "attach": 11.511167,
+          "rpc": 1.563666,
+          "close": 0.274292,
+          "total": 67.906416
+        },
+        {
+          "arm": "spawn",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 10.779084,
+          "attach": 11.541375,
+          "rpc": 2.177166,
+          "close": 0.306209,
+          "total": 69.015041
+        },
+        {
+          "arm": "reopen",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 1.762667,
+          "attach": 3.502583,
+          "rpc": 2.316292,
+          "close": 0.27775,
+          "total": 8.045625
+        },
+        {
+          "arm": "reopen",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 1.470584,
+          "attach": 1.693541,
+          "rpc": 2.385125,
+          "close": 0.261542,
+          "total": 5.898
+        },
+        {
+          "arm": "spawn",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 10.817375,
+          "attach": 11.609709,
+          "rpc": 1.646916,
+          "close": 0.30525,
+          "total": 68.515709
+        },
+        {
+          "arm": "spawn",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 10.846042,
+          "attach": 11.554291,
+          "rpc": 1.691792,
+          "close": 0.284125,
+          "total": 67.898
+        },
+        {
+          "arm": "reopen",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 0.965041,
+          "attach": 1.520959,
+          "rpc": 1.527416,
+          "close": 0.258709,
+          "total": 4.439167
+        },
+        {
+          "arm": "reopen",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 0.982792,
+          "attach": 1.174166,
+          "rpc": 1.432084,
+          "close": 0.255541,
+          "total": 3.936417
+        },
+        {
+          "arm": "spawn",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 10.699292,
+          "attach": 11.704625,
+          "rpc": 1.683917,
+          "close": 0.281875,
+          "total": 68.670041
+        },
+        {
+          "arm": "spawn",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 10.4205,
+          "attach": 11.35125,
+          "rpc": 1.616834,
+          "close": 0.290208,
+          "total": 67.67325
+        },
+        {
+          "arm": "reopen",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 0.96225,
+          "attach": 1.598209,
+          "rpc": 1.509833,
+          "close": 0.293625,
+          "total": 4.547083
+        },
+        {
+          "arm": "reopen",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 1.020708,
+          "attach": 1.185459,
+          "rpc": 1.472,
+          "close": 0.244333,
+          "total": 4.010583
+        },
+        {
+          "arm": "spawn",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 10.73475,
+          "attach": 11.479959,
+          "rpc": 2.261791,
+          "close": 0.290834,
+          "total": 69.060209
+        },
+        {
+          "arm": "spawn",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 10.656875,
+          "attach": 12.271125,
+          "rpc": 2.795917,
+          "close": 1.186792,
+          "total": 72.693875
+        },
+        {
+          "arm": "reopen",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 1.336792,
+          "attach": 2.240458,
+          "rpc": 1.739542,
+          "close": 0.283417,
+          "total": 5.800583
+        },
+        {
+          "arm": "reopen",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 1.163959,
+          "attach": 1.32275,
+          "rpc": 1.656833,
+          "close": 0.278083,
+          "total": 4.519084
+        },
+        {
+          "arm": "spawn",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 11.834916,
+          "attach": 13.133292,
+          "rpc": 1.997875,
+          "close": 0.332917,
+          "total": 74.271417
+        },
+        {
+          "arm": "spawn",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 11.492083,
+          "attach": 12.3645,
+          "rpc": 1.615584,
+          "close": 0.291625,
+          "total": 72.621083
+        },
+        {
+          "arm": "reopen",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 1.014834,
+          "attach": 1.600958,
+          "rpc": 1.537958,
+          "close": 0.290125,
+          "total": 4.634416
+        },
+        {
+          "arm": "reopen",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 1.190875,
+          "attach": 1.212375,
+          "rpc": 1.780792,
+          "close": 0.273375,
+          "total": 4.544292
+        },
+        {
+          "arm": "spawn",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 12.90325,
+          "attach": 17.198792,
+          "rpc": 9.217417,
+          "close": 0.547125,
+          "total": 87.635167
+        },
+        {
+          "arm": "spawn",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 16.16125,
+          "attach": 15.45925,
+          "rpc": 2.612291,
+          "close": 0.32775,
+          "total": 84.391167
+        },
+        {
+          "arm": "reopen",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 1.051834,
+          "attach": 1.743875,
+          "rpc": 1.897291,
+          "close": 0.296834,
+          "total": 5.196375
+        },
+        {
+          "arm": "reopen",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 1.204625,
+          "attach": 1.440208,
+          "rpc": 1.667625,
+          "close": 0.274583,
+          "total": 4.678667
+        },
+        {
+          "arm": "spawn",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 23.259958,
+          "attach": 13.851792,
+          "rpc": 2.586625,
+          "close": 0.331666,
+          "total": 89.0735
+        },
+        {
+          "arm": "spawn",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 12.19425,
+          "attach": 13.419042,
+          "rpc": 2.072417,
+          "close": 0.323416,
+          "total": 75.689792
+        },
+        {
+          "arm": "reopen",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 1.135667,
+          "attach": 1.767167,
+          "rpc": 1.775708,
+          "close": 0.289625,
+          "total": 5.158833
+        },
+        {
+          "arm": "reopen",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 1.121375,
+          "attach": 1.282917,
+          "rpc": 1.748166,
+          "close": 0.242667,
+          "total": 4.492833
+        },
+        {
+          "arm": "spawn",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 10.874583,
+          "attach": 12.784709,
+          "rpc": 2.154583,
+          "close": 0.417917,
+          "total": 72.412833
+        },
+        {
+          "arm": "spawn",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 11.765958,
+          "attach": 12.569958,
+          "rpc": 3.950834,
+          "close": 0.297416,
+          "total": 75.233334
+        },
+        {
+          "arm": "reopen",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 2.672458,
+          "attach": 3.419333,
+          "rpc": 2.455875,
+          "close": 0.354084,
+          "total": 9.090917
+        },
+        {
+          "arm": "reopen",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 1.2735,
+          "attach": 2.110917,
+          "rpc": 2.39175,
+          "close": 0.331458,
+          "total": 6.206042
+        },
+        {
+          "arm": "spawn",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 12.6375,
+          "attach": 28.296625,
+          "rpc": 4.644584,
+          "close": 0.654083,
+          "total": 95.536625
+        },
+        {
+          "arm": "spawn",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 11.22425,
+          "attach": 12.898792,
+          "rpc": 2.16325,
+          "close": 0.319333,
+          "total": 71.703375
+        },
+        {
+          "arm": "reopen",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 0.991542,
+          "attach": 1.577708,
+          "rpc": 1.544792,
+          "close": 0.253958,
+          "total": 4.565875
+        },
+        {
+          "arm": "reopen",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 0.985667,
+          "attach": 1.2815,
+          "rpc": 1.559208,
+          "close": 0.258208,
+          "total": 4.171584
+        },
+        {
+          "arm": "spawn",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 10.650042,
+          "attach": 11.677,
+          "rpc": 1.615292,
+          "close": 0.289125,
+          "total": 68.1995
+        },
+        {
+          "arm": "spawn",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 10.634334,
+          "attach": 11.451125,
+          "rpc": 1.658625,
+          "close": 0.2765,
+          "total": 67.407459
+        },
+        {
+          "arm": "reopen",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 0.999667,
+          "attach": 1.526208,
+          "rpc": 1.569417,
+          "close": 0.264208,
+          "total": 4.538625
+        },
+        {
+          "arm": "reopen",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 0.99775,
+          "attach": 1.143584,
+          "rpc": 1.505333,
+          "close": 0.250417,
+          "total": 3.990625
+        },
+        {
+          "arm": "spawn",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 12.072792,
+          "attach": 13.271208,
+          "rpc": 1.695333,
+          "close": 0.314709,
+          "total": 75.408083
+        },
+        {
+          "arm": "spawn",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 11.073625,
+          "attach": 12.254833,
+          "rpc": 1.665292,
+          "close": 0.288,
+          "total": 69.518833
+        },
+        {
+          "arm": "reopen",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 0.933791,
+          "attach": 1.50975,
+          "rpc": 1.476584,
+          "close": 0.268041,
+          "total": 4.361792
+        },
+        {
+          "arm": "reopen",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 0.977625,
+          "attach": 1.159542,
+          "rpc": 1.353333,
+          "close": 0.246292,
+          "total": 3.832708
+        },
+        {
+          "arm": "spawn",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 10.6015,
+          "attach": 11.5685,
+          "rpc": 1.608125,
+          "close": 0.281209,
+          "total": 68.545666
+        }
+      ]
+    },
+    "connect": {
+      "stage": "admission",
+      "control": "REJECT",
+      "verdict": "KEEP",
+      "decision": {
+        "verdict": "KEEP",
+        "n": 12,
+        "mean": 0.4705204683237128,
+        "ci_low": 0.2436533148638211,
+        "ci_high": 0.6312467889262562,
+        "p_value": 0.003173828125,
+        "wins": 11,
+        "losses": 1,
+        "ties": 0,
+        "reasons": []
+      },
+      "rows": [
+        {
+          "arm": "reopen",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 0.762375,
+          "attach": 1.427958,
+          "rpc": 1.725625,
+          "close": 0.2635,
+          "total": 4.268708
+        },
+        {
+          "arm": "retain",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 1.135958,
+          "attach": 0.002917,
+          "rpc": 0.935291,
+          "close": 8.4e-05,
+          "total": 2.157167
+        },
+        {
+          "arm": "retain",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 0.691292,
+          "attach": 0.001,
+          "rpc": 0.869833,
+          "close": 4.2e-05,
+          "total": 1.641917
+        },
+        {
+          "arm": "reopen",
+          "seed": 199807332775450,
+          "same": true,
+          "discover": 0.678041,
+          "attach": 1.267792,
+          "rpc": 3.193042,
+          "close": 0.27975,
+          "total": 5.5085
+        },
+        {
+          "arm": "reopen",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 1.166583,
+          "attach": 1.280542,
+          "rpc": 1.547916,
+          "close": 0.269125,
+          "total": 4.346625
+        },
+        {
+          "arm": "retain",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 1.086875,
+          "attach": 0.001291,
+          "rpc": 0.8985,
+          "close": 4.2e-05,
+          "total": 2.061334
+        },
+        {
+          "arm": "retain",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 0.662083,
+          "attach": 0.001083,
+          "rpc": 0.899792,
+          "close": 8.3e-05,
+          "total": 1.645917
+        },
+        {
+          "arm": "reopen",
+          "seed": 15463708614346,
+          "same": true,
+          "discover": 0.699791,
+          "attach": 1.157125,
+          "rpc": 1.527417,
+          "close": 0.271083,
+          "total": 3.742417
+        },
+        {
+          "arm": "reopen",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 1.008041,
+          "attach": 1.151,
+          "rpc": 1.522792,
+          "close": 0.305958,
+          "total": 4.075708
+        },
+        {
+          "arm": "retain",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 2.459459,
+          "attach": 0.001625,
+          "rpc": 2.574541,
+          "close": 4.2e-05,
+          "total": 5.112333
+        },
+        {
+          "arm": "retain",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 1.387458,
+          "attach": 0.001375,
+          "rpc": 3.771625,
+          "close": 8.3e-05,
+          "total": 5.238875
+        },
+        {
+          "arm": "reopen",
+          "seed": 135832838500919,
+          "same": true,
+          "discover": 1.147459,
+          "attach": 1.651708,
+          "rpc": 5.17825,
+          "close": 0.41575,
+          "total": 8.473458
+        },
+        {
+          "arm": "reopen",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 1.014541,
+          "attach": 2.707834,
+          "rpc": 3.123458,
+          "close": 0.303833,
+          "total": 7.241167
+        },
+        {
+          "arm": "retain",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 1.723042,
+          "attach": 0.001708,
+          "rpc": 1.379625,
+          "close": 4.2e-05,
+          "total": 3.1865
+        },
+        {
+          "arm": "retain",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 1.119417,
+          "attach": 0.000958,
+          "rpc": 1.282292,
+          "close": 4.1e-05,
+          "total": 2.480084
+        },
+        {
+          "arm": "reopen",
+          "seed": 268434798628457,
+          "same": true,
+          "discover": 1.063875,
+          "attach": 1.601875,
+          "rpc": 2.110917,
+          "close": 0.326042,
+          "total": 5.19075
+        },
+        {
+          "arm": "reopen",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 1.522291,
+          "attach": 1.713042,
+          "rpc": 2.349458,
+          "close": 0.468167,
+          "total": 6.146625
+        },
+        {
+          "arm": "retain",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 1.487708,
+          "attach": 0.001417,
+          "rpc": 1.487375,
+          "close": 8.3e-05,
+          "total": 3.071542
+        },
+        {
+          "arm": "retain",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 1.078916,
+          "attach": 0.001042,
+          "rpc": 1.415042,
+          "close": 4.1e-05,
+          "total": 2.581416
+        },
+        {
+          "arm": "reopen",
+          "seed": 136055787204749,
+          "same": true,
+          "discover": 1.167167,
+          "attach": 1.203917,
+          "rpc": 3.785083,
+          "close": 0.336042,
+          "total": 6.580959
+        },
+        {
+          "arm": "reopen",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 1.244375,
+          "attach": 2.139583,
+          "rpc": 2.428583,
+          "close": 0.302709,
+          "total": 6.206
+        },
+        {
+          "arm": "retain",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 1.390792,
+          "attach": 0.001167,
+          "rpc": 1.184708,
+          "close": 8.3e-05,
+          "total": 2.652292
+        },
+        {
+          "arm": "retain",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 0.897458,
+          "attach": 0.000958,
+          "rpc": 1.129709,
+          "close": 8.3e-05,
+          "total": 2.102541
+        },
+        {
+          "arm": "reopen",
+          "seed": 101090486116839,
+          "same": true,
+          "discover": 1.0315,
+          "attach": 1.434125,
+          "rpc": 2.037291,
+          "close": 0.366542,
+          "total": 4.954958
+        },
+        {
+          "arm": "reopen",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 1.331666,
+          "attach": 1.572375,
+          "rpc": 2.031875,
+          "close": 0.349125,
+          "total": 5.373417
+        },
+        {
+          "arm": "retain",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 1.515917,
+          "attach": 0.001167,
+          "rpc": 1.157625,
+          "close": 4.1e-05,
+          "total": 2.748833
+        },
+        {
+          "arm": "retain",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 0.885416,
+          "attach": 0.000917,
+          "rpc": 1.387708,
+          "close": 4.2e-05,
+          "total": 2.350833
+        },
+        {
+          "arm": "reopen",
+          "seed": 214356048200710,
+          "same": true,
+          "discover": 0.892417,
+          "attach": 1.7565,
+          "rpc": 6.173125,
+          "close": 0.639166,
+          "total": 9.545375
+        },
+        {
+          "arm": "reopen",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 1.807375,
+          "attach": 1.425625,
+          "rpc": 1.405625,
+          "close": 0.246709,
+          "total": 4.972208
+        },
+        {
+          "arm": "retain",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 0.973333,
+          "attach": 0.000958,
+          "rpc": 0.793084,
+          "close": 4.1e-05,
+          "total": 1.837625
+        },
+        {
+          "arm": "retain",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 1.43375,
+          "attach": 0.001208,
+          "rpc": 3.856875,
+          "close": 4.2e-05,
+          "total": 5.371458
+        },
+        {
+          "arm": "reopen",
+          "seed": 227816930786502,
+          "same": true,
+          "discover": 1.029708,
+          "attach": 2.522208,
+          "rpc": 6.512,
+          "close": 0.572834,
+          "total": 10.717125
+        },
+        {
+          "arm": "reopen",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 0.994417,
+          "attach": 3.338041,
+          "rpc": 7.60925,
+          "close": 0.404417,
+          "total": 12.431375
+        },
+        {
+          "arm": "retain",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 22.24925,
+          "attach": 0.002209,
+          "rpc": 2.870041,
+          "close": 4.2e-05,
+          "total": 25.200417
+        },
+        {
+          "arm": "retain",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 0.746584,
+          "attach": 0.001333,
+          "rpc": 1.003083,
+          "close": 4.2e-05,
+          "total": 1.8275
+        },
+        {
+          "arm": "reopen",
+          "seed": 256148164229862,
+          "same": true,
+          "discover": 0.662625,
+          "attach": 1.57375,
+          "rpc": 1.737542,
+          "close": 0.285792,
+          "total": 4.33425
+        },
+        {
+          "arm": "reopen",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 1.056833,
+          "attach": 1.270042,
+          "rpc": 1.588333,
+          "close": 0.245834,
+          "total": 4.236083
+        },
+        {
+          "arm": "retain",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 1.038292,
+          "attach": 0.001375,
+          "rpc": 0.843916,
+          "close": 4.2e-05,
+          "total": 1.94475
+        },
+        {
+          "arm": "retain",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 0.583041,
+          "attach": 0.000834,
+          "rpc": 0.813625,
+          "close": 8.3e-05,
+          "total": 1.471
+        },
+        {
+          "arm": "reopen",
+          "seed": 273639874375339,
+          "same": true,
+          "discover": 0.593583,
+          "attach": 1.169417,
+          "rpc": 2.792333,
+          "close": 0.243458,
+          "total": 4.876542
+        },
+        {
+          "arm": "reopen",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 1.042209,
+          "attach": 1.096791,
+          "rpc": 1.380334,
+          "close": 0.219625,
+          "total": 3.812041
+        },
+        {
+          "arm": "retain",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 0.958167,
+          "attach": 0.000958,
+          "rpc": 0.801292,
+          "close": 8.3e-05,
+          "total": 1.825292
+        },
+        {
+          "arm": "retain",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 0.575542,
+          "attach": 0.000833,
+          "rpc": 0.777167,
+          "close": 8.3e-05,
+          "total": 1.420167
+        },
+        {
+          "arm": "reopen",
+          "seed": 199115959010017,
+          "same": true,
+          "discover": 0.56525,
+          "attach": 1.156417,
+          "rpc": 1.429375,
+          "close": 0.272916,
+          "total": 3.498625
+        },
+        {
+          "arm": "reopen",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 21.132334,
+          "attach": 1.970041,
+          "rpc": 2.502459,
+          "close": 0.313,
+          "total": 26.004084
+        },
+        {
+          "arm": "retain",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 1.098125,
+          "attach": 0.001292,
+          "rpc": 0.9705,
+          "close": 4.2e-05,
+          "total": 2.156292
+        },
+        {
+          "arm": "retain",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 0.6025,
+          "attach": 0.00075,
+          "rpc": 0.844208,
+          "close": 4.2e-05,
+          "total": 1.515417
+        },
+        {
+          "arm": "reopen",
+          "seed": 243404402089881,
+          "same": true,
+          "discover": 0.625375,
+          "attach": 1.215042,
+          "rpc": 1.47025,
+          "close": 0.262333,
+          "total": 3.641041
+        }
+      ]
+    }
+  }
+}

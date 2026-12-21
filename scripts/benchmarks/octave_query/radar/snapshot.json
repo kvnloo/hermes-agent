@@ -1,0 +1,4156 @@
+{
+  "collector_sha256": "c829882900e7b33f56ca42699d293b3d76768312eaa9c5a41685d2e53f330d0f",
+  "files_per_repo": 12,
+  "repos": [
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:44:00Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 135590,
+          "hits": {
+            "connect": [
+              642
+            ]
+          },
+          "oid": "e4f0b2cfb04a6778b47b2a4e85cca7554b740cd1",
+          "path": "hermes_cli/main.py"
+        },
+        {
+          "bytes": 23935,
+          "hits": {
+            "connect": [
+              53,
+              372,
+              431
+            ],
+            "events": [
+              190
+            ],
+            "thin": [
+              372
+            ]
+          },
+          "oid": "0fd2f0d56a98aaeda6b5c27b8c8377f8fe2e44c9",
+          "path": "hermes_cli/gateway_client.py"
+        },
+        {
+          "bytes": 34121,
+          "hits": {
+            "events": [
+              228
+            ],
+            "parallel": [
+              617
+            ],
+            "prefix": [
+              94,
+              102,
+              123
+            ],
+            "thin": [
+              358,
+              359,
+              600
+            ]
+          },
+          "oid": "aeb5845c85f62e397b50a5e7834529c4474d4b4b",
+          "path": "hermes_cli/gateway_connection.py"
+        },
+        {
+          "bytes": 23517,
+          "hits": {
+            "connect": [
+              196
+            ],
+            "thin": [
+              13,
+              185,
+              196
+            ]
+          },
+          "oid": "8429447b027070a4921d243affba2e800744b773",
+          "path": "hermes_cli/gateway_chat.py"
+        },
+        {
+          "bytes": 7214,
+          "hits": {},
+          "oid": "3dfc26f356cbcbf5746ca9fb0d84299379e798e4",
+          "path": "agent/tool_call_batches.py"
+        },
+        {
+          "bytes": 104913,
+          "hits": {
+            "catalog": [
+              366,
+              382,
+              395
+            ],
+            "parallel": [
+              52,
+              911,
+              933
+            ],
+            "prefix": [
+              40
+            ]
+          },
+          "oid": "17518b4ee27b4ab21b11722a635640a3cf976c1e",
+          "path": "agent/tool_executor.py"
+        },
+        {
+          "bytes": 51457,
+          "hits": {
+            "catalog": [
+              5,
+              15,
+              34
+            ]
+          },
+          "oid": "1b17c0eecd79de9052bccb451361d2272b3d071d",
+          "path": "tools/deferral.py"
+        },
+        {
+          "bytes": 28703,
+          "hits": {
+            "catalog": [
+              87,
+              95,
+              105
+            ]
+          },
+          "oid": "53d793f2b14d13bb9ce0e6696b207bb5a3b4743c",
+          "path": "agent/tool_snapshot.py"
+        },
+        {
+          "bytes": 2367,
+          "hits": {},
+          "oid": "54b1be0dbd7ea546fdd1405111dbcc987997358a",
+          "path": "agent/prompt_cache_boundary.py"
+        },
+        {
+          "bytes": 12885,
+          "hits": {},
+          "oid": "19d55aa539581cb237f1a973ae29bcfdad291012",
+          "path": "gateway/session_events.py"
+        },
+        {
+          "bytes": 12797,
+          "hits": {},
+          "oid": "8910d9aee527ecb97154d48217010127ea0d50b1",
+          "path": "hermes_cli/_startup_fast.py"
+        },
+        {
+          "bytes": 53758,
+          "hits": {
+            "prefix": [
+              15,
+              18,
+              20
+            ]
+          },
+          "oid": "a0659555ec901cdf70603f42afedd1cf99976f48",
+          "path": "agent/prompt_cache_clock.py"
+        }
+      ],
+      "fork": false,
+      "head": "b938355219d76359b5a86d3a5622ca0b523dcf6b",
+      "license": "NOASSERTION",
+      "recent": [
+        {
+          "author": "ghgoodreau",
+          "date": "2026-12-21T17:44:00Z",
+          "sha": "b938355219d76359b5a86d3a5622ca0b523dcf6b",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "teknium1",
+          "date": "2026-12-21T17:25:12Z",
+          "sha": "56f3291eb257495cae86a770eef03d6c7c21b5f8",
+          "tags": [
+            "perf"
+          ]
+        }
+      ],
+      "repo": "NousResearch/hermes-agent",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:03:34Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 32360,
+          "hits": {
+            "thin": [
+              443,
+              517
+            ]
+          },
+          "oid": "6afcc38691ef277785afdf2a087753f1a1fd73fb",
+          "path": "src/core/shared/http_pool.zig"
+        },
+        {
+          "bytes": 17815,
+          "hits": {},
+          "oid": "ee561a1f46f37af0fad1eed55bf3267118cc2e51",
+          "path": "src/core/agent/runtime/cache_warming.zig"
+        },
+        {
+          "bytes": 62706,
+          "hits": {
+            "catalog": [
+              489
+            ],
+            "parallel": [
+              40,
+              149,
+              158
+            ]
+          },
+          "oid": "54cad82d55fe73abef05180de8e342fd620ad40b",
+          "path": "src/core/agent/runtime/parallel_execution.zig"
+        },
+        {
+          "bytes": 119,
+          "hits": {},
+          "oid": "0662bbc801e74ba0a01c4fa4f142b4fab06f83c6",
+          "path": "src/core/mcp/catalog_freshness.zig"
+        },
+        {
+          "bytes": 78669,
+          "hits": {
+            "shell": [
+              366,
+              517,
+              527
+            ]
+          },
+          "oid": "6c868dca3fb3843e61adf8fd09c67b7e8eb5a1fe",
+          "path": "src/core/terminal/shell_snapshot.zig"
+        },
+        {
+          "bytes": 69214,
+          "hits": {
+            "catalog": [
+              48,
+              50,
+              768
+            ]
+          },
+          "oid": "bbfca36848f59f24f4e3656c073ab1d12e6a2d71",
+          "path": "src/core/tooling/toolbox.zig"
+        },
+        {
+          "bytes": 216670,
+          "hits": {
+            "index": [
+              324,
+              346,
+              357
+            ],
+            "shell": [
+              854,
+              855,
+              890
+            ]
+          },
+          "oid": "c512e833ecf901096602d8661b5684d88dc21b75",
+          "path": "src/core/workspace/file_index.zig"
+        },
+        {
+          "bytes": 14185,
+          "hits": {
+            "catalog": [
+              35,
+              95,
+              102
+            ]
+          },
+          "oid": "41c8c1984b9b8417ef541fc6803f7e26343622c0",
+          "path": "src/core/mcp/selected_schema.zig"
+        },
+        {
+          "bytes": 48744,
+          "hits": {
+            "shell": [
+              675,
+              679,
+              694
+            ]
+          },
+          "oid": "e3446380fe64ab04419c41103e03c868fc121f8d",
+          "path": "src/core/session/session_store.zig"
+        },
+        {
+          "bytes": 556469,
+          "hits": {
+            "thin": [
+              2500,
+              2537,
+              3680
+            ]
+          },
+          "oid": "333a27bcb41ac951a732191c04f56c26d6b69d2a",
+          "path": "src/core/cli/cli_surface.zig"
+        },
+        {
+          "bytes": 8192,
+          "hits": {},
+          "oid": "4cb8842a97d865e2d3086af02d82c4142133314b",
+          "path": "scripts/green_main.py"
+        },
+        {
+          "bytes": 96876,
+          "hits": {},
+          "oid": "de7c0442b688869eee877f324cd6b2d09a1dbf9d",
+          "path": "src/mcp/auth/client.zig"
+        }
+      ],
+      "fork": false,
+      "head": "9b1aa2a96c379e8d9a5776d303a582373bf052d6",
+      "license": "Apache-2.0",
+      "recent": [],
+      "repo": "vercel-labs/fx",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:12:20Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 166311,
+          "hits": {
+            "events": [
+              3425
+            ],
+            "parallel": [
+              540,
+              559,
+              582
+            ],
+            "prefix": [
+              381,
+              547,
+              548
+            ]
+          },
+          "oid": "55c3ed2bef6080a497d51bf7edc9461cab3d672a",
+          "path": "codex-rs/core/src/client.rs"
+        },
+        {
+          "bytes": 51567,
+          "hits": {
+            "catalog": [
+              890,
+              1024
+            ],
+            "events": [
+              920
+            ],
+            "parallel": [
+              59,
+              123,
+              220
+            ],
+            "shell": [
+              255
+            ]
+          },
+          "oid": "3d1a6018196ee20d0fa008dbdab82a2aa78e6591",
+          "path": "codex-rs/core/src/tools/parallel.rs"
+        },
+        {
+          "bytes": 63323,
+          "hits": {
+            "events": [
+              552,
+              553,
+              555
+            ],
+            "parallel": [
+              1362
+            ],
+            "thin": [
+              501
+            ]
+          },
+          "oid": "0d4db7db9d66ed385f7b04567cff729b512500fe",
+          "path": "codex-rs/app-server/src/lib.rs"
+        },
+        {
+          "bytes": 185542,
+          "hits": {},
+          "oid": "40389b442f0c99e6b463815ba6c71fc23cb431b5",
+          "path": "codex-rs/cli/src/main.rs"
+        },
+        {
+          "bytes": 20925,
+          "hits": {},
+          "oid": "47e1a5b7f970febe2573f6c0af84aec9060c3be6",
+          "path": "codex-rs/tui/src/cwd_prompt.rs"
+        },
+        {
+          "bytes": 49737,
+          "hits": {},
+          "oid": "bacedf874ce09548b4eaa8a8618a0547542820b6",
+          "path": "codex-rs/hooks/src/schema.rs"
+        },
+        {
+          "bytes": 4286,
+          "hits": {},
+          "oid": "e2a67fcbb7b48897e085d81b0d37900127d889d7",
+          "path": "codex-rs/tui/src/file_search.rs"
+        },
+        {
+          "bytes": 5311,
+          "hits": {},
+          "oid": "d6b0d169cd7fbcf9bca8f877abb3824e82f11049",
+          "path": "codex-rs/cli/src/queue_cmd.rs"
+        },
+        {
+          "bytes": 45192,
+          "hits": {
+            "shell": [
+              30,
+              31,
+              32
+            ]
+          },
+          "oid": "39ef59e674a2d7bda9bc380f1ca23aef8f76a119",
+          "path": "codex-rs/core/src/shell_snapshot.rs"
+        },
+        {
+          "bytes": 1732,
+          "hits": {},
+          "oid": "45ae710613b2916e0c3f3a74218d892d3202a6e9",
+          "path": "codex-rs/tui/src/main.rs"
+        },
+        {
+          "bytes": 22697,
+          "hits": {
+            "thin": [
+              256,
+              455,
+              529
+            ]
+          },
+          "oid": "0e28a3183cd39c5440d8b476a15ad6ddbd77ab7a",
+          "path": "codex-rs/ollama/src/client.rs"
+        },
+        {
+          "bytes": 5843,
+          "hits": {
+            "parallel": [
+              135
+            ]
+          },
+          "oid": "135576e61cddcd9bdd12ebd33cdc6a61a55c4bf5",
+          "path": "codex-rs/tools/src/tool_executor.rs"
+        }
+      ],
+      "fork": false,
+      "head": "9f76ef5111db0a0640e2867ea148c83816ddc3f2",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "dylan-hurd-oai",
+          "date": "2026-12-21T16:11:33Z",
+          "sha": "99a7f861ceaaee6a99556f06452afe9788095be0",
+          "tags": [
+            "startup"
+          ]
+        },
+        {
+          "author": "dylan-hurd-oai",
+          "date": "2026-12-21T16:09:57Z",
+          "sha": "674d569258a408e600be3fa58e4e6e84ab57fdee",
+          "tags": [
+            "reuse"
+          ]
+        }
+      ],
+      "repo": "openai/codex",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:16:06Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 148,
+          "hits": {},
+          "oid": "fd3e7b60a6fcce296acf17146873e43bc7c4862d",
+          "path": "packages/process-daemon/src/main.rs"
+        },
+        {
+          "bytes": 994,
+          "hits": {},
+          "oid": "6a6713b2514f401f1490996f5ea29ffc86f6c126",
+          "path": "packages/ai/src/websocket.ts"
+        },
+        {
+          "bytes": 1905,
+          "hits": {},
+          "oid": "882bb0320d07d30a66fdcc81214943f29ebad12f",
+          "path": "packages/core/src/plugin/websearch/parallel.ts"
+        },
+        {
+          "bytes": 1468,
+          "hits": {},
+          "oid": "b8c38e0b16ad9459a92856ed09b01fb7d9ea2138",
+          "path": "packages/cli/src/ui/prompt.ts"
+        },
+        {
+          "bytes": 1513,
+          "hits": {},
+          "oid": "c58a4b381bd477587096c00800a0e5f96443816d",
+          "path": "packages/core/src/schema.ts"
+        },
+        {
+          "bytes": 14248,
+          "hits": {},
+          "oid": "66507e5003b8fa3e128dee2ec0a757867d039522",
+          "path": "packages/core/src/push/watcher.ts"
+        },
+        {
+          "bytes": 1279,
+          "hits": {},
+          "oid": "b1bf84b90d4fc1d11e1fe3c377f281132822fa12",
+          "path": "packages/core/src/mcp/event-stream.ts"
+        },
+        {
+          "bytes": 17935,
+          "hits": {
+            "events": [
+              377
+            ]
+          },
+          "oid": "37df8d609bbf4e79a06d79b441d0f996ff0d6e0c",
+          "path": "packages/desktop/apps/desktop/src/workspace/servers/sidecar/shell_env.rs"
+        },
+        {
+          "bytes": 4087,
+          "hits": {},
+          "oid": "e86fa1675a75574290a8fb5e3634219701742dd0",
+          "path": "packages/process-daemon/src/daemon.rs"
+        },
+        {
+          "bytes": 2116,
+          "hits": {},
+          "oid": "a338fde5839e6624793b0f0978ca151fe7d6eb63",
+          "path": "packages/cli/src/acp/client.ts"
+        },
+        {
+          "bytes": 3008,
+          "hits": {},
+          "oid": "cbf78c83f96a3948f2384574fc1dca1e382f4ef2",
+          "path": "packages/desktop/apps/desktop/src/shell/panels/dispatch.rs"
+        },
+        {
+          "bytes": 4537,
+          "hits": {},
+          "oid": "df39f52467bd8427aff2ab55930c72822d64c677",
+          "path": "packages/schema/src/prompt.ts"
+        }
+      ],
+      "fork": false,
+      "head": "fe33a4c98e4a14214468a539be29f4b62311c67e",
+      "license": "MIT",
+      "recent": [
+        {
+          "author": "Hona",
+          "date": "2026-12-21T18:16:06Z",
+          "sha": "fe33a4c98e4a14214468a539be29f4b62311c67e",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T18:14:57Z",
+          "sha": "8c4e95175cbc8ee236c09b2d0d183bebe68927af",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T18:13:52Z",
+          "sha": "995880a7bc5af1d4e914173521ebb4d8f35f5090",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T18:10:23Z",
+          "sha": "24167fc34d2709b542ecb4ec90eca48c966aefb7",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T18:07:23Z",
+          "sha": "3e2930a30510d5365d718434216b24654dd58f23",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T18:02:28Z",
+          "sha": "a45a8403ebe4cf8f788a2f579bf43e2d50037a80",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:50:11Z",
+          "sha": "88784aa93ad67f31ae7120681340dc808ee42698",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:48:00Z",
+          "sha": "50bbd4854b892cf37c71f9f9bd665c2d9fb8da91",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:40:18Z",
+          "sha": "c6c4c4acbf7bc256352501868fee8968ee39b09f",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:36:30Z",
+          "sha": "cae839857b7de5ba2eecdb3b4fa1c49b97e2140d",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:33:04Z",
+          "sha": "f2b3e0f75a5caa4e4b713b6013151250531c5e6d",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:32:05Z",
+          "sha": "843d3efeca320eb62101f5955bbccbaffcbe1b54",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:29:10Z",
+          "sha": "a523ba87d1757b996e02fc921fbce7eef06147c2",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:24:44Z",
+          "sha": "67f9c8a455248e20795e5270b34773023a8380e4",
+          "tags": [
+            "cache",
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:24:03Z",
+          "sha": "a91592a806bc7052c80c2e21e2f9af639ccae0d3",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "Hona",
+          "date": "2026-12-21T17:23:00Z",
+          "sha": "e87868e75314acecc971858779fd5b17227ca397",
+          "tags": [
+            "perf"
+          ]
+        }
+      ],
+      "repo": "anomalyco/opencode",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-18T22:17:39Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 47288,
+          "hits": {},
+          "oid": "f7627ea2d5f2029ab09b40e9676d7d87e925e210",
+          "path": "packages/core/src/core/client.ts"
+        },
+        {
+          "bytes": 25707,
+          "hits": {
+            "thin": [
+              59,
+              62,
+              77
+            ]
+          },
+          "oid": "fa788b2d674d67aa830e3d78c78512fb36cadee2",
+          "path": "packages/cli/src/nonInteractiveCli.ts"
+        },
+        {
+          "bytes": 6696,
+          "hits": {},
+          "oid": "b4577e4042fc9298d7e0d35865142e70221ac09a",
+          "path": "packages/cli/src/acp/acpRpcDispatcher.ts"
+        },
+        {
+          "bytes": 2996,
+          "hits": {},
+          "oid": "3fe33443a07fe70d90a6856b2cd7f0bdcbd673f2",
+          "path": "scripts/changed_prompt.js"
+        },
+        {
+          "bytes": 2755,
+          "hits": {},
+          "oid": "1864ec2cb56133013d46afeed6bb53f3f8ff386b",
+          "path": "packages/cli/src/deferred.ts"
+        },
+        {
+          "bytes": 2686,
+          "hits": {},
+          "oid": "1d503d051c09da936d9dec4d887f176cc1f377cb",
+          "path": "packages/core/src/utils/filesearch/fileWatcher.ts"
+        },
+        {
+          "bytes": 1733,
+          "hits": {},
+          "oid": "222ccd063541e32d8d6c69c60f2bc2fdc300f97d",
+          "path": "packages/core/src/utils/channel.ts"
+        },
+        {
+          "bytes": 304,
+          "hits": {},
+          "oid": "a0698aa77d27c28ec738f6cfc0ed2177c6a515be",
+          "path": "packages/devtools/client/src/main.tsx"
+        },
+        {
+          "bytes": 24318,
+          "hits": {},
+          "oid": "89a43eed29d8e0936c0e134233b11798fe7c8c8c",
+          "path": "packages/core/src/ide/ide-client.ts"
+        },
+        {
+          "bytes": 33460,
+          "hits": {
+            "parallel": [
+              568,
+              588
+            ]
+          },
+          "oid": "8b7cc0105e2ba3b345e16b0276b87f2e8923bfd1",
+          "path": "packages/core/src/scheduler/scheduler.ts"
+        },
+        {
+          "bytes": 62244,
+          "hits": {},
+          "oid": "d7eb365796728ca009811915d9bee4e4ec429135",
+          "path": "packages/cli/src/ui/components/InputPrompt.tsx"
+        },
+        {
+          "bytes": 4003,
+          "hits": {},
+          "oid": "e1869f6ece7a9774322c7c90283a01c2bde08e35",
+          "path": "scripts/utils/tool-registry.ts"
+        }
+      ],
+      "fork": false,
+      "head": "84cf74b131c2fce9c57d6f7aa7fff2602149b146",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "DavidAPierce",
+          "date": "2026-12-16T21:23:29Z",
+          "sha": "5285d2acf79d5c68508dbd81d00173e0e87a3c5c",
+          "tags": [
+            "cache"
+          ]
+        },
+        {
+          "author": "whosedream",
+          "date": "2026-12-16T04:51:11Z",
+          "sha": "35d7eb307023e641a2b744feb4f4f1d6f6ec91ea",
+          "tags": [
+            "batch"
+          ]
+        }
+      ],
+      "repo": "google-gemini/gemini-cli",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T16:33:40Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 25806,
+          "hits": {
+            "events": [
+              25,
+              59,
+              328
+            ],
+            "thin": [
+              55
+            ]
+          },
+          "oid": "213ce42d0f8e5a484405da7c1828409ee13f8481",
+          "path": "packages/coding-agent/src/modes/rpc/rpc-mode.ts"
+        },
+        {
+          "bytes": 30116,
+          "hits": {
+            "parallel": [
+              646,
+              846,
+              851
+            ]
+          },
+          "oid": "6c46f2efc18fae4bda9860e174c9a28fc3588417",
+          "path": "packages/agent/src/agent-loop.ts"
+        },
+        {
+          "bytes": 5947,
+          "hits": {},
+          "oid": "d26044f9e6b23c76c095d4e933f20bd6a2f75fb4",
+          "path": "apps/roam/src/daemons.ts"
+        },
+        {
+          "bytes": 37809,
+          "hits": {
+            "catalog": [
+              611
+            ]
+          },
+          "oid": "4fd6e2f2f7cb860881c64d44d330f5a8aafd50dc",
+          "path": "packages/mcp/src/client.ts"
+        },
+        {
+          "bytes": 5517,
+          "hits": {
+            "prefix": [
+              31,
+              34,
+              37
+            ]
+          },
+          "oid": "3675a56b2fa04716cfa775029144954ee7e89901",
+          "path": "packages/ai/src/cache-warming.ts"
+        },
+        {
+          "bytes": 2038,
+          "hits": {},
+          "oid": "cc3fa382e4ae03d678c16662cd5121ae2fc0f105",
+          "path": "apps/p2/src/runtime/schema.ts"
+        },
+        {
+          "bytes": 14123,
+          "hits": {},
+          "oid": "25d2b86f7c77e789a7c40c68eff38f2204da5404",
+          "path": "apps/roam/src/config/walk.ts"
+        },
+        {
+          "bytes": 868,
+          "hits": {},
+          "oid": "3b739e37960fdb484c264565ff1cb2d784e7fe17",
+          "path": "apps/roam-windows/Pi/Queued.cs"
+        },
+        {
+          "bytes": 17111,
+          "hits": {
+            "parallel": [
+              58,
+              330
+            ]
+          },
+          "oid": "c430e81bf96a7167ee88191c023f612ff7958038",
+          "path": "apps/roam/plugins/shell-env/login-shell-env.ts"
+        },
+        {
+          "bytes": 8140,
+          "hits": {},
+          "oid": "08bc1da59abef02cc453fd8ca7dbd71b170ec6f6",
+          "path": "apps/p2/src/hosts/web/main.tsx"
+        },
+        {
+          "bytes": 24042,
+          "hits": {
+            "parallel": [
+              498
+            ]
+          },
+          "oid": "7332bc76eb79e737aebc9943764f1de3c245221a",
+          "path": "apps/p2/src/hosts/tui-client.ts"
+        },
+        {
+          "bytes": 21733,
+          "hits": {},
+          "oid": "8893775153a43a4445fc7680febbcf2f19960e3b",
+          "path": "apps/roam/src/api/v1/web/key-dispatch.ts"
+        }
+      ],
+      "fork": false,
+      "head": "dadd95045c6902b9c05c4f19a0e35bd7c788c553",
+      "license": "MIT",
+      "recent": [],
+      "repo": "earendil-works/pi",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-18T12:36:13Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 95276,
+          "hits": {},
+          "oid": "12b162d0f31fce415317d16a0f4fcba5ed63a414",
+          "path": "ui/desktop/src/main.ts"
+        },
+        {
+          "bytes": 2684,
+          "hits": {},
+          "oid": "8329b922eec7007d8f2d1974901bec3715ae8480",
+          "path": "ui/desktop/src/acp/gooseAcpClient.ts"
+        },
+        {
+          "bytes": 1799,
+          "hits": {},
+          "oid": "9c78f9ea7e18dcac64f88c95724029878ddf0b8b",
+          "path": "crates/goose/src/scheduler_trait.rs"
+        },
+        {
+          "bytes": 1878,
+          "hits": {},
+          "oid": "a35afb25d872fb9fe0918a2202aa85ffd5ce8a02",
+          "path": "ui/desktop/src/acp/prompt.ts"
+        },
+        {
+          "bytes": 1464,
+          "hits": {},
+          "oid": "b0c7687e772baf089c6fbec69206513dc384a7c9",
+          "path": "crates/goose/src/model_catalog.rs"
+        },
+        {
+          "bytes": 21625,
+          "hits": {},
+          "oid": "2bf1e6f2ea84cbdc86c8727417a65d658b4ad8f9",
+          "path": "ui/desktop/src/components/MessageQueue.tsx"
+        },
+        {
+          "bytes": 1774,
+          "hits": {},
+          "oid": "63ccf64f2a0eba3ec3f61f9ed1c9e552b54fe4a9",
+          "path": "crates/goose-cli/src/main.rs"
+        },
+        {
+          "bytes": 52511,
+          "hits": {
+            "events": [
+              174,
+              941,
+              1478
+            ]
+          },
+          "oid": "d16d02cf46c60b58945c55dd087d7503e0d19da5",
+          "path": "crates/oi-kit-agent/src/mcp/client.rs"
+        },
+        {
+          "bytes": 20127,
+          "hits": {},
+          "oid": "10438fb7071454852a99b952507c0907b2bb849b",
+          "path": "crates/goose/src/acp/server/dispatch.rs"
+        },
+        {
+          "bytes": 433,
+          "hits": {},
+          "oid": "181a06a261af7ebb95925b8eca28d01ddefb85f5",
+          "path": "documentation/src/types/prompt.ts"
+        },
+        {
+          "bytes": 7027,
+          "hits": {},
+          "oid": "adce9d0a8d183fc49d8cef3f1d7243c2d2794c1d",
+          "path": "ui/goose-acp-client/generate-schema.ts"
+        },
+        {
+          "bytes": 35695,
+          "hits": {},
+          "oid": "46873af51beecd5cdef196b4511492ff618810de",
+          "path": "crates/goose-cli/src/session/streaming_buffer.rs"
+        }
+      ],
+      "fork": false,
+      "head": "d7dcf763dfddd8e2fe123320fcee593c555406e6",
+      "license": "Apache-2.0",
+      "recent": [],
+      "repo": "aaif-goose/goose",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T14:50:13Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 315,
+          "hits": {},
+          "oid": "5352d4b3da6aa50a06921ccb23d80626e6dd7233",
+          "path": "main.go"
+        },
+        {
+          "bytes": 26876,
+          "hits": {},
+          "oid": "fd45a273e5ff65b3230363b0c657faf3ef93d2d9",
+          "path": "internal/lsp/client.go"
+        },
+        {
+          "bytes": 14986,
+          "hits": {},
+          "oid": "0493d587074b580449110e3b03e7e680bec9d7cf",
+          "path": "internal/shell/dispatch.go"
+        },
+        {
+          "bytes": 6056,
+          "hits": {},
+          "oid": "924611ce3e841b208913f3b63abb8754eb92a0ea",
+          "path": "internal/pinentry/prompt.go"
+        },
+        {
+          "bytes": 1823,
+          "hits": {},
+          "oid": "54331c32894eee9d21cb3c29c780de7087fef55f",
+          "path": "internal/cmd/schema.go"
+        },
+        {
+          "bytes": 917,
+          "hits": {},
+          "oid": "3674ee9e05594063b218c7a07492ff93d8624a14",
+          "path": "internal/config/catwalk.go"
+        },
+        {
+          "bytes": 522,
+          "hits": {},
+          "oid": "2a468906924ec85e9e7062cf1c61dcb534d2c82b",
+          "path": "internal/agent/channel.go"
+        },
+        {
+          "bytes": 27612,
+          "hits": {
+            "thin": [
+              115,
+              153,
+              182
+            ]
+          },
+          "oid": "796b7f1b967ce8c86f342ddfb2cf3aa1027708ab",
+          "path": "internal/cmd/run.go"
+        },
+        {
+          "bytes": 10714,
+          "hits": {},
+          "oid": "c7d10eb7302597f1f9a90b39baeadb519b20d0cc",
+          "path": "internal/herdr/client.go"
+        },
+        {
+          "bytes": 34516,
+          "hits": {},
+          "oid": "bd4e4a2d2b06dac5c2d38b56dd6b69bf7df7b8df",
+          "path": "internal/agent/agent_dispatch.go"
+        },
+        {
+          "bytes": 3673,
+          "hits": {},
+          "oid": "c89210bbf37e05dbbffa54194dbf4892b27b7e96",
+          "path": "internal/sshaskpass/prompt.go"
+        },
+        {
+          "bytes": 4046,
+          "hits": {},
+          "oid": "0b705fbe8c2b0c0ffce90262c6f0637bbd032c5b",
+          "path": "internal/apigen/schema.go"
+        }
+      ],
+      "fork": false,
+      "head": "61d70b178c1b39cb0509f4e260218c882b6bd90c",
+      "license": "NOASSERTION",
+      "recent": [],
+      "repo": "charmbracelet/crush",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-05-22T14:02:20Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 27306,
+          "hits": {
+            "index": [
+              19,
+              43,
+              67
+            ],
+            "prefix": [
+              239,
+              586,
+              597
+            ]
+          },
+          "oid": "541bba6ef4a5385b8cf032201ec6e3f3e32a6ea6",
+          "path": "aider/repomap.py"
+        },
+        {
+          "bytes": 86302,
+          "hits": {
+            "connect": [
+              1349
+            ],
+            "prefix": [
+              115,
+              116,
+              330
+            ]
+          },
+          "oid": "56613782b02e756085d930554b8f9deeadeebb28",
+          "path": "aider/coders/base_coder.py"
+        },
+        {
+          "bytes": 43965,
+          "hits": {
+            "connect": [
+              999,
+              1161
+            ],
+            "prefix": [
+              999
+            ]
+          },
+          "oid": "afb3f836624363dac1c3e58326808af42bfb2f1c",
+          "path": "aider/main.py"
+        }
+      ],
+      "fork": false,
+      "head": "5dc9490bb35f9729ef2c95d00a19ccd30c26339c",
+      "license": "Apache-2.0",
+      "recent": [],
+      "repo": "Aider-AI/aider",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-16T19:26:01Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 43025,
+          "hits": {
+            "parallel": [
+              89
+            ]
+          },
+          "oid": "6042aaf7fa25fb115b5d545036dad3c03a238028",
+          "path": "apps/cli/src/main.ts"
+        },
+        {
+          "bytes": 1854,
+          "hits": {},
+          "oid": "105a1591e9fed75bb3fcd581cd44e30214130cb0",
+          "path": "sdk/packages/core/src/auth/client.ts"
+        },
+        {
+          "bytes": 8844,
+          "hits": {},
+          "oid": "a8c11e6f2aebb19b37b035d2f83bfc2492bd5d93",
+          "path": "sdk/packages/core/src/cron/schedule/scheduler.ts"
+        },
+        {
+          "bytes": 5449,
+          "hits": {},
+          "oid": "2e0fce1c37c0f7eb4e663a07d148fb24e627d361",
+          "path": "apps/cli/src/runtime/prompt.ts"
+        },
+        {
+          "bytes": 133,
+          "hits": {},
+          "oid": "1981feea9c7c731d173e0e4a326fa189b5618210",
+          "path": "apps/cli/src/connectors/catalog.ts"
+        },
+        {
+          "bytes": 16934,
+          "hits": {
+            "parallel": [
+              117,
+              359,
+              438
+            ]
+          },
+          "oid": "4c927340b58d38ed5d083edf362eff58ee6f4317",
+          "path": "apps/vscode/src/services/search/file-search.ts"
+        },
+        {
+          "bytes": 4750,
+          "hits": {},
+          "oid": "34fa965eab2d4f3360cbee0cefd0ee14226df9f0",
+          "path": "apps/cli/src/runtime/session-events.ts"
+        },
+        {
+          "bytes": 587,
+          "hits": {},
+          "oid": "71b590787c3017748ee03108bffab1b8a4c49023",
+          "path": "sdk/packages/ui/.storybook/main.ts"
+        },
+        {
+          "bytes": 6446,
+          "hits": {},
+          "oid": "b45e85798180228efb39c8827d6618082d267a26",
+          "path": "apps/cli/src/commands/schedule/client.ts"
+        },
+        {
+          "bytes": 4407,
+          "hits": {},
+          "oid": "95bc9fd5950242e072c1bc9947447da802de40f4",
+          "path": "apps/vscode/src/sdk/sdk-session-rebuild-scheduler.ts"
+        },
+        {
+          "bytes": 6021,
+          "hits": {},
+          "oid": "1d82d5ce56c256213fe1eb30bce05e75f6087a2b",
+          "path": "sdk/packages/core/src/cloud/computer-use-prompt.ts"
+        },
+        {
+          "bytes": 508,
+          "hits": {},
+          "oid": "bd78218572e8bdc327ce6dd3e69af697a8a631df",
+          "path": "apps/cli/src/utils/provider-catalog.ts"
+        }
+      ],
+      "fork": false,
+      "head": "9989d14323e87ca176c90916100e9437751b9129",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "saoudrizwan",
+          "date": "2026-12-08T15:34:24Z",
+          "sha": "75adcab4a285887c56c493a99cd2461eec07226e",
+          "tags": [
+            "cache"
+          ]
+        },
+        {
+          "author": "saoudrizwan",
+          "date": "2026-12-08T15:34:05Z",
+          "sha": "c4488b457cec4cb00d748003224fdcd2fbaba888",
+          "tags": [
+            "cache"
+          ]
+        }
+      ],
+      "repo": "cline/cline",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:36:38Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 8978,
+          "hits": {},
+          "oid": "17c1a2729597cfc18fa01cf06aec78adb1b58e92",
+          "path": "scripts/daemon-dev.js"
+        },
+        {
+          "bytes": 276805,
+          "hits": {
+            "catalog": [
+              165,
+              166,
+              229
+            ],
+            "index": [
+              2362,
+              2433
+            ]
+          },
+          "oid": "6834e3ba891f66d3d2b4a60f2beb9c469d640d58",
+          "path": "packages/core/src/core/client.ts"
+        },
+        {
+          "bytes": 30176,
+          "hits": {},
+          "oid": "445a4033777def99d82b16966ecaf18dd50d4694",
+          "path": "packages/core/src/mods/dispatch.ts"
+        },
+        {
+          "bytes": 35320,
+          "hits": {},
+          "oid": "98ea6ab07dc239ba84a7a3e9fa4f8a9345ea4b9e",
+          "path": "packages/core/src/memory/prompt.ts"
+        },
+        {
+          "bytes": 2889,
+          "hits": {},
+          "oid": "42eeb72bfd93c4284cbff913eb0cdb086449b2af",
+          "path": "scripts/generate-model-catalog.ts"
+        },
+        {
+          "bytes": 16326,
+          "hits": {
+            "parallel": [
+              455
+            ]
+          },
+          "oid": "1736cd0b0d8c35fb5e2ae6a76a901eb6fadf2d33",
+          "path": "packages/cli/src/config/settingsWatcher.ts"
+        },
+        {
+          "bytes": 57483,
+          "hits": {
+            "connect": [
+              70,
+              1029
+            ]
+          },
+          "oid": "cc65517adcd5fb96f95ba08ea60468eecbc629ac",
+          "path": "scripts/verify-pr-vm-channel.mjs"
+        },
+        {
+          "bytes": 581,
+          "hits": {},
+          "oid": "23b7d2a2dadd1617c5ef823dc3f8a0ef6257115b",
+          "path": "packages/harness/core/src/tools/shell-environment.ts"
+        },
+        {
+          "bytes": 1467,
+          "hits": {},
+          "oid": "70b3c213b6ce7ce610b6e10b01928500f9e3c0b0",
+          "path": "packages/qwen/src/main.ts"
+        },
+        {
+          "bytes": 35042,
+          "hits": {
+            "parallel": [
+              684,
+              712
+            ]
+          },
+          "oid": "a6c6bd61cf1483ebd8f6b2c75e57288396c45cd1",
+          "path": "packages/core/src/ide/ide-client.ts"
+        },
+        {
+          "bytes": 32774,
+          "hits": {},
+          "oid": "7d13f0858461454c0409063d15839bba2c3e228e",
+          "path": "packages/core/src/core/agent-loop.ts"
+        },
+        {
+          "bytes": 93209,
+          "hits": {
+            "parallel": [
+              1315
+            ]
+          },
+          "oid": "802afc6edadce6fd3159ac199556695856d279aa",
+          "path": "packages/cli/src/ui/opentui/input-prompt.tsx"
+        }
+      ],
+      "fork": false,
+      "head": "ceedddaaa4d65ed680a5dd21b4416e813de09875",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "wenshao",
+          "date": "2026-12-21T17:36:38Z",
+          "sha": "ceedddaaa4d65ed680a5dd21b4416e813de09875",
+          "tags": [
+            "lazy",
+            "perf"
+          ]
+        },
+        {
+          "author": "wenshao",
+          "date": "2026-12-21T17:13:02Z",
+          "sha": "d6c097490b6494b35c3e988dfd7685b39180ede8",
+          "tags": [
+            "perf",
+            "reuse"
+          ]
+        },
+        {
+          "author": "wenshao",
+          "date": "2026-12-21T16:47:26Z",
+          "sha": "f2188ed0addfb73b3863a93335b5451619da57a7",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "wenshao",
+          "date": "2026-12-21T16:04:23Z",
+          "sha": "e3dcca218503411eb8b236c43d4251626e057f74",
+          "tags": [
+            "cache",
+            "perf"
+          ]
+        },
+        {
+          "author": "doudouOUC",
+          "date": "2026-12-21T15:49:53Z",
+          "sha": "5326d5a11a237e88f8d816e94fb1bdd3af247525",
+          "tags": [
+            "perf"
+          ]
+        }
+      ],
+      "repo": "QwenLM/qwen-code",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-20T18:03:39Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 51225,
+          "hits": {
+            "parallel": [
+              659
+            ]
+          },
+          "oid": "ad7a1fac780becfa02b494efc9a08ac400150590",
+          "path": "crates/cli/src/main.rs"
+        },
+        {
+          "bytes": 18151,
+          "hits": {},
+          "oid": "e8f84b2e2d5ddc0a8b5f1b4e73acf18da69a543a",
+          "path": "crates/dap/src/client.rs"
+        },
+        {
+          "bytes": 7264,
+          "hits": {},
+          "oid": "33b72deedf5feea83d7128fc7dfc1bed2542412f",
+          "path": "crates/ui_prompt/src/ui_prompt.rs"
+        },
+        {
+          "bytes": 809,
+          "hits": {},
+          "oid": "56b89314a3442613890322cb7b9239fc7fc5b77e",
+          "path": "crates/theme/src/schema.rs"
+        },
+        {
+          "bytes": 95140,
+          "hits": {
+            "events": [
+              1864
+            ],
+            "index": [
+              4,
+              340,
+              720
+            ]
+          },
+          "oid": "7ea4f50a2ebac1f69339328e48568339936f3e47",
+          "path": "crates/fs/src/fs_watcher.rs"
+        },
+        {
+          "bytes": 45290,
+          "hits": {
+            "events": [
+              125
+            ]
+          },
+          "oid": "31e28f52192bd37377198f6406a0f4a81c010254",
+          "path": "crates/dap/src/transport.rs"
+        },
+        {
+          "bytes": 13311,
+          "hits": {},
+          "oid": "5dea7d60e94a7d58b228e7ffdcbaebbcb7a8b0ac",
+          "path": "crates/util/src/shell_env.rs"
+        },
+        {
+          "bytes": 92308,
+          "hits": {
+            "index": [
+              2394,
+              2433
+            ],
+            "parallel": [
+              335,
+              1820,
+              2289
+            ]
+          },
+          "oid": "ce8a8e26787f294707623338dc72ca7d714ad52e",
+          "path": "crates/zed/src/main.rs"
+        },
+        {
+          "bytes": 85489,
+          "hits": {},
+          "oid": "d97e97b67172c0b8a38964f561d1bc373fd76d4e",
+          "path": "crates/client/src/client.rs"
+        },
+        {
+          "bytes": 7139,
+          "hits": {},
+          "oid": "e216c9bf6670012a0b40ba239565a1fd330dce3c",
+          "path": "crates/git_ui/src/picker_prompt.rs"
+        },
+        {
+          "bytes": 3049,
+          "hits": {},
+          "oid": "8124ca8cfef62cb4ea320da6423d7ad95a09eb78",
+          "path": "crates/util/src/schemars.rs"
+        },
+        {
+          "bytes": 36645,
+          "hits": {
+            "index": [
+              784,
+              894
+            ]
+          },
+          "oid": "105a92643adb391d7ddee6428b37edb9c6bb1106",
+          "path": "crates/zed/src/watcher_debug.rs"
+        }
+      ],
+      "fork": false,
+      "head": "424843ec7fd80495be12ed3d7daaa4f4dbc4dacf",
+      "license": "NOASSERTION",
+      "recent": [],
+      "repo": "zed-industries/zed",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:52:44Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 1761,
+          "hits": {},
+          "oid": "3a9c3deaf3e4ce3d08358d09c2e3eb726d50df3d",
+          "path": "crates/ty/src/main.rs"
+        },
+        {
+          "bytes": 12125,
+          "hits": {
+            "thin": [
+              278
+            ]
+          },
+          "oid": "176bb78e53a3301bce8261b85466c6588b87536b",
+          "path": "crates/ty_server/src/session/client.rs"
+        },
+        {
+          "bytes": 3579,
+          "hits": {
+            "parallel": [
+              5,
+              30
+            ]
+          },
+          "oid": "25faab4bcf58fd3fa96dc7d0cf7e881db7e7ac12",
+          "path": "crates/ty_project/src/parallel.rs"
+        },
+        {
+          "bytes": 5378,
+          "hits": {},
+          "oid": "d5d44da5394d366738ecd1a9b42898cacf7b957f",
+          "path": "scripts/update_schemastore.py"
+        },
+        {
+          "bytes": 18099,
+          "hits": {},
+          "oid": "0dcdd815fae33b003ad3f9c0867d69ab5cdcf24b",
+          "path": "crates/ty_project/src/walk.rs"
+        },
+        {
+          "bytes": 10755,
+          "hits": {},
+          "oid": "d68c74295189502e23109318ed9f60c4eb413d19",
+          "path": "crates/ruff_formatter/src/printer/queue.rs"
+        },
+        {
+          "bytes": 2473,
+          "hits": {},
+          "oid": "ad4adab0c7802cc867380d890306a806aaec9822",
+          "path": "crates/ruff/src/main.rs"
+        },
+        {
+          "bytes": 8655,
+          "hits": {},
+          "oid": "99316b290f8b4bfe07cd3ba17a34098752ae7e86",
+          "path": "crates/ruff_server/src/session/client.rs"
+        },
+        {
+          "bytes": 3619,
+          "hits": {},
+          "oid": "cf26b52f322a0d5fc4ade67dbff253ecb6d7327b",
+          "path": "crates/ruff_linter/src/rules/pylint/rules/singledispatch_method.rs"
+        },
+        {
+          "bytes": 10293,
+          "hits": {},
+          "oid": "079f0f90e22dc73c0c2e1040ddbc1b66f07a5d22",
+          "path": "crates/ruff_notebook/src/schema.rs"
+        },
+        {
+          "bytes": 14621,
+          "hits": {
+            "index": [
+              6,
+              7,
+              16
+            ]
+          },
+          "oid": "ba016f59bab751f9a185101ab7f05afd550df54c",
+          "path": "crates/ty_project/src/watch/watcher.rs"
+        },
+        {
+          "bytes": 6558,
+          "hits": {},
+          "oid": "bb41ce32622e2791518f376508f6c6c63c343125",
+          "path": "crates/ty_server/src/session/request_queue.rs"
+        }
+      ],
+      "fork": false,
+      "head": "dd7fb608115dff99b62ca625cb9b3bdcdf08c717",
+      "license": "MIT",
+      "recent": [],
+      "repo": "astral-sh/ruff",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-19T03:20:22Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 29795,
+          "hits": {},
+          "oid": "75d37be1a03fb95c834d40c78a2c6b95d2a7024a",
+          "path": "watchman/main.cpp"
+        },
+        {
+          "bytes": 16765,
+          "hits": {},
+          "oid": "8b66e633c6bd648c04fad9aad4154c283da16076",
+          "path": "watchman/Client.cpp"
+        },
+        {
+          "bytes": 8497,
+          "hits": {
+            "connect": [
+              62,
+              74
+            ],
+            "parallel": [
+              67
+            ]
+          },
+          "oid": "5a063dbca3907136070b363fb665a57b0df390af",
+          "path": "watchman/fs/ParallelWalk.cpp"
+        },
+        {
+          "bytes": 9164,
+          "hits": {
+            "index": [
+              71
+            ]
+          },
+          "oid": "a1977d46d823b3170d8db369561a5cec15a89d4c",
+          "path": "watchman/watcher/kqueue.cpp"
+        },
+        {
+          "bytes": 966,
+          "hits": {},
+          "oid": "1ead185eee9ef40bbd4ec866db441833d31b4a5a",
+          "path": "watchman/cli/src/main.rs"
+        },
+        {
+          "bytes": 6901,
+          "hits": {
+            "index": [
+              37,
+              50,
+              102
+            ]
+          },
+          "oid": "93f4fcd32440cef696320582b7446df06a2f2bd7",
+          "path": "watchman/integration/cppclient.cpp"
+        },
+        {
+          "bytes": 2430,
+          "hits": {},
+          "oid": "6433319a7298da68fb992d6383b3f3c94f324b3c",
+          "path": "watchman/fs/ParallelWalkMain.cpp"
+        },
+        {
+          "bytes": 517,
+          "hits": {
+            "index": [
+              16
+            ]
+          },
+          "oid": "c46d6d87cb777cabbe64bc91fbfbdbdcebe72f28",
+          "path": "watchman/watcher/Watcher.cpp"
+        },
+        {
+          "bytes": 11348,
+          "hits": {
+            "index": [
+              107,
+              243,
+              246
+            ]
+          },
+          "oid": "1b50790b7acd70747d3a059f0e7ce4f0845c0116",
+          "path": "watchman/watcher/kqueue_and_fsevents.cpp"
+        },
+        {
+          "bytes": 6870,
+          "hits": {
+            "index": [
+              19,
+              25,
+              41
+            ],
+            "thin": [
+              41,
+              89
+            ]
+          },
+          "oid": "5331149c42ac25bf8221489e287bbbc5069efe38",
+          "path": "watchman/cppclient/WatchmanClient.cpp"
+        },
+        {
+          "bytes": 4938,
+          "hits": {},
+          "oid": "bf7fcaf8e06a81bb168722aeb77971c3e52d732f",
+          "path": "watchman/watcher/WatcherRegistry.cpp"
+        },
+        {
+          "bytes": 430,
+          "hits": {},
+          "oid": "53e69a03ace17a84ac402e003ab181a3d020c632",
+          "path": "watchman/java/src/com/facebook/watchman/WatchmanTransport.java"
+        }
+      ],
+      "fork": false,
+      "head": "3549ded8b73e0057c3d0edd74903ebab12472cb4",
+      "license": "MIT",
+      "recent": [],
+      "repo": "meta/watchman",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-11-24T14:57:01Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 18867,
+          "hits": {
+            "events": [
+              295
+            ],
+            "index": [
+              7
+            ]
+          },
+          "oid": "5313227278d651f80f54ae76c1655147107ea82b",
+          "path": "crates/core/main.rs"
+        },
+        {
+          "bytes": 105619,
+          "hits": {
+            "index": [
+              575,
+              607,
+              1161
+            ]
+          },
+          "oid": "ed86e0b3451c9667e0c408d5723368c0ffde9f90",
+          "path": "crates/ignore/src/walk.rs"
+        },
+        {
+          "bytes": 51424,
+          "hits": {
+            "index": [
+              631,
+              645
+            ]
+          },
+          "oid": "ba2fa2accff1b8e5753e2a2b99cdeb379bde6f4b",
+          "path": "crates/ignore/src/incremental.rs"
+        }
+      ],
+      "fork": false,
+      "head": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "license": "Unlicense",
+      "recent": [],
+      "repo": "BurntSushi/ripgrep",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:14:35Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 52681,
+          "hits": {
+            "prefix": [
+              36,
+              195,
+              243
+            ]
+          },
+          "oid": "8bf6fcce201bbf901c407bdbb17a287dd5a20be8",
+          "path": "vllm/v1/core/kv_cache_manager.py"
+        },
+        {
+          "bytes": 40393,
+          "hits": {
+            "prefix": [
+              248,
+              897
+            ]
+          },
+          "oid": "f2139c52620cfc6d98fe816b09b52ffe7c29e8d2",
+          "path": "vllm/v1/core/block_pool.py"
+        },
+        {
+          "bytes": 28027,
+          "hits": {
+            "prefix": [
+              244
+            ]
+          },
+          "oid": "58317579fb3bf5c91657b8f9a0179f017bce7f89",
+          "path": "vllm/preload/daemon.py"
+        },
+        {
+          "bytes": 11392,
+          "hits": {},
+          "oid": "374fa783d99c591c37aed645d72077b23c3ae2c0",
+          "path": "vllm/preload/transport.py"
+        },
+        {
+          "bytes": 73615,
+          "hits": {},
+          "oid": "a64e3fcef2cda4c2e0d6e110109774b07ae9434b",
+          "path": "vllm/config/parallel.py"
+        },
+        {
+          "bytes": 9139,
+          "hits": {},
+          "oid": "02ddda03f1fcb9954f56a921e19fcae4ec24b654",
+          "path": "vllm/utils/tensor_schema.py"
+        },
+        {
+          "bytes": 1558,
+          "hits": {},
+          "oid": "b2a534e9e74a7b0048f48265ca7f561b37798c52",
+          "path": "rust/src/tokenizer/src/incremental.rs"
+        },
+        {
+          "bytes": 15052,
+          "hits": {
+            "thin": [
+              184,
+              200,
+              224
+            ]
+          },
+          "oid": "29e707e39e7cae2bb480811750750880ab749bde",
+          "path": "rust/src/cmd/src/main.rs"
+        },
+        {
+          "bytes": 95499,
+          "hits": {
+            "parallel": [
+              1377,
+              2191,
+              2217
+            ],
+            "prefix": [
+              218,
+              334,
+              484
+            ]
+          },
+          "oid": "0472be2542afb269245123a5ebd324dd3b296f59",
+          "path": "vllm/v1/engine/core_client.py"
+        },
+        {
+          "bytes": 24096,
+          "hits": {},
+          "oid": "03b9ae84b5ee80d5c7c83d067af505f9c2de4613",
+          "path": "vllm/config/scheduler.py"
+        },
+        {
+          "bytes": 2143,
+          "hits": {},
+          "oid": "2c2a904ce1540a6d600b0370723ef7a872b05d67",
+          "path": "vllm/v1/kv_cache_layout.py"
+        },
+        {
+          "bytes": 24360,
+          "hits": {},
+          "oid": "309f5a411e93e475f9b24642cb84352261c4f2f2",
+          "path": "rust/src/parser/src/schema.rs"
+        }
+      ],
+      "fork": false,
+      "head": "3b733a57331029e66e2de6255e9164484dd0213c",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "mgoin",
+          "date": "2026-12-21T18:07:40Z",
+          "sha": "586d380f9bef229b3f4dd753dcba6507c077547b",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "menghongtao",
+          "date": "2026-12-21T15:41:32Z",
+          "sha": "0929127c10ea0d83e0f5dd0cda5509ed4425e393",
+          "tags": [
+            "perf"
+          ]
+        }
+      ],
+      "repo": "vllm-project/vllm",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:22:46Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 35103,
+          "hits": {
+            "prefix": [
+              39,
+              40,
+              374
+            ]
+          },
+          "oid": "9dd1c435731af9a76aa82a281ca819ba8f46d3e4",
+          "path": "python/sglang/srt/mem_cache/radix_cache.py"
+        },
+        {
+          "bytes": 28686,
+          "hits": {
+            "connect": [
+              391
+            ]
+          },
+          "oid": "a2484dd908e1a03e3d1a80d0c0c611dcbcc7ad4c",
+          "path": "sgl-router/src/main.rs"
+        },
+        {
+          "bytes": 14177,
+          "hits": {
+            "prefix": [
+              134,
+              175
+            ]
+          },
+          "oid": "2d9c9b712625fa609eedb23472396186750de330",
+          "path": "sgl-router/sgl-kv-indexer/src/client.rs"
+        },
+        {
+          "bytes": 376267,
+          "hits": {
+            "connect": [
+              6525,
+              6527
+            ],
+            "prefix": [
+              777,
+              778,
+              779
+            ]
+          },
+          "oid": "00203a0c80c25b715f7c0cfa2dda340563f833d4",
+          "path": "python/sglang/srt/managers/scheduler.py"
+        },
+        {
+          "bytes": 5062,
+          "hits": {},
+          "oid": "2e3316c8cf547bb49eaa044ba565405b7ac8f106",
+          "path": "sgl-router/src/tokenizer/prompt.rs"
+        },
+        {
+          "bytes": 7875,
+          "hits": {},
+          "oid": "7ff89499a7f05a589e93347d67dcceb43ef05f25",
+          "path": "python/sglang/cli/catalog.py"
+        },
+        {
+          "bytes": 11395,
+          "hits": {},
+          "oid": "1110508859c3548b68e84c4e4eee895c8dd89804",
+          "path": "python/sglang/srt/managers/incremental_detokenize.py"
+        },
+        {
+          "bytes": 29068,
+          "hits": {},
+          "oid": "f06706f2524c6fd1d3541e24bdaa05ae1d306a7d",
+          "path": "python/sglang/srt/weight_cache/transport.py"
+        },
+        {
+          "bytes": 2006,
+          "hits": {},
+          "oid": "d5e561c3f3361ba6ae32aa8bae8b2d541cf0427d",
+          "path": "python/sglang/cli/main.py"
+        },
+        {
+          "bytes": 4980,
+          "hits": {},
+          "oid": "8ec28b8d1db41eb8694047986ad8a5b1ab280004",
+          "path": "python/sglang/srt/ray/scheduler_actor.py"
+        },
+        {
+          "bytes": 6322,
+          "hits": {},
+          "oid": "dd980845fa8f12c15606f77b8cf7228912edef40",
+          "path": "python/sglang/srt/weight_cache/schema.py"
+        },
+        {
+          "bytes": 17816,
+          "hits": {},
+          "oid": "c8cd521c6568f985ead112238a5016325c40dc29",
+          "path": "python/sglang/kernels/ops/speculative/dspark/markov_walk.py"
+        }
+      ],
+      "fork": false,
+      "head": "864da97180a52632482515ffcb221c480c454196",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "mickqian",
+          "date": "2026-12-21T18:22:46Z",
+          "sha": "864da97180a52632482515ffcb221c480c454196",
+          "tags": [
+            "caching",
+            "optimize",
+            "perf",
+            "prefetch"
+          ]
+        },
+        {
+          "author": "mickqian",
+          "date": "2026-12-21T16:55:45Z",
+          "sha": "9ed41a9605e56c33736c410c3693967162b3defd",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "JustinTong0323",
+          "date": "2026-12-21T16:16:56Z",
+          "sha": "3a1bc773021bda5ac657678ed56cc7e4ebbeef34",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "aarnetalman",
+          "date": "2026-12-21T15:12:44Z",
+          "sha": "233e30d6a062fc0e9751686ee437b0ebefd39b36",
+          "tags": [
+            "pool"
+          ]
+        },
+        {
+          "author": "pandalee99",
+          "date": "2026-12-21T14:43:25Z",
+          "sha": "b1319a0da979726ed863deb8394873dea8a0dca1",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "syang-genai",
+          "date": "2026-12-21T14:43:15Z",
+          "sha": "0114f451e6335d6fda4b58ed2fac10b19d9641fe",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "mickqian",
+          "date": "2026-12-21T14:42:29Z",
+          "sha": "8e389b18008ec5ff83fb31de589223f684dd84da",
+          "tags": [
+            "batch",
+            "perf"
+          ]
+        },
+        {
+          "author": "JustinTong0323",
+          "date": "2026-12-21T13:05:53Z",
+          "sha": "21a0050bd8227b5a9421c052069563f2742c7bf1",
+          "tags": [
+            "cache",
+            "perf"
+          ]
+        },
+        {
+          "author": "cedarStackOps",
+          "date": "2026-12-21T12:59:57Z",
+          "sha": "d3297a1dd9c09113fd375fa37e889dc904e74d0d",
+          "tags": [
+            "perf"
+          ]
+        }
+      ],
+      "repo": "sgl-project/sglang",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T07:14:43Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 44291,
+          "hits": {},
+          "oid": "1b8c68f71216427500bc99ecc4dfe8e03d2d5bd7",
+          "path": "src/mcp/client/streamable_http.py"
+        },
+        {
+          "bytes": 77320,
+          "hits": {},
+          "oid": "dc3abf1ea28cf7adb5282edb5d9ab4f76d3c218e",
+          "path": "src/mcp/client/session.py"
+        },
+        {
+          "bytes": 54363,
+          "hits": {},
+          "oid": "bbd97e66c77c3d79dc1935ac32a7dac662da1857",
+          "path": "src/mcp/client/client.py"
+        },
+        {
+          "bytes": 11366,
+          "hits": {},
+          "oid": "2152503d0a868dfc8611ebbfaca4428126e56dd4",
+          "path": "src/mcp/shared/dispatcher.py"
+        },
+        {
+          "bytes": 11734,
+          "hits": {},
+          "oid": "d70e59599efe01e53b0180f11d20fa894b216f0a",
+          "path": "src/mcp/extensions/skills/catalog.py"
+        },
+        {
+          "bytes": 695,
+          "hits": {},
+          "oid": "0163fef950273adf49ce880f34e429007f2a49e4",
+          "path": "src/mcp/client/_transport.py"
+        },
+        {
+          "bytes": 16264,
+          "hits": {},
+          "oid": "97983a74ece5353ab98c746bdfdbc410e0ec8572",
+          "path": "src/mcp/shared/direct_dispatcher.py"
+        },
+        {
+          "bytes": 1867,
+          "hits": {},
+          "oid": "8d15a2eaa2e644bac950fabb171e4c3816935e6a",
+          "path": "src/mcp/shared/transport_context.py"
+        },
+        {
+          "bytes": 40181,
+          "hits": {},
+          "oid": "cf857f3a69a21444aea081ea8bd8d314ca13d7db",
+          "path": "src/mcp/shared/jsonrpc_dispatcher.py"
+        },
+        {
+          "bytes": 8585,
+          "hits": {},
+          "oid": "eaf8743d0d03a4459fdf4d1968e7a8fa07bb6a22",
+          "path": "src/mcp/server/transport_security.py"
+        },
+        {
+          "bytes": 53567,
+          "hits": {
+            "connect": [
+              174,
+              195,
+              204
+            ]
+          },
+          "oid": "0c8d334ad05f30e7f03f336a292a45632df386c4",
+          "path": "src/mcp/server/streamable_http.py"
+        },
+        {
+          "bytes": 415,
+          "hits": {},
+          "oid": "5920f3d92b82eb293bcab5eb9de18a4d3f8d16fa",
+          "path": "docs_src/client_transports/tutorial001.py"
+        }
+      ],
+      "fork": false,
+      "head": "8472c8a24364fe3015cae5948de5f58904edd708",
+      "license": "MIT",
+      "recent": [],
+      "repo": "modelcontextprotocol/python-sdk",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-11-26T15:49:11Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 65713,
+          "hits": {},
+          "oid": "13cd9336732a0854dae25b53b34e4b2e749b5897",
+          "path": "httpx/_client.py"
+        },
+        {
+          "bytes": 15626,
+          "hits": {},
+          "oid": "cffa4bb7db0f930f4db56653a061c4d7400ba4e6",
+          "path": "httpx/_main.py"
+        },
+        {
+          "bytes": 5501,
+          "hits": {},
+          "oid": "2bc4efae0e1b14620f75f712eb15ecf500d14eef",
+          "path": "httpx/_transports/asgi.py"
+        },
+        {
+          "bytes": 2523,
+          "hits": {},
+          "oid": "66fd99d702480b555c06694fe14715ea6df3dfc3",
+          "path": "httpx/_transports/base.py"
+        },
+        {
+          "bytes": 4825,
+          "hits": {},
+          "oid": "8592ffe017a87367cc7578184540096a9682908d",
+          "path": "httpx/_transports/wsgi.py"
+        },
+        {
+          "bytes": 13984,
+          "hits": {
+            "connect": [
+              156,
+              159,
+              160
+            ]
+          },
+          "oid": "fc8c70970a8d7a1101677ac8d9ed209b4a053a5b",
+          "path": "httpx/_transports/default.py"
+        },
+        {
+          "bytes": 275,
+          "hits": {},
+          "oid": "7a321053b29bcd48698cf2bd74a1d19c8556aefb",
+          "path": "httpx/_transports/__init__.py"
+        }
+      ],
+      "fork": false,
+      "head": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "license": "BSD-3-Clause",
+      "recent": [],
+      "repo": "encode/httpx",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-17T09:00:06Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 13681,
+          "hits": {},
+          "oid": "21279e7f8906199ad4ef1f4d375859b49ebbe86d",
+          "path": "axum/src/serve.rs"
+        },
+        {
+          "bytes": 44451,
+          "hits": {},
+          "oid": "c30ca2c01ce1ec77f2239866c972a0a154f31cb6",
+          "path": "axum/src/extract/ws.rs"
+        }
+      ],
+      "fork": false,
+      "head": "b04b2988591c79793d964ebdac2b50e88eccc648",
+      "license": "MIT",
+      "recent": [],
+      "repo": "tokio-rs/axum",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:02:43Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 3550,
+          "hits": {},
+          "oid": "c391af7465437e5f5ac709115701e5bc4d732d52",
+          "path": "src/app/src/lib/daemon.ts"
+        },
+        {
+          "bytes": 15477,
+          "hits": {},
+          "oid": "a855f2e533367568bbe88e8a5239c878583a8d12",
+          "path": "src/web/src/lib/api/client.ts"
+        },
+        {
+          "bytes": 34096,
+          "hits": {
+            "parallel": [
+              300,
+              318,
+              417
+            ]
+          },
+          "oid": "d3c9a2215f6cb0420b354850a1fd11f592caacea",
+          "path": "src/shared/src/community/wake-dispatch.ts"
+        },
+        {
+          "bytes": 2561,
+          "hits": {},
+          "oid": "9e93885feaf77ee7fa01b00b6f9bb1159b9032d2",
+          "path": "src/daemon/src/clones/prompt.ts"
+        },
+        {
+          "bytes": 37211,
+          "hits": {
+            "connect": [
+              741,
+              840,
+              847
+            ]
+          },
+          "oid": "31aba32d84345e1ae2483dff0dde68d154ecff12",
+          "path": "src/shared/src/schemas.ts"
+        },
+        {
+          "bytes": 5590,
+          "hits": {
+            "index": [
+              54,
+              71,
+              80
+            ]
+          },
+          "oid": "af766aaa363c80c697b68cc3942fe69301686221",
+          "path": "src/web/src/lib/community/ws/invalidation-projections.ts"
+        },
+        {
+          "bytes": 848,
+          "hits": {},
+          "oid": "c78beea41c104b5fe9d0b35da6b7c131866be524",
+          "path": "src/api/src/routes/channels.ts"
+        },
+        {
+          "bytes": 8112,
+          "hits": {},
+          "oid": "50b251c617ec8c053fa4703f783d1babd72899c4",
+          "path": "src/daemon/src/cli/shell-environment.ts"
+        },
+        {
+          "bytes": 662,
+          "hits": {},
+          "oid": "0bca4de1342ebb0126875e2ad09aac97e2a5dddf",
+          "path": "src/api/src/routes/daemon.ts"
+        },
+        {
+          "bytes": 3373,
+          "hits": {
+            "parallel": [
+              26
+            ]
+          },
+          "oid": "ff2913f9a7375d618a1ed2b882e554fd64f2a89e",
+          "path": "src/web/src/lib/auth-client.ts"
+        },
+        {
+          "bytes": 18913,
+          "hits": {
+            "parallel": [
+              346,
+              363,
+              418
+            ]
+          },
+          "oid": "ae2526ca49dbe247de21f59888ea3c2e823e415d",
+          "path": "src/api/src/services/message-dispatcher.ts"
+        },
+        {
+          "bytes": 27348,
+          "hits": {},
+          "oid": "ffad5ce30fc398c42af63059fe3594a655436cb1",
+          "path": "src/daemon/src/drivers/system-prompt.ts"
+        }
+      ],
+      "fork": false,
+      "head": "b564f5b710cc4a2279adfd6e7de64c8c43d2b850",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "gusye1234",
+          "date": "2026-12-21T17:15:14Z",
+          "sha": "8ac77f6af7dddd70536dbd3fe4557640c87c40c4",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "gusye1234",
+          "date": "2026-12-21T13:55:17Z",
+          "sha": "85663dae6bf1bb361e97aa28a981a3e330b19888",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "gusye1234",
+          "date": "2026-12-21T13:47:43Z",
+          "sha": "e92ab35646c511639b151cf3a12ab04a55fed54c",
+          "tags": [
+            "batch"
+          ]
+        }
+      ],
+      "repo": "alookai/alook",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:08:16Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 9568,
+          "hits": {},
+          "oid": "505c14d2705c97e70317822381293e5ec9a287b6",
+          "path": "apps/web/src/main.tsx"
+        },
+        {
+          "bytes": 17950,
+          "hits": {},
+          "oid": "01d2741d25075934f319a04840359f2c5f33080b",
+          "path": "packages/agent/src/mcp/client.ts"
+        },
+        {
+          "bytes": 2746,
+          "hits": {},
+          "oid": "cbcc02f0a3d84001f3752748d9f7f033093d9902",
+          "path": "apps/web/src/features/chat/runtime/dispatcher.ts"
+        },
+        {
+          "bytes": 17953,
+          "hits": {},
+          "oid": "2ed4318f8dac8bebc57d284c9b1ec8b041c28704",
+          "path": "packages/agent/src/base-prompt.ts"
+        },
+        {
+          "bytes": 10795,
+          "hits": {
+            "parallel": [
+              262
+            ]
+          },
+          "oid": "adf84363f637851faa72e58460ba40b288505d31",
+          "path": "packages/agent/src/model-catalog.ts"
+        },
+        {
+          "bytes": 5370,
+          "hits": {
+            "parallel": [
+              103
+            ]
+          },
+          "oid": "9cd683fff64d425fcecab8452dc3d8dc066361d2",
+          "path": "apps/web/src/features/bots/watcher.tsx"
+        },
+        {
+          "bytes": 3546,
+          "hits": {},
+          "oid": "c53944fa2275f59cca071d1793b7e2071ef3dc05",
+          "path": "packages/agent/src/channel.ts"
+        },
+        {
+          "bytes": 6492,
+          "hits": {},
+          "oid": "3b6c3d2fc3ead7c31c78dd3a75fd8ddc76661cbf",
+          "path": "packages/agent/src/main.ts"
+        },
+        {
+          "bytes": 12006,
+          "hits": {
+            "parallel": [
+              97
+            ]
+          },
+          "oid": "c8fc37b899d8a2ce36121e9fb8b0171e076d97d0",
+          "path": "apps/web/src/data/query-client.ts"
+        },
+        {
+          "bytes": 11450,
+          "hits": {},
+          "oid": "fe6c41643f59b68728bee5459887df390c1f15d1",
+          "path": "apps/desktop/src/main/services/agent-tools/cron-scheduler.ts"
+        },
+        {
+          "bytes": 1588,
+          "hits": {},
+          "oid": "5c21ecd5bd6605cdd5b042547b2266fe4806a56b",
+          "path": "apps/web/src/lib/website-prompt.ts"
+        },
+        {
+          "bytes": 8507,
+          "hits": {
+            "catalog": [
+              20,
+              58,
+              186
+            ]
+          },
+          "oid": "312367520bac858ef67a194f080f82c88969c828",
+          "path": "packages/agent/src/mcp/tool-search.ts"
+        }
+      ],
+      "fork": false,
+      "head": "07510d07764c8555f0ba1bd8c9866b68af52060e",
+      "license": "MIT",
+      "recent": [],
+      "repo": "abacusai/abacusai-bot",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T15:29:18Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 180,
+          "hits": {},
+          "oid": "e7c5c54370372a4cdde7288a32733998d87bd767",
+          "path": "app/linux/runner/main.cc"
+        },
+        {
+          "bytes": 3848,
+          "hits": {},
+          "oid": "81fef4ae681e97b14b95b481c40f9ab4580590f8",
+          "path": "runtime/ohos/lifecycle/transport.mjs"
+        },
+        {
+          "bytes": 13526,
+          "hits": {
+            "connect": [
+              116,
+              117,
+              124
+            ]
+          },
+          "oid": "e4922a9ef5242705ad33437c2d43944e04cdbec0",
+          "path": "runtime/ohos/net/dispatcher.mjs"
+        },
+        {
+          "bytes": 16337,
+          "hits": {},
+          "oid": "86724df05663f449aaa6731370510496a6968c59",
+          "path": "app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/phone/PhonePrompt.kt"
+        },
+        {
+          "bytes": 13199,
+          "hits": {},
+          "oid": "f33293e9c4917ee453940f27c4c9167464185751",
+          "path": "app/tool/l10n_catalog.py"
+        },
+        {
+          "bytes": 15162,
+          "hits": {},
+          "oid": "e92213f3c3c62fdfb600b213288b9660bb6fdb80",
+          "path": "app/android/app/src/androidTest/kotlin/io/github/ccch1mneyyy/dsh_app/phone/background/BackgroundPostActionInvalidationTest.kt"
+        },
+        {
+          "bytes": 11855,
+          "hits": {},
+          "oid": "b01cb9e7ff275078482e6eec97347e8c4cfe2dcb",
+          "path": "runtime/ohos/phone/queue.mjs"
+        },
+        {
+          "bytes": 5880,
+          "hits": {},
+          "oid": "09bec7a77fbe74de47ad39c4981155d86cc58d32",
+          "path": "app/windows/runner/main.cpp"
+        },
+        {
+          "bytes": 3149,
+          "hits": {},
+          "oid": "c30a65d50ab78e600fac56d57f9973cd12d4bdb2",
+          "path": "runtime/ohos/process/owned-client.mjs"
+        },
+        {
+          "bytes": 1644,
+          "hits": {},
+          "oid": "bb60d702975e603104f8246232506ae2c5bb76bc",
+          "path": "app/ios/Runner/IOSPhoneRPCDispatch.swift"
+        },
+        {
+          "bytes": 5792,
+          "hits": {},
+          "oid": "128321babc5344751ab5bbadf7761422e0fbad18",
+          "path": "app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/diagnostics/SystemImePrompt.kt"
+        },
+        {
+          "bytes": 4670,
+          "hits": {},
+          "oid": "9d74702ab904ada7c467ab48b2d4893496439fae",
+          "path": "runtime/ohos/phone/catalog.mjs"
+        }
+      ],
+      "fork": false,
+      "head": "77e63ba86aace810860b0326ae175c14d09f6029",
+      "license": "AGPL-3.0",
+      "recent": [],
+      "repo": "ccch1mneyyy/dsh-Go",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:15:47Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 8548,
+          "hits": {},
+          "oid": "0aee45682b27902f328536d6f0252bad6ded031e",
+          "path": "deprecated/pi-cbmem/src/daemon.ts"
+        },
+        {
+          "bytes": 17954,
+          "hits": {},
+          "oid": "e4bc8db0b0df505c1fed7c4e7c61f5e8c915a395",
+          "path": "packages/pi-lsp/src/lsp-client.ts"
+        },
+        {
+          "bytes": 3126,
+          "hits": {},
+          "oid": "525fa49e6c6edb12b1e944077a2a656c6fa628d1",
+          "path": "packages/pi-sync/src/ui/manager-result-dispatcher.ts"
+        },
+        {
+          "bytes": 5528,
+          "hits": {},
+          "oid": "23662de4013805d45ef49992328715b391de6afd",
+          "path": "packages/pi-plan-mode/src/prompt.ts"
+        },
+        {
+          "bytes": 4926,
+          "hits": {},
+          "oid": "ceeb974008cabcebf66b35006415160f6bfeba8a",
+          "path": "packages/pi-tool/src/tool-catalog.ts"
+        },
+        {
+          "bytes": 8530,
+          "hits": {},
+          "oid": "83189ca71290746e35c0ac9c0bad18fd036ee4c2",
+          "path": "packages/pi-files/src/file-search.ts"
+        },
+        {
+          "bytes": 7155,
+          "hits": {},
+          "oid": "a541f7d7260dee24a677dc220a6c345c74f89953",
+          "path": "packages/pi-fleet/src/transport.ts"
+        },
+        {
+          "bytes": 21617,
+          "hits": {},
+          "oid": "a5c9c4933c98c11542c007bc8ac34d8593362299",
+          "path": "packages/pi-btw/src/bring-to-main.ts"
+        },
+        {
+          "bytes": 4645,
+          "hits": {},
+          "oid": "6035daee968ca33528abcb3b5800164cc3446f8c",
+          "path": "deprecated/pi-workflow/src/plan/prompt.ts"
+        },
+        {
+          "bytes": 3229,
+          "hits": {},
+          "oid": "dee247b10e925646d90840a447a49ee0d7c6460c",
+          "path": "packages/pi-inspect/src/tool-catalog.ts"
+        },
+        {
+          "bytes": 8530,
+          "hits": {},
+          "oid": "83189ca71290746e35c0ac9c0bad18fd036ee4c2",
+          "path": "deprecated/pi-file-context/src/file-search.ts"
+        },
+        {
+          "bytes": 5772,
+          "hits": {},
+          "oid": "9bccd9bc8dbb0376c70a55a16fcb784c28d3c31e",
+          "path": "packages/pi-fleet/src/transport-io.ts"
+        }
+      ],
+      "fork": false,
+      "head": "f46ebc9f284c30a1f32a632f17c4023e6db5b51f",
+      "license": "MIT",
+      "recent": [],
+      "repo": "narumiruna/pi-extensions",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:21:29Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 1366,
+          "hits": {},
+          "oid": "729d17d1acbc223ad9f5c9a1f760808e23cc5349",
+          "path": "web/src/main.tsx"
+        },
+        {
+          "bytes": 18172,
+          "hits": {},
+          "oid": "ff6eaa1d3dd4757bbeb36f2ef9283d128970914a",
+          "path": "cli/client.ts"
+        },
+        {
+          "bytes": 19148,
+          "hits": {},
+          "oid": "d25d74dd43df2b92b3b16aac590024ebb432e9bd",
+          "path": "shared/skill-catalog.ts"
+        },
+        {
+          "bytes": 7624,
+          "hits": {},
+          "oid": "6780ce2700e1ea657523db59b2ea904b32d74fbc",
+          "path": "server/projects/watcher.ts"
+        },
+        {
+          "bytes": 6856,
+          "hits": {},
+          "oid": "848a4cf90dc03f4cf7d53b002089476c01e37f53",
+          "path": "web/src/api/transport.ts"
+        },
+        {
+          "bytes": 48203,
+          "hits": {
+            "index": [
+              982
+            ],
+            "parallel": [
+              1047,
+              1068,
+              1095
+            ]
+          },
+          "oid": "03cda89b6348b05f448e3cbb8fc1f16000aa31db",
+          "path": "desktop/src/main.ts"
+        },
+        {
+          "bytes": 47411,
+          "hits": {
+            "connect": [
+              984,
+              989,
+              1071
+            ]
+          },
+          "oid": "1946157e300e8149a95934915e23352813573454",
+          "path": "web/src/api/client.ts"
+        },
+        {
+          "bytes": 14596,
+          "hits": {},
+          "oid": "a682fe693e8831d5ceafae7281c806981a11581c",
+          "path": "scripts/skills-catalog.ts"
+        },
+        {
+          "bytes": 8405,
+          "hits": {},
+          "oid": "0fad6320820c9f8a35fd4262d7377c5e8cb8d77d",
+          "path": "scripts/release/channel.ts"
+        },
+        {
+          "bytes": 3315,
+          "hits": {},
+          "oid": "bc713bad521fe58b24f1f4aa67363a8aef81ff44",
+          "path": "server/mcp/startup.ts"
+        },
+        {
+          "bytes": 1596,
+          "hits": {},
+          "oid": "068b2941f16b6240af2052f1991bc386d868ce9c",
+          "path": "server/pricing-client.ts"
+        },
+        {
+          "bytes": 2719,
+          "hits": {},
+          "oid": "f9884f75068766b0ab2fe5b6ea28c7f6ca3ec028",
+          "path": "server/projects/schema.ts"
+        }
+      ],
+      "fork": false,
+      "head": "c861434924fcbcf5a72312db46f601aba7d7993f",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "open-design-crew[bot]",
+          "date": "2026-12-21T17:35:51Z",
+          "sha": "f41d04d71e5a06fb6f5c193ae249dfd560f7c908",
+          "tags": [
+            "batch"
+          ]
+        },
+        {
+          "author": "open-design-crew[bot]",
+          "date": "2026-12-21T17:12:30Z",
+          "sha": "0c961c8787fc1a9aa20c4f4a59e17c585a422dd7",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "open-design-crew[bot]",
+          "date": "2026-12-21T16:11:18Z",
+          "sha": "8f534997a0ace3521954e9c3505568d2d59d928d",
+          "tags": [
+            "startup"
+          ]
+        }
+      ],
+      "repo": "nexu-io/opentv",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:24:04Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 55941,
+          "hits": {
+            "parallel": [
+              405
+            ]
+          },
+          "oid": "317497ea14cfb79e77209e695318434c7c9b7d70",
+          "path": "packages/web/src/main.tsx"
+        },
+        {
+          "bytes": 332,
+          "hits": {},
+          "oid": "35e1e4b88eb0a20a7490fbf109e8b5d632bd11b0",
+          "path": "packages/server/src/slack/client.ts"
+        },
+        {
+          "bytes": 3140,
+          "hits": {},
+          "oid": "77c5596bbcefd0cadbb451c1e582815bc40c8aa7",
+          "path": "packages/runner/src/product-prompt.ts"
+        },
+        {
+          "bytes": 8120,
+          "hits": {
+            "connect": [
+              73
+            ]
+          },
+          "oid": "afe22cfaa639272607dbdca8d37989cbed1b23d9",
+          "path": "packages/shared/src/catalog.ts"
+        },
+        {
+          "bytes": 701,
+          "hits": {},
+          "oid": "ccb6665a2907b661393d9294b8de89491b5f1430",
+          "path": "packages/web/src/sessionQueue.ts"
+        },
+        {
+          "bytes": 313,
+          "hits": {
+            "parallel": [
+              7
+            ]
+          },
+          "oid": "2c085bae8482fa7d0ceba40c6c2dbaab1c87b11c",
+          "path": "packages/web/src/startup.ts"
+        },
+        {
+          "bytes": 28773,
+          "hits": {},
+          "oid": "6960a5cd56493d98c874d0e447a8c139d5815941",
+          "path": "packages/server/src/db/schema.ts"
+        },
+        {
+          "bytes": 774,
+          "hits": {},
+          "oid": "6342381ce75037193e0809bb226d68d05b9d24b8",
+          "path": "packages/web/src/catalogRefresh.ts"
+        },
+        {
+          "bytes": 6087,
+          "hits": {},
+          "oid": "7872b3e08d37f049d3b860a3b04301c1e21335b6",
+          "path": "packages/server/src/routes/catalog.ts"
+        },
+        {
+          "bytes": 773,
+          "hits": {},
+          "oid": "31325c677bdfbc260f3a6c56c84c1dc5e2fb7e11",
+          "path": "packages/web/src/components/useMcpCatalog.ts"
+        },
+        {
+          "bytes": 1924,
+          "hits": {},
+          "oid": "eda6ac9c21c751a1158d97792d122e04ab8c7da4",
+          "path": "packages/web/src/components/useSkillCatalog.ts"
+        }
+      ],
+      "fork": false,
+      "head": "733071e32f26fd96248981910437caff9813e43e",
+      "license": "MIT",
+      "recent": [
+        {
+          "author": "devin-ai-integration[bot]",
+          "date": "2026-12-21T17:44:44Z",
+          "sha": "dee6ac405dc048808b5335331c29f44f51842ec6",
+          "tags": [
+            "perf"
+          ]
+        }
+      ],
+      "repo": "BerriAI/moyai",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:40:40Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 25291,
+          "hits": {
+            "parallel": [
+              453,
+              493
+            ]
+          },
+          "oid": "a12b4ba5de149705a1f05f8caf785b9721d88aec",
+          "path": "desktop/src/main.ts"
+        },
+        {
+          "bytes": 5266,
+          "hits": {},
+          "oid": "5692c418a67bc797a0d53cb4534b4c475e12ca21",
+          "path": "src/db/client.ts"
+        },
+        {
+          "bytes": 81819,
+          "hits": {
+            "parallel": [
+              410,
+              466
+            ]
+          },
+          "oid": "09e2e011f42bda86a1f295ac88138ab34d787bd2",
+          "path": "kernel-dispatcher.ts"
+        },
+        {
+          "bytes": 3651,
+          "hits": {},
+          "oid": "84d957a21dcfe041217fce16e4da660cf7756520",
+          "path": "shared/project-agent-prompt.ts"
+        },
+        {
+          "bytes": 12075,
+          "hits": {},
+          "oid": "c71640efe0a58e1661038294c34b4828287c02d6",
+          "path": "shared/catalog.ts"
+        },
+        {
+          "bytes": 24109,
+          "hits": {
+            "events": [
+              542,
+              543
+            ],
+            "parallel": [
+              153,
+              589
+            ]
+          },
+          "oid": "c42694f9d34557959a236ed1ca9905ca1f762df4",
+          "path": "src/infra/queues.ts"
+        },
+        {
+          "bytes": 7774,
+          "hits": {},
+          "oid": "834f42e98062bbb1d107fd59ae81e4d0fdcc50dc",
+          "path": "studio/src/main.tsx"
+        },
+        {
+          "bytes": 6614,
+          "hits": {},
+          "oid": "b220c6a73399deb4e26e4319ba2dd18f8d75862f",
+          "path": "scripts/mcp-client.mjs"
+        },
+        {
+          "bytes": 72708,
+          "hits": {
+            "parallel": [
+              1269
+            ]
+          },
+          "oid": "df8bb5e216342d55ead0f3bd076104adb3ae500d",
+          "path": "src/mcp/tool-dispatcher.ts"
+        },
+        {
+          "bytes": 6274,
+          "hits": {},
+          "oid": "3cad5e28ff842607a73986deda209913b56d253f",
+          "path": "packages/game/src/host/account/prompt.ts"
+        },
+        {
+          "bytes": 21217,
+          "hits": {
+            "parallel": [
+              438,
+              506
+            ]
+          },
+          "oid": "f837d73854a19b32c5c19bd3329a888e7e4f1afa",
+          "path": "catalog-service.ts"
+        },
+        {
+          "bytes": 22947,
+          "hits": {
+            "connect": [
+              274,
+              309,
+              319
+            ]
+          },
+          "oid": "7c60c663e4d7ccbb060290364940c8c7292696e8",
+          "path": "src/mcp/http-transport.ts"
+        }
+      ],
+      "fork": false,
+      "head": "08a122c1031c78bc086af21f37a42c68ccd286d8",
+      "license": "Apache-2.0",
+      "recent": [],
+      "repo": "nexu-io/opengame",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:03:56Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 11766,
+          "hits": {
+            "thin": [
+              153
+            ]
+          },
+          "oid": "30aa6d0be9c4bcf01e5ae94b1d7ecb13fbd72e4f",
+          "path": "src/cli/main.cpp"
+        },
+        {
+          "bytes": 5469,
+          "hits": {},
+          "oid": "cc5e83d2f98f02b134602f2cdc58653b2bbeb5bc",
+          "path": "src/tooling/eval/src/client.rs"
+        },
+        {
+          "bytes": 20883,
+          "hits": {},
+          "oid": "c3b900ad4bee3cac77558db16581c86416459019",
+          "path": "src/cli/dispatch/src/dispatch.rs"
+        },
+        {
+          "bytes": 13556,
+          "hits": {
+            "thin": [
+              189
+            ]
+          },
+          "oid": "18cb8817a901a3f24c109e56ba4da3da121fa04f",
+          "path": "src/cli/prompt/prompt.cpp"
+        },
+        {
+          "bytes": 47712,
+          "hits": {},
+          "oid": "0bb8ed79691786f58ab46f76fc44efc76cc3b301",
+          "path": "src/runtime/cache/disk_catalog.cpp"
+        },
+        {
+          "bytes": 70236,
+          "hits": {
+            "events": [
+              891
+            ],
+            "index": [
+              990
+            ]
+          },
+          "oid": "319b22e1bc3b0b847cb4339f92261f91540d8c29",
+          "path": "src/runtime/cache/streaming.cpp"
+        },
+        {
+          "bytes": 42246,
+          "hits": {},
+          "oid": "c5e288236104567445def162b57e204fc698e1fa",
+          "path": "src/families/qwen/bench/kernel_bench_main.cpp"
+        },
+        {
+          "bytes": 9998,
+          "hits": {},
+          "oid": "a30f5628c00f506df8fe79bbd946f1e1ee23aeca",
+          "path": "src/serving/audio/asr_websocket.cpp"
+        },
+        {
+          "bytes": 140077,
+          "hits": {
+            "events": [
+              164,
+              167,
+              170
+            ],
+            "index": [
+              811
+            ],
+            "prefix": [
+              1568,
+              1569
+            ]
+          },
+          "oid": "bc062cbd720efe512ca7bea577aff2e39627770c",
+          "path": "src/serving/text/text_generation_scheduler.cpp"
+        },
+        {
+          "bytes": 14863,
+          "hits": {},
+          "oid": "8a5f7435fc5bd5889863372519234339dbf9501a",
+          "path": "src/cli/dispatch/src/prompt.rs"
+        },
+        {
+          "bytes": 11284,
+          "hits": {},
+          "oid": "48737b227ecfabcdb5d885d5c99799fab2a6937f",
+          "path": "src/runtime/constraint/json_schema_regex.cpp"
+        },
+        {
+          "bytes": 6738,
+          "hits": {},
+          "oid": "0f361d514850e354b306c67692836aa3dabf80ff",
+          "path": "src/runtime/diagnostics/gpu_queues.cpp"
+        }
+      ],
+      "fork": false,
+      "head": "40100d6842b533359395a46af2e49e0431eab890",
+      "license": "MIT",
+      "recent": [
+        {
+          "author": "doctorjei",
+          "date": "2026-12-21T13:59:27Z",
+          "sha": "0c046e351274306893666fca356975f1755c9e27",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "doctorjei",
+          "date": "2026-12-21T13:31:43Z",
+          "sha": "fba3378ebdade9885143a72be4213ddc6814384c",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "francescobozzo",
+          "date": "2026-12-21T13:18:25Z",
+          "sha": "4f9f1517fade18d7342f8b7b8f351d68138211cc",
+          "tags": [
+            "cache"
+          ]
+        },
+        {
+          "author": "francescobozzo",
+          "date": "2026-12-21T13:02:31Z",
+          "sha": "3abc2bd3884a71f21b473f710f61d0905311f9e0",
+          "tags": [
+            "cache"
+          ]
+        },
+        {
+          "author": "francescobozzo",
+          "date": "2026-12-21T12:43:09Z",
+          "sha": "3717f8a7bcd93f68952ed7168cf26ca285ae129a",
+          "tags": [
+            "cache"
+          ]
+        },
+        {
+          "author": "fedeizzo",
+          "date": "2026-12-21T12:05:02Z",
+          "sha": "5f6dbd176f8423947c61dd526e28887d9029852f",
+          "tags": [
+            "cache"
+          ]
+        },
+        {
+          "author": "fedeizzo",
+          "date": "2026-12-21T10:36:45Z",
+          "sha": "03adcd72b6ac4a359d5640fdceeb0385ebec3dfb",
+          "tags": [
+            "perf"
+          ]
+        },
+        {
+          "author": "doctorjei",
+          "date": "2026-12-21T09:37:18Z",
+          "sha": "e4b560b08933acae8ea40670765b43069a57bebd",
+          "tags": [
+            "pool"
+          ]
+        },
+        {
+          "author": "fedeizzo",
+          "date": "2026-12-21T08:50:15Z",
+          "sha": "30c44199e1536d0ce1d4b07ecf9af40b66b4e36d",
+          "tags": [
+            "cache"
+          ]
+        }
+      ],
+      "repo": "gufo-org/gufo",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:55:50Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 27893,
+          "hits": {},
+          "oid": "f58347304bee2e1723fabd7e088830f32272ee27",
+          "path": "engine/ggml/src/ggml-hexagon/htp/main.c"
+        },
+        {
+          "bytes": 21171,
+          "hits": {},
+          "oid": "a728152421f7dac44baefc582d713540398dabe4",
+          "path": "engine/ggml/src/ggml-rpc/transport.cpp"
+        },
+        {
+          "bytes": 1569,
+          "hits": {},
+          "oid": "c80e4aabe1fe16647fbdecc6da6e2bbe08f6d029",
+          "path": "engine/ggml/src/ggml-virtgpu/backend/backend-dispatched.cpp"
+        },
+        {
+          "bytes": 366281,
+          "hits": {
+            "index": [
+              6625
+            ]
+          },
+          "oid": "15b23000908428c52d5402b1ad9bd9e955f16971",
+          "path": "engine/src/llama-kv-cache.cpp"
+        },
+        {
+          "bytes": 9927,
+          "hits": {},
+          "oid": "200709fbe73f8eec887a11d6041363435824ccc5",
+          "path": "framework/src/inferssd/app/catalog.py"
+        },
+        {
+          "bytes": 19704,
+          "hits": {},
+          "oid": "3c1adea4449f367d22b74632b00fdeeb52c206d1",
+          "path": "engine/tools/server/server-queue.cpp"
+        },
+        {
+          "bytes": 778,
+          "hits": {},
+          "oid": "4f6945f21080a5be481bc24b3cf89264909a449a",
+          "path": "engine/tools/server/webui/.storybook/main.ts"
+        },
+        {
+          "bytes": 28403,
+          "hits": {},
+          "oid": "466fc72d049cd53a44dcbfc8843f08fe3a2e0a88",
+          "path": "engine/ggml/src/ggml-cuda/ssd/transport.cpp"
+        },
+        {
+          "bytes": 5135,
+          "hits": {},
+          "oid": "3ade8d99b4edf663196069f78abd8cd48cde4013",
+          "path": "engine/ggml/src/ggml-virtgpu/backend/backend-dispatched-buffer.cpp"
+        },
+        {
+          "bytes": 14083,
+          "hits": {},
+          "oid": "6848c7873875dc63cccad83580a30c7015b3e18a",
+          "path": "engine/src/llama-kv-cache-dsa.cpp"
+        },
+        {
+          "bytes": 55412,
+          "hits": {},
+          "oid": "8bd8c00a3b6172730cfb94a62308b42b278665f1",
+          "path": "engine/common/json-schema-to-grammar.cpp"
+        },
+        {
+          "bytes": 2240,
+          "hits": {},
+          "oid": "39ac5b482d235164a932f372ac10b0bfe5247c51",
+          "path": "engine/tools/server/webui/src/lib/components/app/server/index.ts"
+        }
+      ],
+      "fork": false,
+      "head": "d2ede872306597cea602ea081ed0a8e953a2982e",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "wo1fs-1fx",
+          "date": "2026-12-21T10:45:37Z",
+          "sha": "b17954a1bf780114d29475141c3989f775e6aac0",
+          "tags": [
+            "cache"
+          ]
+        },
+        {
+          "author": "wo1fs-1fx",
+          "date": "2026-12-21T07:37:25Z",
+          "sha": "33671f9f81b7696c6c0f519d911dd966321d7e4f",
+          "tags": [
+            "memory"
+          ]
+        },
+        {
+          "author": "wo1fs-1fx",
+          "date": "2026-12-21T07:31:36Z",
+          "sha": "4c611b84581c08fc9b2ec7bd155444bb49cf8478",
+          "tags": [
+            "batch"
+          ]
+        },
+        {
+          "author": "mengzili",
+          "date": "2026-12-21T04:41:47Z",
+          "sha": "20f3b3058784bc9b0f50076713686eebd9e49043",
+          "tags": [
+            "prefetch"
+          ]
+        },
+        {
+          "author": "Chikati",
+          "date": "2026-12-21T03:35:26Z",
+          "sha": "19fc03b6ec3e7e0edf6bdbb7a209636dcd6a3179",
+          "tags": [
+            "cache"
+          ]
+        }
+      ],
+      "repo": "wici-ai/inferssd",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:09:54Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 5844,
+          "hits": {},
+          "oid": "dd0eec0f80c28289ce3e964103bcc1083f0b114c",
+          "path": "serve/startup.py"
+        },
+        {
+          "bytes": 576,
+          "hits": {
+            "parallel": [
+              13
+            ]
+          },
+          "oid": "0edc9966bf570e770283660f9c56ecf2c722dc7f",
+          "path": "serve/util/parallel.py"
+        },
+        {
+          "bytes": 9509,
+          "hits": {},
+          "oid": "3b55a5175b4fff7c00daf867d5591f40dce691c6",
+          "path": "serve/prompt.py"
+        },
+        {
+          "bytes": 5623,
+          "hits": {},
+          "oid": "5e076af1ceb186aae442f16f8ff8419ba98adb60",
+          "path": "tools/flags/schema_out.py"
+        },
+        {
+          "bytes": 4273,
+          "hits": {},
+          "oid": "3606af814aa91c9e795768532e95a6d3af33395a",
+          "path": "src/models/inkling2/walk.cpp"
+        },
+        {
+          "bytes": 17286,
+          "hits": {},
+          "oid": "aeef6d75e77230503dc15843ef53e12dd671542a",
+          "path": "src/program/bench_main.cpp"
+        },
+        {
+          "bytes": 11041,
+          "hits": {},
+          "oid": "30fe4b80b720eb33cd9230369609d0b9cfa9d2c3",
+          "path": "src/models/qwen4exp/load/dispatch.cpp"
+        },
+        {
+          "bytes": 32816,
+          "hits": {},
+          "oid": "71c1ec14631a72df294091d00fb31c1d4eedc3e5",
+          "path": "serve/service_prompt.py"
+        },
+        {
+          "bytes": 47958,
+          "hits": {
+            "parallel": [
+              886,
+              926,
+              975
+            ]
+          },
+          "oid": "c62cb523846bcede97e813d4340a60da6ec357f3",
+          "path": "src/program/grammar/schema.cpp"
+        },
+        {
+          "bytes": 11101,
+          "hits": {},
+          "oid": "d8d285289cdf5639f44096cef1b2ed9177684a61",
+          "path": "src/program/cli/startup.cpp"
+        },
+        {
+          "bytes": 1771,
+          "hits": {},
+          "oid": "49a9e1e617d92da1ccd0ab0e70a313d2759a8244",
+          "path": "src/kernels/cpu/ggml/ggml_cpu_dispatch.cpp"
+        },
+        {
+          "bytes": 6296,
+          "hits": {},
+          "oid": "c1894ab486e76e64e50f0b2bbef620de9dafccca",
+          "path": "src/dense/session_prompt.cpp"
+        }
+      ],
+      "fork": false,
+      "head": "c76e53e79a4825f6ff9373613e1b87b1bb42e6e5",
+      "license": "MIT",
+      "recent": [
+        {
+          "author": "slow4cyl",
+          "date": "2026-12-21T17:48:41Z",
+          "sha": "1779e79226e9e09c7b28bb34fd901cedfbc65d5c",
+          "tags": [
+            "reuse"
+          ]
+        },
+        {
+          "author": "njetty",
+          "date": "2026-12-21T17:48:22Z",
+          "sha": "2abd933dc2e5b78a2d9e5b32303a33d295591571",
+          "tags": [
+            "pool"
+          ]
+        }
+      ],
+      "repo": "jesdga95/basalt",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T16:06:52Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 89660,
+          "hits": {},
+          "oid": "e4f28b39c6604233f838503b20c0a4072731450f",
+          "path": "src/cpp/cli/main.cpp"
+        },
+        {
+          "bytes": 81734,
+          "hits": {},
+          "oid": "b1ad07a4abda2e4570453f8c6f2de8e697dfee26",
+          "path": "src/cpp/cli/lemonade_client.cpp"
+        },
+        {
+          "bytes": 1290,
+          "hits": {},
+          "oid": "20c09d40e0d50feb727d3dfcb4d4034b22b0c39e",
+          "path": "src/app/src/startupScheduler.ts"
+        },
+        {
+          "bytes": 2449,
+          "hits": {},
+          "oid": "5004e345fc3ba933f443bda7b2de4139fb8dde49",
+          "path": "src/app/src/features/browserPrompt.ts"
+        },
+        {
+          "bytes": 1226,
+          "hits": {},
+          "oid": "2c75b730951969614fc245660512a5d333a137c2",
+          "path": "src/cpp/server/models/catalog.cpp"
+        },
+        {
+          "bytes": 16331,
+          "hits": {
+            "index": [
+              50,
+              99,
+              100
+            ]
+          },
+          "oid": "ddeb36958a41e96d7a1daf34b7f4daf68eb3a140",
+          "path": "src/cpp/server/directory_watcher.cpp"
+        },
+        {
+          "bytes": 31282,
+          "hits": {},
+          "oid": "7f35d61ff6894d8e422b8f65046786304f0c3b74",
+          "path": "src/cpp/server/streaming_proxy.cpp"
+        },
+        {
+          "bytes": 21935,
+          "hits": {},
+          "oid": "6a9440886843b6b1b2317c0a953ad9370e60615c",
+          "path": "src/cpp/tray/main.cpp"
+        },
+        {
+          "bytes": 33409,
+          "hits": {
+            "connect": [
+              114
+            ]
+          },
+          "oid": "98c1aa8d7e34ef2ec5a4a1baa0c0b4561f4d4fb0",
+          "path": "src/cpp/server/websocket_server.cpp"
+        },
+        {
+          "bytes": 12163,
+          "hits": {},
+          "oid": "f6f48874b9182cc45d0f7f5f3440be65aff75c8d",
+          "path": "src/cpp/server/parallel_requests.cpp"
+        },
+        {
+          "bytes": 7600,
+          "hits": {},
+          "oid": "2b75679d6bfc8d25b30af2f007c2b157c5790bdc",
+          "path": "src/cpp/server/models/catalog_set.cpp"
+        },
+        {
+          "bytes": 22681,
+          "hits": {
+            "parallel": [
+              278
+            ]
+          },
+          "oid": "be459ed5ba24b0b6043f2e9f7b2c970a5874c859",
+          "path": "src/app/src/hooks/useChatStreaming.ts"
+        }
+      ],
+      "fork": false,
+      "head": "fe25082ed283efcf2a077c6e4cdef12d17ef6872",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "Zorro-Zhang",
+          "date": "2026-12-21T15:16:59Z",
+          "sha": "a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37",
+          "tags": [
+            "reuse"
+          ]
+        },
+        {
+          "author": "fl0rianr",
+          "date": "2026-12-19T13:29:48Z",
+          "sha": "71cf0135340f60dc4a850c548eaea805156b0300",
+          "tags": [
+            "memory"
+          ]
+        }
+      ],
+      "repo": "lemonade-sdk/lemonade",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:02:03Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 70196,
+          "hits": {},
+          "oid": "4b2400da6e3e6499d70ef6d066b1ba8558df0307",
+          "path": "samples/cpp/benchmark_app/main.cpp"
+        },
+        {
+          "bytes": 1986,
+          "hits": {},
+          "oid": "0c42d1597d971128cfe5b81b38fe51234f92ec7f",
+          "path": "src/common/util/src/os/lin/parallel_io.cpp"
+        },
+        {
+          "bytes": 9605,
+          "hits": {},
+          "oid": "ad17d7c9e87fb75ed9ba62aafea50ccf9fb499b8",
+          "path": "src/plugins/intel_gpu/src/graph/kv_cache.cpp"
+        },
+        {
+          "bytes": 16840,
+          "hits": {},
+          "oid": "e90d793e49fdd281fc4d03e7deb73a0e142313a2",
+          "path": "src/inference/src/dev/hsm_deferred_writer.cpp"
+        },
+        {
+          "bytes": 2706,
+          "hits": {},
+          "oid": "751f42a1e5af69df457e42b922cd6aa2797c63c6",
+          "path": "src/core/src/op/shuffle_channels.cpp"
+        },
+        {
+          "bytes": 1336,
+          "hits": {},
+          "oid": "e05a9b111b6ecbc13614160d702c15f4c83113f5",
+          "path": "tools/ovc/openvino/tools/ovc/main.py"
+        },
+        {
+          "bytes": 3235,
+          "hits": {},
+          "oid": "fd5bf2f6b20146f2a0d5c7195fa4dcb7850a8864",
+          "path": "src/common/util/src/os/win/parallel_io.cpp"
+        },
+        {
+          "bytes": 2976,
+          "hits": {},
+          "oid": "c7a2d667744d4a964905e75d42bf02d2707fabb7",
+          "path": "src/plugins/intel_gpu/src/plugin/ops/kv_cache.cpp"
+        },
+        {
+          "bytes": 9075,
+          "hits": {},
+          "oid": "ff16083af66e0046b1f2675a4478fa891d73446d",
+          "path": "src/bindings/js/node/src/async_infer_queue.cpp"
+        },
+        {
+          "bytes": 7685,
+          "hits": {},
+          "oid": "79169b14d71c2ee5ca4ec3445ac417a3a81291bd",
+          "path": "samples/c/hello_classification/main.c"
+        },
+        {
+          "bytes": 724,
+          "hits": {},
+          "oid": "bc1b93c9c52f4249ec02bd41ebe90c441e2ed8e9",
+          "path": "src/plugins/intel_cpu/src/cpu_parallel.cpp"
+        },
+        {
+          "bytes": 39094,
+          "hits": {},
+          "oid": "def0710221ced0b111b898e2fa98788e48556a55",
+          "path": "src/plugins/intel_gpu/src/graph/impls/ocl/kv_cache.cpp"
+        }
+      ],
+      "fork": false,
+      "head": "3a3a487f187c0ea7a2692e14e8a55d45397c515d",
+      "license": "Apache-2.0",
+      "recent": [
+        {
+          "author": "yangwang201911",
+          "date": "2026-12-21T01:40:30Z",
+          "sha": "28dfd7113d520f569415d983685066168a4396e1",
+          "tags": [
+            "caching"
+          ]
+        }
+      ],
+      "repo": "openvinotoolkit/openvino",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T17:11:03Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 2292,
+          "hits": {
+            "thin": [
+              10
+            ]
+          },
+          "oid": "fc2a8dd101f91d57b53ecacfb9da62863fcbbf67",
+          "path": "src/webworker/yamlServerMain.ts"
+        },
+        {
+          "bytes": 3970,
+          "hits": {},
+          "oid": "b99d77f2e18170cbd62eb8a9c0a90298cbf165fd",
+          "path": "src/languageservice/jsonSchema.ts"
+        },
+        {
+          "bytes": 4332,
+          "hits": {},
+          "oid": "873741d32f460322adb74042a13fbbf9d3af794f",
+          "path": "src/languageservice/utils/schemaUrls.ts"
+        },
+        {
+          "bytes": 3213,
+          "hits": {},
+          "oid": "aab976153865eacf412d43ae84cc5f2d764fe3db",
+          "path": "src/languageservice/utils/schemaUtils.ts"
+        },
+        {
+          "bytes": 5088,
+          "hits": {},
+          "oid": "f2e8da0d9a58795baa1bde8c74965e3e74cf4247",
+          "path": "src/languageservice/services/k8sSchemaUtil.ts"
+        },
+        {
+          "bytes": 77053,
+          "hits": {
+            "catalog": [
+              258,
+              285
+            ],
+            "parallel": [
+              1477,
+              1520
+            ]
+          },
+          "oid": "4e248b8d7236d12e9b974d94bce8f9b2d8e6e8e7",
+          "path": "src/languageservice/services/yamlSchemaService.ts"
+        },
+        {
+          "bytes": 9748,
+          "hits": {},
+          "oid": "9ef2811841e8a060e46cddb4717b8c18cc38da64",
+          "path": "src/languageservice/services/schemaRequestHandler.ts"
+        },
+        {
+          "bytes": 3230,
+          "hits": {},
+          "oid": "7ba9c1dbbe01a563507dbc4d97c7f7ffeaf3b928",
+          "path": "src/languageserver/handlers/schemaSelectionHandlers.ts"
+        },
+        {
+          "bytes": 5256,
+          "hits": {},
+          "oid": "74fd4bd72697df6ba07b3f59552253bc5edde046",
+          "path": "src/languageservice/services/metaSchemas/index.ts"
+        },
+        {
+          "bytes": 63693,
+          "hits": {},
+          "oid": "bb6ad7e6ff49d1bc937a81fc3dbfb54098068452",
+          "path": "src/languageservice/parser/schemaValidation/baseValidator.ts"
+        },
+        {
+          "bytes": 1601,
+          "hits": {},
+          "oid": "65c4f6a5376b25539d5ecd586c8338dc87da1851",
+          "path": "src/languageservice/parser/schemaValidation/draft04Validator.ts"
+        },
+        {
+          "bytes": 1531,
+          "hits": {},
+          "oid": "954b5fbe5bf6c36ad18057805b38714b5891d773",
+          "path": "src/languageservice/parser/schemaValidation/draft07Validator.ts"
+        }
+      ],
+      "fork": false,
+      "head": "0f2d3641df109657286f2b74ed1a79455ddf8baf",
+      "license": "MIT",
+      "recent": [],
+      "repo": "redhat-developer/yaml-language-server",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T18:13:56Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 8925,
+          "hits": {},
+          "oid": "b535e4c75b7df41eed3daabe7110546b64f957fb",
+          "path": "pyrefly/bin/main.rs"
+        },
+        {
+          "bytes": 15360,
+          "hits": {},
+          "oid": "bc8a1cd19b6d191ce92a6f48d62d495dd1353e4d",
+          "path": "pyrefly/lib/alt/singledispatch.rs"
+        },
+        {
+          "bytes": 10188,
+          "hits": {},
+          "oid": "5ad3801c23cf9f03acf4325d7c2fa7842af6a327",
+          "path": "schemas/validate_schemas.py"
+        },
+        {
+          "bytes": 7726,
+          "hits": {
+            "events": [
+              11
+            ],
+            "index": [
+              16,
+              17,
+              18
+            ],
+            "thin": [
+              24
+            ]
+          },
+          "oid": "3d8a60214f177bb592e96eb6b02de012ec1a3e52",
+          "path": "crates/pyrefly_util/src/watcher.rs"
+        },
+        {
+          "bytes": 25917,
+          "hits": {},
+          "oid": "7dfb99bdf6ea5524daca6111e25e784459a2ed5d",
+          "path": "pyrefly/lib/lsp/non_wasm/queue.rs"
+        },
+        {
+          "bytes": 831,
+          "hits": {},
+          "oid": "2d17a3a464dc648fc0ffaf5e1d256ceb89164fbc",
+          "path": "pyrefly/benches/tsp/main.rs"
+        },
+        {
+          "bytes": 394,
+          "hits": {},
+          "oid": "f1502f89c3556454256a3e7208111f66d5c7e6fe",
+          "path": "crates/pyrefly_glean_schema/src/report/glean/schema.rs"
+        },
+        {
+          "bytes": 1096,
+          "hits": {},
+          "oid": "5fdc15bd6d1b43c07f202da7dbfc1773a520a898",
+          "path": "pyrefly/benches/pytorch/main.rs"
+        },
+        {
+          "bytes": 344,
+          "hits": {},
+          "oid": "c9ed6195bf4d5ea09b81367d97fb6ca9c3ce14fa",
+          "path": "crates/pyrefly_glean_schema/src/lib.rs"
+        },
+        {
+          "bytes": 1570,
+          "hits": {},
+          "oid": "1597b341bb175c53738b7ccc5d254d9edab21677",
+          "path": "pyrefly/benches/pytorch_memory/main.rs"
+        },
+        {
+          "bytes": 206,
+          "hits": {},
+          "oid": "1e362d922d77868543d95603453fe4d73db2e501",
+          "path": "crates/pyrefly_glean_schema/src/report.rs"
+        },
+        {
+          "bytes": 211,
+          "hits": {},
+          "oid": "e68be4f9b7fbefa664cb1eb6841e2356cfaae8ae",
+          "path": "pyrefly/lib/report/scip/snapshots/input/pyproject_1/main.py"
+        }
+      ],
+      "fork": false,
+      "head": "572b41124960c8ca8bd3b1bf7331cd458b6f6b65",
+      "license": "MIT",
+      "recent": [
+        {
+          "author": null,
+          "date": "2026-12-21T17:48:47Z",
+          "sha": "98dd1402b30cc60f7e6c906bfd9219b073bbb789",
+          "tags": [
+            "faster"
+          ]
+        },
+        {
+          "author": "samwgoldman",
+          "date": "2026-12-20T14:22:06Z",
+          "sha": "3b6a10a9614da6e8bcfebcf093bd8a60ba407ee1",
+          "tags": [
+            "reuse"
+          ]
+        }
+      ],
+      "repo": "pyrefly-org/pyrefly",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T15:19:54Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 3527,
+          "hits": {},
+          "oid": "ec80ebf9d71fda4aec95487bcbc52f5283d01ea2",
+          "path": "crates/mq-lsp/src/main.rs"
+        },
+        {
+          "bytes": 53656,
+          "hits": {
+            "connect": [
+              276,
+              277,
+              280
+            ]
+          },
+          "oid": "2d3fbf13d03242ab1e3239fdc83ad6cd07c60f6f",
+          "path": "crates/mq-crawler/src/http_client.rs"
+        },
+        {
+          "bytes": 34271,
+          "hits": {},
+          "oid": "d191984e889efb684a5ef855de45c0e45cb0c67a",
+          "path": "crates/mq-help/src/catalog.rs"
+        },
+        {
+          "bytes": 1194,
+          "hits": {},
+          "oid": "c64fd745fbc8b8ee0268a237972099fbd9142d20",
+          "path": "crates/mq-run/src/main.rs"
+        },
+        {
+          "bytes": 3635,
+          "hits": {},
+          "oid": "84e71dbe315fc794f7ff076d591e10e52c4872ea",
+          "path": "packages/mq-playground/src/worker/mqEngineClient.ts"
+        },
+        {
+          "bytes": 72315,
+          "hits": {},
+          "oid": "ee14127804fb6e3437d61e363c55d2849c26bdbc",
+          "path": "crates/mq-check/src/deferred.rs"
+        },
+        {
+          "bytes": 13424,
+          "hits": {},
+          "oid": "099c16845f39eb1098217e737411af46afb9699b",
+          "path": "crates/mq-lint/src/main.rs"
+        },
+        {
+          "bytes": 4689,
+          "hits": {},
+          "oid": "c703b2e78f9d152c355369123ecb1169e18fe6e3",
+          "path": "crates/mq-bench/src/main.rs"
+        },
+        {
+          "bytes": 30329,
+          "hits": {},
+          "oid": "55d93be160ca304ac5ba9c2e6a4e2436a2d852c9",
+          "path": "crates/mq-check/src/main.rs"
+        },
+        {
+          "bytes": 20300,
+          "hits": {},
+          "oid": "3fcee80beb3e976e39d8f37258bf5e7a2c23ebac",
+          "path": "crates/mq-crawler/src/main.rs"
+        },
+        {
+          "bytes": 4737,
+          "hits": {},
+          "oid": "e73ef5b0ed260948faa4fc5141fe8d215df01c10",
+          "path": "crates/mq-formatter/src/main.rs"
+        },
+        {
+          "bytes": 259,
+          "hits": {},
+          "oid": "d08d74212dee4f3624853d8362561704b1e807f7",
+          "path": "packages/mq-playground/src/main.tsx"
+        }
+      ],
+      "fork": false,
+      "head": "6b5e260531a348392e504edcf86495d4768038c5",
+      "license": "MIT",
+      "recent": [],
+      "repo": "harehare/mq",
+      "truncated": false
+    },
+    {
+      "archived": false,
+      "complete": true,
+      "date": "2026-12-21T15:15:33Z",
+      "errors": [],
+      "files": [
+        {
+          "bytes": 4143,
+          "hits": {},
+          "oid": "92f7d42fa043fbc9730b8ec0d4b84ae406aab886",
+          "path": "src/syntaxLanguageClient.ts"
+        },
+        {
+          "bytes": 8937,
+          "hits": {},
+          "oid": "869a107b07d3b78e98774433ebdf67c0231ffc25",
+          "path": "src/providerDispatcher.ts"
+        },
+        {
+          "bytes": 4799,
+          "hits": {},
+          "oid": "667b5297780811d2903dfdd2f9775960b9fda750",
+          "path": "src/TracingLanguageClient.ts"
+        },
+        {
+          "bytes": 39339,
+          "hits": {},
+          "oid": "1acbcda66bd7422158f3dfd313b7df4f6495bab6",
+          "path": "src/standardLanguageClient.ts"
+        }
+      ],
+      "fork": false,
+      "head": "a3cfd536900c5e4eadd3b24e51f85895d1349613",
+      "license": "EPL-2.0",
+      "recent": [],
+      "repo": "redhat-developer/vscode-java",
+      "truncated": false
+    }
+  ],
+  "searches": [
+    {
+      "added": [
+        "alookai/alook",
+        "abacusai/abacusai-bot",
+        "ccch1mneyyy/dsh-Go",
+        "narumiruna/pi-extensions"
+      ],
+      "incomplete": false,
+      "query": "topic:coding-agent stars:>250"
+    },
+    {
+      "added": [
+        "nexu-io/opentv",
+        "BerriAI/moyai",
+        "nexu-io/opengame",
+        "gufo-org/gufo"
+      ],
+      "incomplete": false,
+      "query": "\"coding agent\" in:description stars:>75"
+    },
+    {
+      "added": [
+        "wici-ai/inferssd",
+        "jesdga95/basalt",
+        "lemonade-sdk/lemonade",
+        "openvinotoolkit/openvino"
+      ],
+      "incomplete": false,
+      "query": "topic:llm-inference stars:>500"
+    },
+    {
+      "added": [
+        "redhat-developer/yaml-language-server",
+        "pyrefly-org/pyrefly",
+        "harehare/mq",
+        "redhat-developer/vscode-java"
+      ],
+      "incomplete": false,
+      "query": "topic:language-server stars:>500"
+    }
+  ],
+  "started": "2026-12-21T18:19:22.195598+00:00",
+  "supplements": [
+    {
+      "repo": "tokio-rs/axum",
+      "started": "2026-12-21T18:27:55.704985+00:00"
+    }
+  ],
+  "version": 1
+}

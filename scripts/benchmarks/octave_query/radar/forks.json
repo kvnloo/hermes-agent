@@ -1,0 +1,138 @@
+{
+  "duplicates": [],
+  "errors": [],
+  "requested": [
+    "affaan-m/hermes-agent@142a444514b693605c865e200018c8a72957c8ec",
+    "7couleur/hermes-agent@d9b6dbdd0f1e89e65aa6f0c4d3282a3799d1ddc1"
+  ],
+  "rows": [
+    {
+      "ahead": 41,
+      "author": "affaan-m",
+      "behind": 68155,
+      "compare": "https://github.com/NousResearch/hermes-agent/compare/b938355219d76359b5a86d3a5622ca0b523dcf6b...142a444514b693605c865e200018c8a72957c8ec",
+      "deploy": false,
+      "files": [
+        {
+          "added_lines_seen": 22,
+          "identifiers": [],
+          "path": "agent/chat_completion_helpers.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/agent/chat_completion_helpers.py"
+        },
+        {
+          "added_lines_seen": 14,
+          "identifiers": [
+            "_first_delta_marked"
+          ],
+          "path": "agent/conversation_loop.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/agent/conversation_loop.py"
+        },
+        {
+          "added_lines_seen": 211,
+          "identifiers": [
+            "FastPathPlan",
+            "as_dict",
+            "_truthy",
+            "load_config",
+            "reset_config_cache",
+            "strip_gateway_wrappers"
+          ],
+          "path": "agent/fast_path.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/agent/fast_path.py"
+        },
+        {
+          "added_lines_seen": 192,
+          "identifiers": [
+            "_enabled",
+            "_jsonl_path",
+            "LatencyTrace",
+            "__init__",
+            "elapsed",
+            "stages"
+          ],
+          "path": "agent/latency_trace.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/agent/latency_trace.py"
+        },
+        {
+          "added_lines_seen": 14,
+          "identifiers": [],
+          "path": "agent/turn_context.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/agent/turn_context.py"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "agent/turn_finalizer.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/agent/turn_finalizer.py"
+        },
+        {
+          "added_lines_seen": 14,
+          "identifiers": [],
+          "path": "gateway/run.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/gateway/run.py"
+        },
+        {
+          "added_lines_seen": 319,
+          "identifiers": [
+            "_parse_args",
+            "_build_home",
+            "_start_mock",
+            "_import_history",
+            "_Recorder",
+            "__init__"
+          ],
+          "path": "scripts/latency_bench/bench_trivial_turn.py",
+          "signals": [],
+          "url": "https://github.com/affaan-m/hermes-agent/blob/142a444514b693605c865e200018c8a72957c8ec/scripts/latency_bench/bench_trivial_turn.py"
+        }
+      ],
+      "license": "MIT",
+      "merge_base": "a87e8831f775c949ca63c70ab6e2e83cac00fd1e",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "affaan-m/hermes-agent",
+      "review_diff": true,
+      "sha": "142a444514b693605c865e200018c8a72957c8ec",
+      "status": "diverged",
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "_first_delta_marked",
+        "FastPathPlan",
+        "as_dict",
+        "_truthy",
+        "load_config",
+        "reset_config_cache",
+        "strip_gateway_wrappers",
+        "_enabled",
+        "_jsonl_path",
+        "LatencyTrace",
+        "__init__",
+        "elapsed"
+      ],
+      "url": "https://github.com/affaan-m/hermes-agent/commit/142a444514b693605c865e200018c8a72957c8ec"
+    },
+    {
+      "ahead": 0,
+      "author": "alt-glitch",
+      "behind": 111,
+      "compare": "https://github.com/NousResearch/hermes-agent/compare/b938355219d76359b5a86d3a5622ca0b523dcf6b...d9b6dbdd0f1e89e65aa6f0c4d3282a3799d1ddc1",
+      "deploy": false,
+      "license": "NOASSERTION",
+      "merge_base": "d9b6dbdd0f1e89e65aa6f0c4d3282a3799d1ddc1",
+      "repo": "7couleur/hermes-agent",
+      "review_diff": false,
+      "sha": "d9b6dbdd0f1e89e65aa6f0c4d3282a3799d1ddc1",
+      "status": "behind",
+      "url": "https://github.com/7couleur/hermes-agent/commit/d9b6dbdd0f1e89e65aa6f0c4d3282a3799d1ddc1"
+    }
+  ],
+  "upstream": "b938355219d76359b5a86d3a5622ca0b523dcf6b",
+  "version": 1
+}

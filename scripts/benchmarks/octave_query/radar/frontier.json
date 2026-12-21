@@ -1,0 +1,2199 @@
+{
+  "cap": 24,
+  "eligible": 68,
+  "errors": [],
+  "reviews": [
+    {
+      "author": "mickqian",
+      "date": "2026-12-21T18:22:46Z",
+      "files": [
+        {
+          "added_lines_seen": 64,
+          "identifiers": [],
+          "path": "python/sglang/kernels/ops/diffusion/norm/rmsnorm_scale_shift_triton.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/864da97180a52632482515ffcb221c480c454196/python/sglang/kernels/ops/diffusion/norm/rmsnorm_scale_shift_triton.py"
+        },
+        {
+          "added_lines_seen": 49,
+          "identifiers": [
+            "_get_triton_moe_runner"
+          ],
+          "path": "python/sglang/multimodal_gen/runtime/layers/moe.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/864da97180a52632482515ffcb221c480c454196/python/sglang/multimodal_gen/runtime/layers/moe.py"
+        },
+        {
+          "added_lines_seen": 139,
+          "identifiers": [
+            "release_workspaces",
+            "_compute_joint_freqs_cis",
+            "_get_joint_freqs_cis"
+          ],
+          "path": "python/sglang/multimodal_gen/runtime/models/dits/lingbot_video_moe.py",
+          "signals": [
+            "prefix"
+          ],
+          "url": "https://github.com/sgl-project/sglang/blob/864da97180a52632482515ffcb221c480c454196/python/sglang/multimodal_gen/runtime/models/dits/lingbot_video_moe.py"
+        },
+        {
+          "added_lines_seen": 21,
+          "identifiers": [
+            "component_uses"
+          ],
+          "path": "python/sglang/multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/lingbot_video_moe/image_conditioning.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/864da97180a52632482515ffcb221c480c454196/python/sglang/multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/lingbot_video_moe/image_conditioning.py"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [
+        "prefix"
+      ],
+      "repo": "sgl-project/sglang",
+      "sha": "864da97180a52632482515ffcb221c480c454196",
+      "tags": [
+        "caching",
+        "optimize",
+        "perf",
+        "prefetch"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/sgl-project/sglang/commit/864da97180a52632482515ffcb221c480c454196"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:16:06Z",
+      "files": [
+        {
+          "added_lines_seen": 133,
+          "identifiers": [
+            "PANEL_KEY",
+            "host_type",
+            "PanelInputs",
+            "f32_bits",
+            "panel_bypass_epoch",
+            "bump_panel_bypass_epoch"
+          ],
+          "path": "packages/desktop/features/inbox/src/queue/view/mod.rs",
+          "signals": [
+            "prefix"
+          ],
+          "url": "https://github.com/anomalyco/opencode/blob/fe33a4c98e4a14214468a539be29f4b62311c67e/packages/desktop/features/inbox/src/queue/view/mod.rs"
+        }
+      ],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [
+        "prefix"
+      ],
+      "repo": "anomalyco/opencode",
+      "sha": "fe33a4c98e4a14214468a539be29f4b62311c67e",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/anomalyco/opencode/commit/fe33a4c98e4a14214468a539be29f4b62311c67e"
+    },
+    {
+      "author": "mgoin",
+      "date": "2026-12-21T18:07:40Z",
+      "files": [
+        {
+          "added_lines_seen": 6,
+          "identifiers": [],
+          "path": "vllm/parser/engine/incremental_lexer.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/586d380f9bef229b3f4dd753dcba6507c077547b/vllm/parser/engine/incremental_lexer.py"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "vllm/parser/engine/streaming_parser_engine.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/586d380f9bef229b3f4dd753dcba6507c077547b/vllm/parser/engine/streaming_parser_engine.py"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "vllm-project/vllm",
+      "sha": "586d380f9bef229b3f4dd753dcba6507c077547b",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/vllm-project/vllm/commit/586d380f9bef229b3f4dd753dcba6507c077547b"
+    },
+    {
+      "author": null,
+      "date": "2026-12-21T17:48:47Z",
+      "files": [],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "pyrefly-org/pyrefly",
+      "sha": "98dd1402b30cc60f7e6c906bfd9219b073bbb789",
+      "tags": [
+        "faster"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/pyrefly-org/pyrefly/commit/98dd1402b30cc60f7e6c906bfd9219b073bbb789"
+    },
+    {
+      "author": "slow4cyl",
+      "date": "2026-12-21T17:48:41Z",
+      "files": [
+        {
+          "added_lines_seen": 22,
+          "identifiers": [],
+          "path": "src/program/tokenizer/bpe.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/1779e79226e9e09c7b28bb34fd901cedfbc65d5c/src/program/tokenizer/bpe.cpp"
+        },
+        {
+          "added_lines_seen": 10,
+          "identifiers": [],
+          "path": "src/program/tokenizer/pretok_cased.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/1779e79226e9e09c7b28bb34fd901cedfbc65d5c/src/program/tokenizer/pretok_cased.cpp"
+        }
+      ],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "jesdga95/basalt",
+      "sha": "1779e79226e9e09c7b28bb34fd901cedfbc65d5c",
+      "tags": [
+        "reuse"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/jesdga95/basalt/commit/1779e79226e9e09c7b28bb34fd901cedfbc65d5c"
+    },
+    {
+      "author": "devin-ai-integration[bot]",
+      "date": "2026-12-21T17:44:44Z",
+      "files": [
+        {
+          "added_lines_seen": 20,
+          "identifiers": [
+            "thinkingEffort",
+            "thinkingConfig",
+            "modelThinkingEffort",
+            "endpoint",
+            "params",
+            "forwarded"
+          ],
+          "path": "packages/server/src/routes/gateway-relay.ts",
+          "signals": [],
+          "url": "https://github.com/BerriAI/moyai/blob/dee6ac405dc048808b5335331c29f44f51842ec6/packages/server/src/routes/gateway-relay.ts"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "packages/server/src/runtime/lifecycle.ts",
+          "signals": [],
+          "url": "https://github.com/BerriAI/moyai/blob/dee6ac405dc048808b5335331c29f44f51842ec6/packages/server/src/runtime/lifecycle.ts"
+        }
+      ],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "BerriAI/moyai",
+      "sha": "dee6ac405dc048808b5335331c29f44f51842ec6",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "thinkingEffort",
+        "thinkingConfig",
+        "modelThinkingEffort",
+        "endpoint",
+        "params",
+        "forwarded"
+      ],
+      "url": "https://github.com/BerriAI/moyai/commit/dee6ac405dc048808b5335331c29f44f51842ec6"
+    },
+    {
+      "author": "ghgoodreau",
+      "date": "2026-12-21T17:44:00Z",
+      "files": [
+        {
+          "added_lines_seen": 23,
+          "identifiers": [
+            "ChatBar",
+            "element"
+          ],
+          "path": "apps/desktop/src/app/chat/composer/index.tsx",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/app/chat/composer/index.tsx"
+        },
+        {
+          "added_lines_seen": 16,
+          "identifiers": [],
+          "path": "apps/desktop/src/app/chat/composer/portal/portal-composer.tsx",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/app/chat/composer/portal/portal-composer.tsx"
+        },
+        {
+          "added_lines_seen": 22,
+          "identifiers": [
+            "PortalCyclingPlaceholderProps",
+            "PortalCyclingPlaceholder",
+            "placeholder"
+          ],
+          "path": "apps/desktop/src/app/chat/composer/portal/portal-placeholder.tsx",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/app/chat/composer/portal/portal-placeholder.tsx"
+        },
+        {
+          "added_lines_seen": 5,
+          "identifiers": [
+            "StatusTray",
+            "StatusTrayCard"
+          ],
+          "path": "apps/desktop/src/app/chat/composer/status-stack/index.tsx",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/app/chat/composer/status-stack/index.tsx"
+        },
+        {
+          "added_lines_seen": 17,
+          "identifiers": [],
+          "path": "apps/desktop/src/app/chat/connection-status.ts",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/app/chat/connection-status.ts"
+        },
+        {
+          "added_lines_seen": 6,
+          "identifiers": [
+            "historyPage",
+            "revealOlder"
+          ],
+          "path": "apps/desktop/src/app/chat/index.tsx",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/app/chat/index.tsx"
+        },
+        {
+          "added_lines_seen": 38,
+          "identifiers": [
+            "focusCooldownMs",
+            "viewed",
+            "runOnInterval",
+            "runOnReturn"
+          ],
+          "path": "apps/desktop/src/app/contrib/hooks/use-background-sync.ts",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/app/contrib/hooks/use-background-sync.ts"
+        },
+        {
+          "added_lines_seen": 36,
+          "identifiers": [
+            "DISK_POLL_MS",
+            "retireFallbackPoll",
+            "runFallbackPoll",
+            "onWindowReturn",
+            "timer"
+          ],
+          "path": "apps/desktop/src/contrib/runtime-loader.ts",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/contrib/runtime-loader.ts"
+        },
+        {
+          "added_lines_seen": 51,
+          "identifiers": [
+            "sameCronValue",
+            "prevKeys",
+            "nextKeys",
+            "previous",
+            "unchanged"
+          ],
+          "path": "apps/desktop/src/store/cron.ts",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/store/cron.ts"
+        },
+        {
+          "added_lines_seen": 62,
+          "identifiers": [
+            "sameProfileList",
+            "incoming",
+            "sameUnfinishedDeletes",
+            "byConnection",
+            "deletesByConnection"
+          ],
+          "path": "apps/desktop/src/store/profile.ts",
+          "signals": [],
+          "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/apps/desktop/src/store/profile.ts"
+        }
+      ],
+      "license": "NOASSERTION",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "NousResearch/hermes-agent",
+      "sha": "b938355219d76359b5a86d3a5622ca0b523dcf6b",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "ChatBar",
+        "element",
+        "PortalCyclingPlaceholderProps",
+        "PortalCyclingPlaceholder",
+        "placeholder",
+        "StatusTray",
+        "StatusTrayCard",
+        "historyPage",
+        "revealOlder",
+        "focusCooldownMs",
+        "viewed",
+        "runOnInterval"
+      ],
+      "url": "https://github.com/NousResearch/hermes-agent/commit/b938355219d76359b5a86d3a5622ca0b523dcf6b"
+    },
+    {
+      "author": "wenshao",
+      "date": "2026-12-21T17:36:38Z",
+      "files": [
+        {
+          "added_lines_seen": 38,
+          "identifiers": [
+            "managedToolsetTreeShakePlugin"
+          ],
+          "path": "esbuild.config.js",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/esbuild.config.js"
+        },
+        {
+          "added_lines_seen": 297,
+          "identifiers": [
+            "ManagedToolSet",
+            "ManagedHookExecutorHandle",
+            "ManagedMcpExecutorHandle",
+            "ToolSetCacheModule",
+            "ExtensionSetupModule",
+            "McpRuntimeModule"
+          ],
+          "path": "packages/cli/src/serve/managed-context-worker.ts",
+          "signals": [
+            "parallel"
+          ],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-context-worker.ts"
+        },
+        {
+          "added_lines_seen": 5,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-csi-envelope.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-csi-envelope.ts"
+        },
+        {
+          "added_lines_seen": 5,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-csi-worker.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-csi-worker.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-extension-command-runtime.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-extension-command-runtime.ts"
+        },
+        {
+          "added_lines_seen": 664,
+          "identifiers": [
+            "CompiledManagedPackage",
+            "ManagedPackageContributions",
+            "ManagedContextBinding",
+            "ManagedExtensionToolSetBuilder",
+            "ManagedExtensionSetupParams",
+            "createManagedExtensionProcessOwners"
+          ],
+          "path": "packages/cli/src/serve/managed-extension-context-setup.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-extension-context-setup.ts"
+        },
+        {
+          "added_lines_seen": 12,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-extension-runtime.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-extension-runtime.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-external-publication.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-external-publication.ts"
+        },
+        {
+          "added_lines_seen": 11,
+          "identifiers": [
+            "ManagedHookError"
+          ],
+          "path": "packages/cli/src/serve/managed-hook-control.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-hook-control.ts"
+        },
+        {
+          "added_lines_seen": 144,
+          "identifiers": [
+            "ManagedRuntimeRequestIdentity",
+            "ManagedHookExecutorHandle",
+            "ManagedHookRouteTarget",
+            "LazyManagedHookController",
+            "createLazyManagedHookRuntime",
+            "controller"
+          ],
+          "path": "packages/cli/src/serve/managed-hook-lazy.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-hook-lazy.ts"
+        },
+        {
+          "added_lines_seen": 5,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-hook-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-hook-routes.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-hook-runtime.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-hook-runtime.ts"
+        },
+        {
+          "added_lines_seen": 151,
+          "identifiers": [
+            "ManagedLazyDrainInspection",
+            "ManagedLazyRuntime",
+            "LazyRuntimeController",
+            "createLazyRuntimeController",
+            "pendingSessionLoads",
+            "trackPendingStart"
+          ],
+          "path": "packages/cli/src/serve/managed-lazy-runtime-controller.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-lazy-runtime-controller.ts"
+        },
+        {
+          "added_lines_seen": 130,
+          "identifiers": [
+            "ManagedMcpError",
+            "identifier",
+            "object",
+            "closed",
+            "positive",
+            "strings"
+          ],
+          "path": "packages/cli/src/serve/managed-mcp-control.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-mcp-control.ts"
+        },
+        {
+          "added_lines_seen": 303,
+          "identifiers": [
+            "ManagedRuntimeRequestIdentity",
+            "ManagedMcpExecutorHandle",
+            "ManagedMcpRouteTarget",
+            "LazyManagedMcpController",
+            "createLazyManagedMcpRuntime",
+            "activeFileHistories"
+          ],
+          "path": "packages/cli/src/serve/managed-mcp-lazy.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-mcp-lazy.ts"
+        },
+        {
+          "added_lines_seen": 11,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-mcp-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-mcp-routes.ts"
+        },
+        {
+          "added_lines_seen": 5,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-mcp-runtime.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-mcp-runtime.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-monitor-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-monitor-routes.ts"
+        },
+        {
+          "added_lines_seen": 66,
+          "identifiers": [
+            "parseProcStatPgrp",
+            "openParen",
+            "closeParen",
+            "fields",
+            "rawPgrp",
+            "ReadCurrentProcessGroupIdOptions"
+          ],
+          "path": "packages/cli/src/serve/managed-process-group.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-process-group.ts"
+        },
+        {
+          "added_lines_seen": 119,
+          "identifiers": [
+            "contextCapturePublisher",
+            "transport",
+            "preloadedContextDeps",
+            "removeSignalListeners"
+          ],
+          "path": "packages/cli/src/serve/managed-runtime-attestation-worker.ts",
+          "signals": [
+            "parallel"
+          ],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-attestation-worker.ts"
+        },
+        {
+          "added_lines_seen": 153,
+          "identifiers": [
+            "ManagedRuntimeRequestIdentity",
+            "ProviderWorkerModule",
+            "LoadedProviderWorker",
+            "PROVIDER_SESSION_ID",
+            "providerAcquireSessionId",
+            "operation"
+          ],
+          "path": "packages/cli/src/serve/managed-runtime-provider-lazy.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-provider-lazy.ts"
+        },
+        {
+          "added_lines_seen": 13,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-runtime-provider-protocol.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-provider-protocol.ts"
+        },
+        {
+          "added_lines_seen": 108,
+          "identifiers": [
+            "handleManagedRuntimeProviderRequest",
+            "request",
+            "controlResult",
+            "limit",
+            "envelopeOverhead",
+            "result"
+          ],
+          "path": "packages/cli/src/serve/managed-runtime-provider-worker.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-provider-worker.ts"
+        },
+        {
+          "added_lines_seen": 258,
+          "identifiers": [
+            "MANAGED_CSI_ATTEST_PATH",
+            "MANAGED_CSI_DRAIN_PATH",
+            "MANAGED_CSI_ACK_PATH",
+            "MANAGED_CSI_ATTEST_ROUTE",
+            "MANAGED_CSI_DRAIN_ROUTE",
+            "MANAGED_CSI_ACK_ROUTE"
+          ],
+          "path": "packages/cli/src/serve/managed-runtime-route-definitions.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-route-definitions.ts"
+        },
+        {
+          "added_lines_seen": 13,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-runtime-ssh-worker.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-ssh-worker.ts"
+        },
+        {
+          "added_lines_seen": 191,
+          "identifiers": [
+            "ReadFileTool",
+            "WriteFileTool",
+            "EditTool",
+            "GlobTool",
+            "WebFetchTool",
+            "ShellTool"
+          ],
+          "path": "packages/cli/src/serve/managed-runtime-tool-executor.ts",
+          "signals": [
+            "parallel"
+          ],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-tool-executor.ts"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-runtime-tool-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-tool-routes.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-runtime-tool-v4-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-tool-v4-routes.ts"
+        },
+        {
+          "added_lines_seen": 509,
+          "identifiers": [
+            "DEFAULT_GIT_CO_AUTHOR",
+            "DEFAULT_FILE_FILTERING",
+            "DEFAULT_SHELL_EXECUTION_CONFIG",
+            "EMPTY_INPUT_MODALITIES",
+            "EMPTY_MEMORY_MANAGER",
+            "EMPTY_DISABLED_TOOLS"
+          ],
+          "path": "packages/cli/src/serve/managed-runtime-toolset.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-toolset.ts"
+        },
+        {
+          "added_lines_seen": 11,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-runtime-worker-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-runtime-worker-routes.ts"
+        },
+        {
+          "added_lines_seen": 10,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-shell-publisher.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-shell-publisher.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-shell-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-shell-routes.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-terminal-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-terminal-routes.ts"
+        },
+        {
+          "added_lines_seen": 8,
+          "identifiers": [
+            "built"
+          ],
+          "path": "packages/cli/src/serve/managed-tool-set-cache.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-tool-set-cache.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/managed-user-shell-routes.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/managed-user-shell-routes.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/cli/src/serve/remote-shell-result-publication.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/cli/src/serve/remote-shell-result-publication.ts"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "packages/core/src/tools/edit.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/core/src/tools/edit.ts"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "packages/core/src/tools/glob.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/core/src/tools/glob.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "packages/core/src/tools/shell.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/core/src/tools/shell.ts"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "packages/core/src/tools/write-file.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/core/src/tools/write-file.ts"
+        },
+        {
+          "added_lines_seen": 244,
+          "identifiers": [
+            "MANAGED_RUNTIME_WORKER_ROOT",
+            "MANAGED_WORKER_TOOLSET_ROOT",
+            "CORE_BARREL_INPUT",
+            "CORE_CONFIG_INPUT",
+            "FORBIDDEN_MANAGED_WORKER_SOURCE_INPUTS",
+            "FORBIDDEN_MANAGED_WORKER_PACKAGES"
+          ],
+          "path": "scripts/check-serve-fast-path-bundle.js",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/scripts/check-serve-fast-path-bundle.js"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": true,
+      "recipe_leads": [
+        "parallel"
+      ],
+      "repo": "QwenLM/qwen-code",
+      "sha": "ceedddaaa4d65ed680a5dd21b4416e813de09875",
+      "tags": [
+        "lazy",
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/QwenLM/qwen-code/commit/ceedddaaa4d65ed680a5dd21b4416e813de09875"
+    },
+    {
+      "author": "open-design-crew[bot]",
+      "date": "2026-12-21T17:35:51Z",
+      "files": [
+        {
+          "added_lines_seen": 42,
+          "identifiers": [
+            "nodeTypes",
+            "workflowStages",
+            "failureReason",
+            "scultaFailure",
+            "stage",
+            "workflowFailure"
+          ],
+          "path": "server/failure-diagnostics.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/failure-diagnostics.ts"
+        },
+        {
+          "added_lines_seen": 9,
+          "identifiers": [
+            "Start"
+          ],
+          "path": "server/generation-tracking.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/generation-tracking.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "server/index.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/index.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "server/mcp/tools.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/mcp/tools.ts"
+        },
+        {
+          "added_lines_seen": 12,
+          "identifiers": [],
+          "path": "server/media/sculta.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/media/sculta.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "server/providers/h3-tela.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/providers/h3-tela.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [
+            "LocalFailure"
+          ],
+          "path": "server/providers/local-diagnostics.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/providers/local-diagnostics.ts"
+        },
+        {
+          "added_lines_seen": 97,
+          "identifiers": [
+            "Source",
+            "LocalImageError",
+            "unavailableLocalImage",
+            "localImageFetch",
+            "status",
+            "probeMetadata"
+          ],
+          "path": "server/providers/local-image.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/providers/local-image.ts"
+        },
+        {
+          "added_lines_seen": 3,
+          "identifiers": [],
+          "path": "server/providers/local-video-models.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/providers/local-video-models.ts"
+        },
+        {
+          "added_lines_seen": 22,
+          "identifiers": [
+            "headers",
+            "request",
+            "promptRes",
+            "histRes",
+            "preflightLocalImage",
+            "engine"
+          ],
+          "path": "server/providers/local-video.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/providers/local-video.ts"
+        },
+        {
+          "added_lines_seen": 3,
+          "identifiers": [],
+          "path": "server/providers/provider-support.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/providers/provider-support.ts"
+        },
+        {
+          "added_lines_seen": 27,
+          "identifiers": [
+            "selected",
+            "localImage",
+            "paths",
+            "probe"
+          ],
+          "path": "server/providers/store.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/providers/store.ts"
+        },
+        {
+          "added_lines_seen": 4,
+          "identifiers": [],
+          "path": "server/tracking-inputs.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/tracking-inputs.ts"
+        },
+        {
+          "added_lines_seen": 4,
+          "identifiers": [
+            "TurnFinished",
+            "ToolCallFinished",
+            "GenerationFinished",
+            "ExportFinished",
+            "WorkCreated",
+            "WorkflowRunFinished"
+          ],
+          "path": "server/tracking.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/tracking.ts"
+        },
+        {
+          "added_lines_seen": 25,
+          "identifiers": [
+            "workflowTracking",
+            "Failure",
+            "trace",
+            "detail"
+          ],
+          "path": "server/workflows/executor.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/workflows/executor.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "server/workflows/http-jobs.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/server/workflows/http-jobs.ts"
+        },
+        {
+          "added_lines_seen": 3,
+          "identifiers": [],
+          "path": "shared/tracking-error.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/shared/tracking-error.ts"
+        },
+        {
+          "added_lines_seen": 3,
+          "identifiers": [],
+          "path": "web/src/components/canvas/nodes/NodeFrame.tsx",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/web/src/components/canvas/nodes/NodeFrame.tsx"
+        },
+        {
+          "added_lines_seen": 12,
+          "identifiers": [
+            "localImageMessage"
+          ],
+          "path": "web/src/i18n/local-image.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/web/src/i18n/local-image.ts"
+        },
+        {
+          "added_lines_seen": 15,
+          "identifiers": [
+            "summary",
+            "localizeWorkflowSummary"
+          ],
+          "path": "web/src/i18n/workflow-failure.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/web/src/i18n/workflow-failure.ts"
+        },
+        {
+          "added_lines_seen": 4,
+          "identifiers": [
+            "clearedCanvas"
+          ],
+          "path": "web/src/store/workflowActions.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/web/src/store/workflowActions.ts"
+        },
+        {
+          "added_lines_seen": 4,
+          "identifiers": [
+            "weights"
+          ],
+          "path": "web/src/utils/errorDisplay.ts",
+          "signals": [],
+          "url": "https://github.com/nexu-io/opentv/blob/f41d04d71e5a06fb6f5c193ae249dfd560f7c908/web/src/utils/errorDisplay.ts"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "nexu-io/opentv",
+      "sha": "f41d04d71e5a06fb6f5c193ae249dfd560f7c908",
+      "tags": [
+        "batch"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "nodeTypes",
+        "workflowStages",
+        "failureReason",
+        "scultaFailure",
+        "stage",
+        "workflowFailure",
+        "Start",
+        "LocalFailure",
+        "Source",
+        "LocalImageError",
+        "unavailableLocalImage",
+        "localImageFetch"
+      ],
+      "url": "https://github.com/nexu-io/opentv/commit/f41d04d71e5a06fb6f5c193ae249dfd560f7c908"
+    },
+    {
+      "author": "gusye1234",
+      "date": "2026-12-21T17:15:14Z",
+      "files": [
+        {
+          "added_lines_seen": 28,
+          "identifiers": [
+            "ChannelRouteReadyEffects",
+            "currentChannelId",
+            "clientReady",
+            "readyWithoutChannelMatch"
+          ],
+          "path": "src/web/src/components/community/channels/channel-route.tsx",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/channels/channel-route.tsx"
+        },
+        {
+          "added_lines_seen": 4,
+          "identifiers": [],
+          "path": "src/web/src/components/community/shell/inbox/community-inbox-popover.tsx",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/inbox/community-inbox-popover.tsx"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "src/web/src/components/community/shell/inbox/inbox-marked-tab.tsx",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/inbox/inbox-marked-tab.tsx"
+        },
+        {
+          "added_lines_seen": 21,
+          "identifiers": [
+            "targetEpoch"
+          ],
+          "path": "src/web/src/components/community/shell/inbox/use-shell-inbox-controller.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/inbox/use-shell-inbox-controller.ts"
+        },
+        {
+          "added_lines_seen": 8,
+          "identifiers": [
+            "noopRailSubscribe",
+            "useCommunityRailHrefs"
+          ],
+          "path": "src/web/src/components/community/shell/rail/use-community-rail-hrefs.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/rail/use-community-rail-hrefs.ts"
+        },
+        {
+          "added_lines_seen": 3,
+          "identifiers": [],
+          "path": "src/web/src/components/community/shell/rail/use-shell-rail-controller.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/rail/use-shell-rail-controller.ts"
+        },
+        {
+          "added_lines_seen": 32,
+          "identifiers": [
+            "RefObject",
+            "EMPTY_RAIL_SERVERS",
+            "ShellServerRail",
+            "hasServers",
+            "liveHrefs"
+          ],
+          "path": "src/web/src/components/community/shell/shell-frame-view.tsx",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/shell-frame-view.tsx"
+        },
+        {
+          "added_lines_seen": 9,
+          "identifiers": [
+            "goBackMobileRef",
+            "stableGoBackMobile"
+          ],
+          "path": "src/web/src/components/community/shell/shell-frame.tsx",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/shell-frame.tsx"
+        },
+        {
+          "added_lines_seen": 17,
+          "identifiers": [
+            "publishedHrefRef"
+          ],
+          "path": "src/web/src/components/community/shell/use-community-navigation-controller.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/components/community/shell/use-community-navigation-controller.ts"
+        },
+        {
+          "added_lines_seen": 7,
+          "identifiers": [
+            "scrollRootAtom",
+            "setScrollRootEl"
+          ],
+          "path": "src/web/src/hooks/community/use-channel-message-feed.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-channel-message-feed.ts"
+        },
+        {
+          "added_lines_seen": 10,
+          "identifiers": [
+            "pinsQueryOptions"
+          ],
+          "path": "src/web/src/hooks/community/use-channel-panels.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-channel-panels.ts"
+        },
+        {
+          "added_lines_seen": 11,
+          "identifiers": [
+            "channelPermissionsQueryOptions"
+          ],
+          "path": "src/web/src/hooks/community/use-channel-posters.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-channel-posters.ts"
+        },
+        {
+          "added_lines_seen": 142,
+          "identifiers": [
+            "PendingAfterPaint",
+            "matchesExpectedRoute",
+            "liveHref",
+            "scheduleAfterNextPaint",
+            "rafId",
+            "afterPaintRef"
+          ],
+          "path": "src/web/src/hooks/community/use-deferred-post-paint-jump.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-deferred-post-paint-jump.ts"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [
+            "inboxDestinationMatches",
+            "destinationMatches"
+          ],
+          "path": "src/web/src/hooks/community/use-inbox-auto-collapse.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-inbox-auto-collapse.ts"
+        },
+        {
+          "added_lines_seen": 25,
+          "identifiers": [
+            "channelRow",
+            "isForum",
+            "isThread",
+            "resolvedParentChannelId",
+            "permChannelId"
+          ],
+          "path": "src/web/src/hooks/community/use-inbox-warmup.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-inbox-warmup.ts"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "src/web/src/hooks/community/use-message.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-message.ts"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "src/web/src/hooks/community/use-notification-settings.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-notification-settings.ts"
+        },
+        {
+          "added_lines_seen": 73,
+          "identifiers": [
+            "ScrollRootElSource",
+            "isScrollRootAtom",
+            "resolveScrollRootEl",
+            "scrollRootEl",
+            "attach",
+            "syncAttachedRoot"
+          ],
+          "path": "src/web/src/hooks/community/use-read-observer.ts",
+          "signals": [],
+          "url": "https://github.com/alookai/alook/blob/8ac77f6af7dddd70536dbd3fe4557640c87c40c4/src/web/src/hooks/community/use-read-observer.ts"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "alookai/alook",
+      "sha": "8ac77f6af7dddd70536dbd3fe4557640c87c40c4",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "ChannelRouteReadyEffects",
+        "currentChannelId",
+        "clientReady",
+        "readyWithoutChannelMatch",
+        "targetEpoch",
+        "noopRailSubscribe",
+        "useCommunityRailHrefs",
+        "RefObject",
+        "EMPTY_RAIL_SERVERS",
+        "ShellServerRail",
+        "hasServers",
+        "liveHrefs"
+      ],
+      "url": "https://github.com/alookai/alook/commit/8ac77f6af7dddd70536dbd3fe4557640c87c40c4"
+    },
+    {
+      "author": "dylan-hurd-oai",
+      "date": "2026-12-21T16:11:33Z",
+      "files": [
+        {
+          "added_lines_seen": 25,
+          "identifiers": [
+            "powershell_version_command",
+            "parse_powershell_version"
+          ],
+          "path": "codex-rs/core/src/context/world_state/environment.rs",
+          "signals": [],
+          "url": "https://github.com/openai/codex/blob/99a7f861ceaaee6a99556f06452afe9788095be0/codex-rs/core/src/context/world_state/environment.rs"
+        },
+        {
+          "added_lines_seen": 18,
+          "identifiers": [],
+          "path": "codex-rs/exec-server/src/client.rs",
+          "signals": [],
+          "url": "https://github.com/openai/codex/blob/99a7f861ceaaee6a99556f06452afe9788095be0/codex-rs/exec-server/src/client.rs"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "openai/codex",
+      "sha": "99a7f861ceaaee6a99556f06452afe9788095be0",
+      "tags": [
+        "startup"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "powershell_version_command",
+        "parse_powershell_version"
+      ],
+      "url": "https://github.com/openai/codex/commit/99a7f861ceaaee6a99556f06452afe9788095be0"
+    },
+    {
+      "author": "Zorro-Zhang",
+      "date": "2026-12-21T15:16:59Z",
+      "files": [
+        {
+          "added_lines_seen": 52,
+          "identifiers": [
+            "utils"
+          ],
+          "path": "src/cpp/server/model_manager.cpp",
+          "signals": [],
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37/src/cpp/server/model_manager.cpp"
+        },
+        {
+          "added_lines_seen": 3,
+          "identifiers": [],
+          "path": "src/cpp/server/models/ingest.cpp",
+          "signals": [],
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37/src/cpp/server/models/ingest.cpp"
+        },
+        {
+          "added_lines_seen": 45,
+          "identifiers": [
+            "ModelArtifactStore",
+            "ModelInfo",
+            "backends"
+          ],
+          "path": "src/cpp/server/models/store.cpp",
+          "signals": [],
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37/src/cpp/server/models/store.cpp"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "src/cpp/server/routes/lemonade/load/load.cpp",
+          "signals": [],
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37/src/cpp/server/routes/lemonade/load/load.cpp"
+        },
+        {
+          "added_lines_seen": 2,
+          "identifiers": [],
+          "path": "src/cpp/server/services/model_loader.cpp",
+          "signals": [],
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37/src/cpp/server/services/model_loader.cpp"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "lemonade-sdk/lemonade",
+      "sha": "a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37",
+      "tags": [
+        "reuse"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "utils",
+        "ModelArtifactStore",
+        "ModelInfo",
+        "backends"
+      ],
+      "url": "https://github.com/lemonade-sdk/lemonade/commit/a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37"
+    },
+    {
+      "author": "doctorjei",
+      "date": "2026-12-21T13:59:27Z",
+      "files": [
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "src/families/qwen/qwen4exp_engine/engine.cpp",
+          "signals": [],
+          "url": "https://github.com/gufo-org/gufo/blob/0c046e351274306893666fca356975f1755c9e27/src/families/qwen/qwen4exp_engine/engine.cpp"
+        },
+        {
+          "added_lines_seen": 10,
+          "identifiers": [
+            "distributed"
+          ],
+          "path": "src/families/qwen/qwen4exp_engine/rocm/device_model.cpp",
+          "signals": [],
+          "url": "https://github.com/gufo-org/gufo/blob/0c046e351274306893666fca356975f1755c9e27/src/families/qwen/qwen4exp_engine/rocm/device_model.cpp"
+        }
+      ],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "gufo-org/gufo",
+      "sha": "0c046e351274306893666fca356975f1755c9e27",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "distributed"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/0c046e351274306893666fca356975f1755c9e27"
+    },
+    {
+      "author": "wo1fs-1fx",
+      "date": "2026-12-21T10:45:37Z",
+      "files": [
+        {
+          "added_lines_seen": 359,
+          "identifiers": [
+            "sample",
+            "double",
+            "arena_span",
+            "size_t",
+            "populate_pool",
+            "uint64_t"
+          ],
+          "path": "engine/ggml/src/ggml-ssd/platform/memory.cpp",
+          "signals": [],
+          "url": "https://github.com/wici-ai/inferssd/blob/b17954a1bf780114d29475141c3989f775e6aac0/engine/ggml/src/ggml-ssd/platform/memory.cpp"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "wici-ai/inferssd",
+      "sha": "b17954a1bf780114d29475141c3989f775e6aac0",
+      "tags": [
+        "cache"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "sample",
+        "double",
+        "arena_span",
+        "size_t",
+        "populate_pool",
+        "uint64_t"
+      ],
+      "url": "https://github.com/wici-ai/inferssd/commit/b17954a1bf780114d29475141c3989f775e6aac0"
+    },
+    {
+      "author": "yangwang201911",
+      "date": "2026-12-21T01:40:30Z",
+      "files": [
+        {
+          "added_lines_seen": 28,
+          "identifiers": [],
+          "path": "src/plugins/auto/src/auto_compiled_model.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/auto_compiled_model.cpp"
+        },
+        {
+          "added_lines_seen": 320,
+          "identifiers": [
+            "ModelInstanceKey",
+            "DeviceName"
+          ],
+          "path": "src/plugins/auto/src/auto_schedule.cpp",
+          "signals": [
+            "connect"
+          ],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/auto_schedule.cpp"
+        },
+        {
+          "added_lines_seen": 98,
+          "identifiers": [
+            "DeviceInformation",
+            "noexcept"
+          ],
+          "path": "src/plugins/auto/src/cache_manager.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/cache_manager.cpp"
+        },
+        {
+          "added_lines_seen": 83,
+          "identifiers": [
+            "DeviceName",
+            "noexcept"
+          ],
+          "path": "src/plugins/auto/src/compile_service.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/compile_service.cpp"
+        },
+        {
+          "added_lines_seen": 7,
+          "identifiers": [],
+          "path": "src/plugins/auto/src/compiled_model.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/compiled_model.cpp"
+        },
+        {
+          "added_lines_seen": 11,
+          "identifiers": [],
+          "path": "src/plugins/auto/src/cumulative_compiled_model.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/cumulative_compiled_model.cpp"
+        },
+        {
+          "added_lines_seen": 59,
+          "identifiers": [
+            "ModelInstanceKey"
+          ],
+          "path": "src/plugins/auto/src/cumulative_schedule.cpp",
+          "signals": [
+            "connect"
+          ],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/cumulative_schedule.cpp"
+        },
+        {
+          "added_lines_seen": 341,
+          "identifiers": [
+            "SoCompiledModel",
+            "WorkerSetup",
+            "WorkerInferRequest",
+            "ModelInstanceKey",
+            "DeviceName"
+          ],
+          "path": "src/plugins/auto/src/device_execution_context.cpp",
+          "signals": [
+            "connect"
+          ],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/device_execution_context.cpp"
+        },
+        {
+          "added_lines_seen": 77,
+          "identifiers": [
+            "ModelInstanceKey",
+            "Resolver",
+            "Snapshot",
+            "InstanceRegistry"
+          ],
+          "path": "src/plugins/auto/src/instance_registry.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/instance_registry.cpp"
+        },
+        {
+          "added_lines_seen": 117,
+          "identifiers": [
+            "DeviceName",
+            "DeviceInformation"
+          ],
+          "path": "src/plugins/auto/src/plugin.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/plugin.cpp"
+        },
+        {
+          "added_lines_seen": 141,
+          "identifiers": [
+            "SoCompiledModel",
+            "ModelInstanceKey",
+            "CompileRequest"
+          ],
+          "path": "src/plugins/auto/src/schedule.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/schedule.cpp"
+        },
+        {
+          "added_lines_seen": 34,
+          "identifiers": [
+            "DeviceName"
+          ],
+          "path": "src/plugins/auto/src/schedule_policies.cpp",
+          "signals": [],
+          "url": "https://github.com/openvinotoolkit/openvino/blob/28dfd7113d520f569415d983685066168a4396e1/src/plugins/auto/src/schedule_policies.cpp"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [
+        "connect"
+      ],
+      "repo": "openvinotoolkit/openvino",
+      "sha": "28dfd7113d520f569415d983685066168a4396e1",
+      "tags": [
+        "caching"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/openvinotoolkit/openvino/commit/28dfd7113d520f569415d983685066168a4396e1"
+    },
+    {
+      "author": "DavidAPierce",
+      "date": "2026-12-16T21:23:29Z",
+      "files": [
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "eslint.config.js",
+          "signals": [],
+          "url": "https://github.com/google-gemini/gemini-cli/blob/5285d2acf79d5c68508dbd81d00173e0e87a3c5c/eslint.config.js"
+        },
+        {
+          "added_lines_seen": 4,
+          "identifiers": [],
+          "path": "scripts/lint.js",
+          "signals": [],
+          "url": "https://github.com/google-gemini/gemini-cli/blob/5285d2acf79d5c68508dbd81d00173e0e87a3c5c/scripts/lint.js"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "google-gemini/gemini-cli",
+      "sha": "5285d2acf79d5c68508dbd81d00173e0e87a3c5c",
+      "tags": [
+        "cache"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/google-gemini/gemini-cli/commit/5285d2acf79d5c68508dbd81d00173e0e87a3c5c"
+    },
+    {
+      "author": "saoudrizwan",
+      "date": "2026-12-08T15:34:24Z",
+      "files": [
+        {
+          "added_lines_seen": 5,
+          "identifiers": [],
+          "path": "sdk/packages/llms/src/providers/routing/bedrock-cache-point.ts",
+          "signals": [],
+          "url": "https://github.com/cline/cline/blob/75adcab4a285887c56c493a99cd2461eec07226e/sdk/packages/llms/src/providers/routing/bedrock-cache-point.ts"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "cline/cline",
+      "sha": "75adcab4a285887c56c493a99cd2461eec07226e",
+      "tags": [
+        "cache"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/cline/cline/commit/75adcab4a285887c56c493a99cd2461eec07226e"
+    },
+    {
+      "author": "mickqian",
+      "date": "2026-12-21T16:55:45Z",
+      "files": [
+        {
+          "added_lines_seen": 6,
+          "identifiers": [],
+          "path": "python/sglang/multimodal_gen/envs.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/envs.py"
+        },
+        {
+          "added_lines_seen": 867,
+          "identifiers": [
+            "pipeline_head_group_routing",
+            "effective_routing_heads",
+            "track_transient_fallback",
+            "mark_transient_fallback",
+            "is_cuda_graph_capture_active",
+            "prefers_flashinfer_cute_dsl_on_sm100"
+          ],
+          "path": "python/sglang/multimodal_gen/runtime/layers/attention/backends/flashinfer_cute_dsl.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/runtime/layers/attention/backends/flashinfer_cute_dsl.py"
+        },
+        {
+          "added_lines_seen": 379,
+          "identifiers": [
+            "_prefers_fa4_on_sm103_shape",
+            "_flashinfer_plan_key",
+            "_is_transient_allocation_error",
+            "_use_cudnn_sdpa_for_shape",
+            "_quality_allows_lossless",
+            "_build_sm100_flashinfer_cute_dsl_impl"
+          ],
+          "path": "python/sglang/multimodal_gen/runtime/layers/attention/backends/sdpa.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/runtime/layers/attention/backends/sdpa.py"
+        },
+        {
+          "added_lines_seen": 193,
+          "identifiers": [
+            "get_pipeline_routing_decision",
+            "reconcile_transient_verification_mismatch",
+            "attend",
+            "attend_into"
+          ],
+          "path": "python/sglang/multimodal_gen/runtime/layers/attention/layer.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/runtime/layers/attention/layer.py"
+        },
+        {
+          "added_lines_seen": 5,
+          "identifiers": [],
+          "path": "python/sglang/multimodal_gen/runtime/managers/memory_managers/memory_occupation_controller.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/runtime/managers/memory_managers/memory_occupation_controller.py"
+        },
+        {
+          "added_lines_seen": 113,
+          "identifiers": [],
+          "path": "python/sglang/multimodal_gen/runtime/models/dits/minimax_h3.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/runtime/models/dits/minimax_h3.py"
+        },
+        {
+          "added_lines_seen": 49,
+          "identifiers": [
+            "_FlashInferCuteDSLBackendResolver",
+            "resolve"
+          ],
+          "path": "python/sglang/multimodal_gen/runtime/platforms/cuda.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/runtime/platforms/cuda.py"
+        },
+        {
+          "added_lines_seen": 1,
+          "identifiers": [],
+          "path": "python/sglang/multimodal_gen/runtime/platforms/interface.py",
+          "signals": [],
+          "url": "https://github.com/sgl-project/sglang/blob/9ed41a9605e56c33736c410c3693967162b3defd/python/sglang/multimodal_gen/runtime/platforms/interface.py"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "sgl-project/sglang",
+      "sha": "9ed41a9605e56c33736c410c3693967162b3defd",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "pipeline_head_group_routing",
+        "effective_routing_heads",
+        "track_transient_fallback",
+        "mark_transient_fallback",
+        "is_cuda_graph_capture_active",
+        "prefers_flashinfer_cute_dsl_on_sm100",
+        "_prefers_fa4_on_sm103_shape",
+        "_flashinfer_plan_key",
+        "_is_transient_allocation_error",
+        "_use_cudnn_sdpa_for_shape",
+        "_quality_allows_lossless",
+        "_build_sm100_flashinfer_cute_dsl_impl"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/9ed41a9605e56c33736c410c3693967162b3defd"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:14:57Z",
+      "files": [
+        {
+          "added_lines_seen": 56,
+          "identifiers": [
+            "WakeSlot",
+            "wait_slot",
+            "await_abortable"
+          ],
+          "path": "packages/desktop/crates/opencode-kit/src/client/mcp/web.rs",
+          "signals": [],
+          "url": "https://github.com/anomalyco/opencode/blob/8c4e95175cbc8ee236c09b2d0d183bebe68927af/packages/desktop/crates/opencode-kit/src/client/mcp/web.rs"
+        },
+        {
+          "added_lines_seen": 36,
+          "identifiers": [
+            "with_mentions_boxed",
+            "matching_in_dir"
+          ],
+          "path": "packages/desktop/crates/opencode-kit/src/client/mentions.rs",
+          "signals": [],
+          "url": "https://github.com/anomalyco/opencode/blob/8c4e95175cbc8ee236c09b2d0d183bebe68927af/packages/desktop/crates/opencode-kit/src/client/mentions.rs"
+        },
+        {
+          "added_lines_seen": 42,
+          "identifiers": [
+            "InfoKey",
+            "InfoOutcome",
+            "ProbeFreshOutcome",
+            "InfoAttempt",
+            "ClearAbort",
+            "InfoLookup"
+          ],
+          "path": "packages/desktop/crates/opencode-kit/src/client/web.rs",
+          "signals": [],
+          "url": "https://github.com/anomalyco/opencode/blob/8c4e95175cbc8ee236c09b2d0d183bebe68927af/packages/desktop/crates/opencode-kit/src/client/web.rs"
+        }
+      ],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "anomalyco/opencode",
+      "sha": "8c4e95175cbc8ee236c09b2d0d183bebe68927af",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "WakeSlot",
+        "wait_slot",
+        "await_abortable",
+        "with_mentions_boxed",
+        "matching_in_dir",
+        "InfoKey",
+        "InfoOutcome",
+        "ProbeFreshOutcome",
+        "InfoAttempt",
+        "ClearAbort",
+        "InfoLookup"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/8c4e95175cbc8ee236c09b2d0d183bebe68927af"
+    },
+    {
+      "author": "menghongtao",
+      "date": "2026-12-21T15:41:32Z",
+      "files": [
+        {
+          "added_lines_seen": 8,
+          "identifiers": [],
+          "path": "vllm/models/deepseek_v41/amd/dspark.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/dspark.py"
+        },
+        {
+          "added_lines_seen": 13,
+          "identifiers": [],
+          "path": "vllm/models/deepseek_v41/amd/index_select.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/index_select.py"
+        },
+        {
+          "added_lines_seen": 16,
+          "identifiers": [
+            "run_front"
+          ],
+          "path": "vllm/models/deepseek_v41/amd/mono/attention/front.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/attention/front.py"
+        },
+        {
+          "added_lines_seen": 35,
+          "identifiers": [
+            "_spin_bounded",
+            "_flag_if",
+            "dense_poll"
+          ],
+          "path": "vllm/models/deepseek_v41/amd/mono/common/sync.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/common/sync.py"
+        },
+        {
+          "added_lines_seen": 641,
+          "identifiers": [
+            "_poll_pause",
+            "_key32",
+            "_tile_logits",
+            "_peer_ptrs",
+            "_copy_staged",
+            "_sampled_head_kernel"
+          ],
+          "path": "vllm/models/deepseek_v41/amd/mono/draft_head_sampled.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/draft_head_sampled.py"
+        },
+        {
+          "added_lines_seen": 89,
+          "identifiers": [
+            "has_err_word",
+            "dense_err_offset",
+            "ixp_pre"
+          ],
+          "path": "vllm/models/deepseek_v41/amd/mono/layer.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/layer.py"
+        },
+        {
+          "added_lines_seen": 96,
+          "identifiers": [
+            "_ixp_block",
+            "err_word",
+            "_check_waits",
+            "ixp_outs",
+            "kernels"
+          ],
+          "path": "vllm/models/deepseek_v41/amd/mono/runner.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/runner.py"
+        },
+        {
+          "added_lines_seen": 188,
+          "identifiers": [
+            "ixp_tasks",
+            "mailbox_pairs",
+            "_ptrs",
+            "_poll_bounded",
+            "load_all",
+            "pending"
+          ],
+          "path": "vllm/models/deepseek_v41/amd/mono/stages/ixp.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/stages/ixp.py"
+        },
+        {
+          "added_lines_seen": 6,
+          "identifiers": [],
+          "path": "vllm/models/deepseek_v41/amd/mono/stages/moe.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/stages/moe.py"
+        },
+        {
+          "added_lines_seen": 7,
+          "identifiers": [],
+          "path": "vllm/models/deepseek_v41/amd/mono/stages/moe_shape.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/stages/moe_shape.py"
+        },
+        {
+          "added_lines_seen": 6,
+          "identifiers": [],
+          "path": "vllm/models/deepseek_v41/amd/mono/stages/seam.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono/stages/seam.py"
+        },
+        {
+          "added_lines_seen": 57,
+          "identifiers": [
+            "_ixp_weights"
+          ],
+          "path": "vllm/models/deepseek_v41/amd/mono_decode.py",
+          "signals": [],
+          "url": "https://github.com/vllm-project/vllm/blob/0929127c10ea0d83e0f5dd0cda5509ed4425e393/vllm/models/deepseek_v41/amd/mono_decode.py"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "vllm-project/vllm",
+      "sha": "0929127c10ea0d83e0f5dd0cda5509ed4425e393",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "run_front",
+        "_spin_bounded",
+        "_flag_if",
+        "dense_poll",
+        "_poll_pause",
+        "_key32",
+        "_tile_logits",
+        "_peer_ptrs",
+        "_copy_staged",
+        "_sampled_head_kernel",
+        "has_err_word",
+        "dense_err_offset"
+      ],
+      "url": "https://github.com/vllm-project/vllm/commit/0929127c10ea0d83e0f5dd0cda5509ed4425e393"
+    },
+    {
+      "author": "samwgoldman",
+      "date": "2026-12-20T14:22:06Z",
+      "files": [
+        {
+          "added_lines_seen": 36,
+          "identifiers": [
+            "check_for_type_alias_redefinition",
+            "check_for_imported_final_reassignment"
+          ],
+          "path": "pyrefly/lib/binding/bindings.rs",
+          "signals": [],
+          "url": "https://github.com/pyrefly-org/pyrefly/blob/3b6a10a9614da6e8bcfebcf093bd8a60ba407ee1/pyrefly/lib/binding/bindings.rs"
+        },
+        {
+          "added_lines_seen": 38,
+          "identifiers": [
+            "define_value"
+          ],
+          "path": "pyrefly/lib/binding/scope.rs",
+          "signals": [],
+          "url": "https://github.com/pyrefly-org/pyrefly/blob/3b6a10a9614da6e8bcfebcf093bd8a60ba407ee1/pyrefly/lib/binding/scope.rs"
+        }
+      ],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "pyrefly-org/pyrefly",
+      "sha": "3b6a10a9614da6e8bcfebcf093bd8a60ba407ee1",
+      "tags": [
+        "reuse"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "check_for_type_alias_redefinition",
+        "check_for_imported_final_reassignment",
+        "define_value"
+      ],
+      "url": "https://github.com/pyrefly-org/pyrefly/commit/3b6a10a9614da6e8bcfebcf093bd8a60ba407ee1"
+    },
+    {
+      "author": "njetty",
+      "date": "2026-12-21T17:48:22Z",
+      "files": [
+        {
+          "added_lines_seen": 7,
+          "identifiers": [],
+          "path": "src/core/elastic_array.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/core/elastic_array.cpp"
+        },
+        {
+          "added_lines_seen": 14,
+          "identifiers": [
+            "SharedKvPool",
+            "PooledKv",
+            "KvCardNeed"
+          ],
+          "path": "src/core/pooled_kv.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/core/pooled_kv.cpp"
+        },
+        {
+          "added_lines_seen": 7,
+          "identifiers": [
+            "ModelSession",
+            "Session"
+          ],
+          "path": "src/dense/session_state.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/dense/session_state.cpp"
+        },
+        {
+          "added_lines_seen": 14,
+          "identifiers": [],
+          "path": "src/models/deepseek41/ops_kernels.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/deepseek41/ops_kernels.cpp"
+        },
+        {
+          "added_lines_seen": 15,
+          "identifiers": [
+            "ModelSession",
+            "Session"
+          ],
+          "path": "src/models/deepseek41/session_state.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/deepseek41/session_state.cpp"
+        },
+        {
+          "added_lines_seen": 7,
+          "identifiers": [
+            "ModelSession",
+            "Session"
+          ],
+          "path": "src/models/gemma4/session_state.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/gemma4/session_state.cpp"
+        },
+        {
+          "added_lines_seen": 18,
+          "identifiers": [
+            "ModelSession",
+            "Session"
+          ],
+          "path": "src/models/hy4flash/session_state.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/hy4flash/session_state.cpp"
+        },
+        {
+          "added_lines_seen": 7,
+          "identifiers": [
+            "uint64_t"
+          ],
+          "path": "src/models/inkling2/dflash2_hook.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/inkling2/dflash2_hook.cpp"
+        },
+        {
+          "added_lines_seen": 6,
+          "identifiers": [],
+          "path": "src/models/inkling2/dspark_hook.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/inkling2/dspark_hook.cpp"
+        },
+        {
+          "added_lines_seen": 18,
+          "identifiers": [
+            "ModelSession",
+            "Session",
+            "int64_t",
+            "uint64_t"
+          ],
+          "path": "src/models/inkling2/session_state.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/inkling2/session_state.cpp"
+        },
+        {
+          "added_lines_seen": 8,
+          "identifiers": [
+            "ModelSession",
+            "Session"
+          ],
+          "path": "src/models/mistral5/session_state.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/mistral5/session_state.cpp"
+        },
+        {
+          "added_lines_seen": 16,
+          "identifiers": [
+            "ModelSession",
+            "Session",
+            "int64_t"
+          ],
+          "path": "src/models/museglimmer/session_state.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/museglimmer/session_state.cpp"
+        },
+        {
+          "added_lines_seen": 9,
+          "identifiers": [
+            "KvSide",
+            "int64_t"
+          ],
+          "path": "src/models/qwen4exp/serve/kv.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/qwen4exp/serve/kv.cpp"
+        },
+        {
+          "added_lines_seen": 6,
+          "identifiers": [
+            "ModelSession",
+            "Session"
+          ],
+          "path": "src/models/qwen4exp/serve/session.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/qwen4exp/serve/session.cpp"
+        },
+        {
+          "added_lines_seen": 55,
+          "identifiers": [
+            "uint64_t",
+            "KvSide",
+            "basalt",
+            "int64_t"
+          ],
+          "path": "src/models/qwen4exp/serve/slots.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/models/qwen4exp/serve/slots.cpp"
+        },
+        {
+          "added_lines_seen": 11,
+          "identifiers": [],
+          "path": "src/program/serve/session_swap.cpp",
+          "signals": [],
+          "url": "https://github.com/jesdga95/basalt/blob/2abd933dc2e5b78a2d9e5b32303a33d295591571/src/program/serve/session_swap.cpp"
+        }
+      ],
+      "license": "MIT",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "jesdga95/basalt",
+      "sha": "2abd933dc2e5b78a2d9e5b32303a33d295591571",
+      "tags": [
+        "pool"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "SharedKvPool",
+        "PooledKv",
+        "KvCardNeed",
+        "ModelSession",
+        "Session",
+        "uint64_t",
+        "int64_t",
+        "KvSide",
+        "basalt"
+      ],
+      "url": "https://github.com/jesdga95/basalt/commit/2abd933dc2e5b78a2d9e5b32303a33d295591571"
+    },
+    {
+      "author": "teknium1",
+      "date": "2026-12-21T17:25:12Z",
+      "files": [],
+      "license": "NOASSERTION",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "NousResearch/hermes-agent",
+      "sha": "56f3291eb257495cae86a770eef03d6c7c21b5f8",
+      "tags": [
+        "perf"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [],
+      "url": "https://github.com/NousResearch/hermes-agent/commit/56f3291eb257495cae86a770eef03d6c7c21b5f8"
+    },
+    {
+      "author": "wenshao",
+      "date": "2026-12-21T17:13:02Z",
+      "files": [
+        {
+          "added_lines_seen": 138,
+          "identifiers": [
+            "CachedSchemaContext",
+            "openAIToolSchemaCache",
+            "resetToolSchemaCacheForTesting",
+            "isRecordSchema",
+            "convertJsonSchemaParameters",
+            "sourceProperties"
+          ],
+          "path": "packages/core/src/core/openaiContentGenerator/converter.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/d6c097490b6494b35c3e988dfd7685b39180ede8/packages/core/src/core/openaiContentGenerator/converter.ts"
+        },
+        {
+          "added_lines_seen": 305,
+          "identifiers": [
+            "ToolSchemaCacheOptions",
+            "CachedSchemaContext",
+            "DEFAULT_MAX_ENTRIES",
+            "DEFAULT_MAX_SCHEMA_CHARS",
+            "MAX_SNAPSHOT_DEPTH",
+            "CompiledObjectSnapshot"
+          ],
+          "path": "packages/core/src/core/openaiContentGenerator/tool-schema-cache.ts",
+          "signals": [],
+          "url": "https://github.com/QwenLM/qwen-code/blob/d6c097490b6494b35c3e988dfd7685b39180ede8/packages/core/src/core/openaiContentGenerator/tool-schema-cache.ts"
+        }
+      ],
+      "license": "Apache-2.0",
+      "possible_paging": false,
+      "recipe_leads": [],
+      "repo": "QwenLM/qwen-code",
+      "sha": "d6c097490b6494b35c3e988dfd7685b39180ede8",
+      "tags": [
+        "perf",
+        "reuse"
+      ],
+      "unavailable_or_deleted": 0,
+      "unmapped_declarations": [
+        "CachedSchemaContext",
+        "openAIToolSchemaCache",
+        "resetToolSchemaCacheForTesting",
+        "isRecordSchema",
+        "convertJsonSchemaParameters",
+        "sourceProperties",
+        "ToolSchemaCacheOptions",
+        "DEFAULT_MAX_ENTRIES",
+        "DEFAULT_MAX_SCHEMA_CHARS",
+        "MAX_SNAPSHOT_DEPTH",
+        "CompiledObjectSnapshot"
+      ],
+      "url": "https://github.com/QwenLM/qwen-code/commit/d6c097490b6494b35c3e988dfd7685b39180ede8"
+    }
+  ],
+  "version": 1
+}

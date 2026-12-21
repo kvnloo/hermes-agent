@@ -1,0 +1,1796 @@
+{
+  "changes": [],
+  "commit_leads": [
+    {
+      "author": "mickqian",
+      "date": "2026-12-21T18:22:46Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "864da97180a52632482515ffcb221c480c454196",
+      "tags": [
+        "caching",
+        "optimize",
+        "perf",
+        "prefetch"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/864da97180a52632482515ffcb221c480c454196"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:16:06Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "fe33a4c98e4a14214468a539be29f4b62311c67e",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/fe33a4c98e4a14214468a539be29f4b62311c67e"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:14:57Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "8c4e95175cbc8ee236c09b2d0d183bebe68927af",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/8c4e95175cbc8ee236c09b2d0d183bebe68927af"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:13:52Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "995880a7bc5af1d4e914173521ebb4d8f35f5090",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/995880a7bc5af1d4e914173521ebb4d8f35f5090"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:10:23Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "24167fc34d2709b542ecb4ec90eca48c966aefb7",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/24167fc34d2709b542ecb4ec90eca48c966aefb7"
+    },
+    {
+      "author": "mgoin",
+      "date": "2026-12-21T18:07:40Z",
+      "license": "Apache-2.0",
+      "repo": "vllm-project/vllm",
+      "sha": "586d380f9bef229b3f4dd753dcba6507c077547b",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/vllm-project/vllm/commit/586d380f9bef229b3f4dd753dcba6507c077547b"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:07:23Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "3e2930a30510d5365d718434216b24654dd58f23",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/3e2930a30510d5365d718434216b24654dd58f23"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T18:02:28Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "a45a8403ebe4cf8f788a2f579bf43e2d50037a80",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/a45a8403ebe4cf8f788a2f579bf43e2d50037a80"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:50:11Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "88784aa93ad67f31ae7120681340dc808ee42698",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/88784aa93ad67f31ae7120681340dc808ee42698"
+    },
+    {
+      "author": null,
+      "date": "2026-12-21T17:48:47Z",
+      "license": "MIT",
+      "repo": "pyrefly-org/pyrefly",
+      "sha": "98dd1402b30cc60f7e6c906bfd9219b073bbb789",
+      "tags": [
+        "faster"
+      ],
+      "url": "https://github.com/pyrefly-org/pyrefly/commit/98dd1402b30cc60f7e6c906bfd9219b073bbb789"
+    },
+    {
+      "author": "slow4cyl",
+      "date": "2026-12-21T17:48:41Z",
+      "license": "MIT",
+      "repo": "jesdga95/basalt",
+      "sha": "1779e79226e9e09c7b28bb34fd901cedfbc65d5c",
+      "tags": [
+        "reuse"
+      ],
+      "url": "https://github.com/jesdga95/basalt/commit/1779e79226e9e09c7b28bb34fd901cedfbc65d5c"
+    },
+    {
+      "author": "njetty",
+      "date": "2026-12-21T17:48:22Z",
+      "license": "MIT",
+      "repo": "jesdga95/basalt",
+      "sha": "2abd933dc2e5b78a2d9e5b32303a33d295591571",
+      "tags": [
+        "pool"
+      ],
+      "url": "https://github.com/jesdga95/basalt/commit/2abd933dc2e5b78a2d9e5b32303a33d295591571"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:48:00Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "50bbd4854b892cf37c71f9f9bd665c2d9fb8da91",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/50bbd4854b892cf37c71f9f9bd665c2d9fb8da91"
+    },
+    {
+      "author": "devin-ai-integration[bot]",
+      "date": "2026-12-21T17:44:44Z",
+      "license": "MIT",
+      "repo": "BerriAI/moyai",
+      "sha": "dee6ac405dc048808b5335331c29f44f51842ec6",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/BerriAI/moyai/commit/dee6ac405dc048808b5335331c29f44f51842ec6"
+    },
+    {
+      "author": "ghgoodreau",
+      "date": "2026-12-21T17:44:00Z",
+      "license": "NOASSERTION",
+      "repo": "NousResearch/hermes-agent",
+      "sha": "b938355219d76359b5a86d3a5622ca0b523dcf6b",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/NousResearch/hermes-agent/commit/b938355219d76359b5a86d3a5622ca0b523dcf6b"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:40:18Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "c6c4c4acbf7bc256352501868fee8968ee39b09f",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/c6c4c4acbf7bc256352501868fee8968ee39b09f"
+    },
+    {
+      "author": "wenshao",
+      "date": "2026-12-21T17:36:38Z",
+      "license": "Apache-2.0",
+      "repo": "QwenLM/qwen-code",
+      "sha": "ceedddaaa4d65ed680a5dd21b4416e813de09875",
+      "tags": [
+        "lazy",
+        "perf"
+      ],
+      "url": "https://github.com/QwenLM/qwen-code/commit/ceedddaaa4d65ed680a5dd21b4416e813de09875"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:36:30Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "cae839857b7de5ba2eecdb3b4fa1c49b97e2140d",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/cae839857b7de5ba2eecdb3b4fa1c49b97e2140d"
+    },
+    {
+      "author": "open-design-crew[bot]",
+      "date": "2026-12-21T17:35:51Z",
+      "license": "Apache-2.0",
+      "repo": "nexu-io/opentv",
+      "sha": "f41d04d71e5a06fb6f5c193ae249dfd560f7c908",
+      "tags": [
+        "batch"
+      ],
+      "url": "https://github.com/nexu-io/opentv/commit/f41d04d71e5a06fb6f5c193ae249dfd560f7c908"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:33:04Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "f2b3e0f75a5caa4e4b713b6013151250531c5e6d",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/f2b3e0f75a5caa4e4b713b6013151250531c5e6d"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:32:05Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "843d3efeca320eb62101f5955bbccbaffcbe1b54",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/843d3efeca320eb62101f5955bbccbaffcbe1b54"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:29:10Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "a523ba87d1757b996e02fc921fbce7eef06147c2",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/a523ba87d1757b996e02fc921fbce7eef06147c2"
+    },
+    {
+      "author": "teknium1",
+      "date": "2026-12-21T17:25:12Z",
+      "license": "NOASSERTION",
+      "repo": "NousResearch/hermes-agent",
+      "sha": "56f3291eb257495cae86a770eef03d6c7c21b5f8",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/NousResearch/hermes-agent/commit/56f3291eb257495cae86a770eef03d6c7c21b5f8"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:24:44Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "67f9c8a455248e20795e5270b34773023a8380e4",
+      "tags": [
+        "cache",
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/67f9c8a455248e20795e5270b34773023a8380e4"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:24:03Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "a91592a806bc7052c80c2e21e2f9af639ccae0d3",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/a91592a806bc7052c80c2e21e2f9af639ccae0d3"
+    },
+    {
+      "author": "Hona",
+      "date": "2026-12-21T17:23:00Z",
+      "license": "MIT",
+      "repo": "anomalyco/opencode",
+      "sha": "e87868e75314acecc971858779fd5b17227ca397",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/anomalyco/opencode/commit/e87868e75314acecc971858779fd5b17227ca397"
+    },
+    {
+      "author": "gusye1234",
+      "date": "2026-12-21T17:15:14Z",
+      "license": "Apache-2.0",
+      "repo": "alookai/alook",
+      "sha": "8ac77f6af7dddd70536dbd3fe4557640c87c40c4",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/alookai/alook/commit/8ac77f6af7dddd70536dbd3fe4557640c87c40c4"
+    },
+    {
+      "author": "wenshao",
+      "date": "2026-12-21T17:13:02Z",
+      "license": "Apache-2.0",
+      "repo": "QwenLM/qwen-code",
+      "sha": "d6c097490b6494b35c3e988dfd7685b39180ede8",
+      "tags": [
+        "perf",
+        "reuse"
+      ],
+      "url": "https://github.com/QwenLM/qwen-code/commit/d6c097490b6494b35c3e988dfd7685b39180ede8"
+    },
+    {
+      "author": "open-design-crew[bot]",
+      "date": "2026-12-21T17:12:30Z",
+      "license": "Apache-2.0",
+      "repo": "nexu-io/opentv",
+      "sha": "0c961c8787fc1a9aa20c4f4a59e17c585a422dd7",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/nexu-io/opentv/commit/0c961c8787fc1a9aa20c4f4a59e17c585a422dd7"
+    },
+    {
+      "author": "mickqian",
+      "date": "2026-12-21T16:55:45Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "9ed41a9605e56c33736c410c3693967162b3defd",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/9ed41a9605e56c33736c410c3693967162b3defd"
+    },
+    {
+      "author": "wenshao",
+      "date": "2026-12-21T16:47:26Z",
+      "license": "Apache-2.0",
+      "repo": "QwenLM/qwen-code",
+      "sha": "f2188ed0addfb73b3863a93335b5451619da57a7",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/QwenLM/qwen-code/commit/f2188ed0addfb73b3863a93335b5451619da57a7"
+    },
+    {
+      "author": "JustinTong0323",
+      "date": "2026-12-21T16:16:56Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "3a1bc773021bda5ac657678ed56cc7e4ebbeef34",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/3a1bc773021bda5ac657678ed56cc7e4ebbeef34"
+    },
+    {
+      "author": "dylan-hurd-oai",
+      "date": "2026-12-21T16:11:33Z",
+      "license": "Apache-2.0",
+      "repo": "openai/codex",
+      "sha": "99a7f861ceaaee6a99556f06452afe9788095be0",
+      "tags": [
+        "startup"
+      ],
+      "url": "https://github.com/openai/codex/commit/99a7f861ceaaee6a99556f06452afe9788095be0"
+    },
+    {
+      "author": "open-design-crew[bot]",
+      "date": "2026-12-21T16:11:18Z",
+      "license": "Apache-2.0",
+      "repo": "nexu-io/opentv",
+      "sha": "8f534997a0ace3521954e9c3505568d2d59d928d",
+      "tags": [
+        "startup"
+      ],
+      "url": "https://github.com/nexu-io/opentv/commit/8f534997a0ace3521954e9c3505568d2d59d928d"
+    },
+    {
+      "author": "dylan-hurd-oai",
+      "date": "2026-12-21T16:09:57Z",
+      "license": "Apache-2.0",
+      "repo": "openai/codex",
+      "sha": "674d569258a408e600be3fa58e4e6e84ab57fdee",
+      "tags": [
+        "reuse"
+      ],
+      "url": "https://github.com/openai/codex/commit/674d569258a408e600be3fa58e4e6e84ab57fdee"
+    },
+    {
+      "author": "wenshao",
+      "date": "2026-12-21T16:04:23Z",
+      "license": "Apache-2.0",
+      "repo": "QwenLM/qwen-code",
+      "sha": "e3dcca218503411eb8b236c43d4251626e057f74",
+      "tags": [
+        "cache",
+        "perf"
+      ],
+      "url": "https://github.com/QwenLM/qwen-code/commit/e3dcca218503411eb8b236c43d4251626e057f74"
+    },
+    {
+      "author": "doudouOUC",
+      "date": "2026-12-21T15:49:53Z",
+      "license": "Apache-2.0",
+      "repo": "QwenLM/qwen-code",
+      "sha": "5326d5a11a237e88f8d816e94fb1bdd3af247525",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/QwenLM/qwen-code/commit/5326d5a11a237e88f8d816e94fb1bdd3af247525"
+    },
+    {
+      "author": "menghongtao",
+      "date": "2026-12-21T15:41:32Z",
+      "license": "Apache-2.0",
+      "repo": "vllm-project/vllm",
+      "sha": "0929127c10ea0d83e0f5dd0cda5509ed4425e393",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/vllm-project/vllm/commit/0929127c10ea0d83e0f5dd0cda5509ed4425e393"
+    },
+    {
+      "author": "Zorro-Zhang",
+      "date": "2026-12-21T15:16:59Z",
+      "license": "Apache-2.0",
+      "repo": "lemonade-sdk/lemonade",
+      "sha": "a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37",
+      "tags": [
+        "reuse"
+      ],
+      "url": "https://github.com/lemonade-sdk/lemonade/commit/a025ff44f1d3bc96ea3d9c60ae8b8b8ea9ddbc37"
+    },
+    {
+      "author": "aarnetalman",
+      "date": "2026-12-21T15:12:44Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "233e30d6a062fc0e9751686ee437b0ebefd39b36",
+      "tags": [
+        "pool"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/233e30d6a062fc0e9751686ee437b0ebefd39b36"
+    },
+    {
+      "author": "pandalee99",
+      "date": "2026-12-21T14:43:25Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "b1319a0da979726ed863deb8394873dea8a0dca1",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/b1319a0da979726ed863deb8394873dea8a0dca1"
+    },
+    {
+      "author": "syang-genai",
+      "date": "2026-12-21T14:43:15Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "0114f451e6335d6fda4b58ed2fac10b19d9641fe",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/0114f451e6335d6fda4b58ed2fac10b19d9641fe"
+    },
+    {
+      "author": "mickqian",
+      "date": "2026-12-21T14:42:29Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "8e389b18008ec5ff83fb31de589223f684dd84da",
+      "tags": [
+        "batch",
+        "perf"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/8e389b18008ec5ff83fb31de589223f684dd84da"
+    },
+    {
+      "author": "doctorjei",
+      "date": "2026-12-21T13:59:27Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "0c046e351274306893666fca356975f1755c9e27",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/0c046e351274306893666fca356975f1755c9e27"
+    },
+    {
+      "author": "gusye1234",
+      "date": "2026-12-21T13:55:17Z",
+      "license": "Apache-2.0",
+      "repo": "alookai/alook",
+      "sha": "85663dae6bf1bb361e97aa28a981a3e330b19888",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/alookai/alook/commit/85663dae6bf1bb361e97aa28a981a3e330b19888"
+    },
+    {
+      "author": "gusye1234",
+      "date": "2026-12-21T13:47:43Z",
+      "license": "Apache-2.0",
+      "repo": "alookai/alook",
+      "sha": "e92ab35646c511639b151cf3a12ab04a55fed54c",
+      "tags": [
+        "batch"
+      ],
+      "url": "https://github.com/alookai/alook/commit/e92ab35646c511639b151cf3a12ab04a55fed54c"
+    },
+    {
+      "author": "doctorjei",
+      "date": "2026-12-21T13:31:43Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "fba3378ebdade9885143a72be4213ddc6814384c",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/fba3378ebdade9885143a72be4213ddc6814384c"
+    },
+    {
+      "author": "francescobozzo",
+      "date": "2026-12-21T13:18:25Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "4f9f1517fade18d7342f8b7b8f351d68138211cc",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/4f9f1517fade18d7342f8b7b8f351d68138211cc"
+    },
+    {
+      "author": "JustinTong0323",
+      "date": "2026-12-21T13:05:53Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "21a0050bd8227b5a9421c052069563f2742c7bf1",
+      "tags": [
+        "cache",
+        "perf"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/21a0050bd8227b5a9421c052069563f2742c7bf1"
+    },
+    {
+      "author": "francescobozzo",
+      "date": "2026-12-21T13:02:31Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "3abc2bd3884a71f21b473f710f61d0905311f9e0",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/3abc2bd3884a71f21b473f710f61d0905311f9e0"
+    },
+    {
+      "author": "cedarStackOps",
+      "date": "2026-12-21T12:59:57Z",
+      "license": "Apache-2.0",
+      "repo": "sgl-project/sglang",
+      "sha": "d3297a1dd9c09113fd375fa37e889dc904e74d0d",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/sgl-project/sglang/commit/d3297a1dd9c09113fd375fa37e889dc904e74d0d"
+    },
+    {
+      "author": "francescobozzo",
+      "date": "2026-12-21T12:43:09Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "3717f8a7bcd93f68952ed7168cf26ca285ae129a",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/3717f8a7bcd93f68952ed7168cf26ca285ae129a"
+    },
+    {
+      "author": "fedeizzo",
+      "date": "2026-12-21T12:05:02Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "5f6dbd176f8423947c61dd526e28887d9029852f",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/5f6dbd176f8423947c61dd526e28887d9029852f"
+    },
+    {
+      "author": "wo1fs-1fx",
+      "date": "2026-12-21T10:45:37Z",
+      "license": "Apache-2.0",
+      "repo": "wici-ai/inferssd",
+      "sha": "b17954a1bf780114d29475141c3989f775e6aac0",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/wici-ai/inferssd/commit/b17954a1bf780114d29475141c3989f775e6aac0"
+    },
+    {
+      "author": "fedeizzo",
+      "date": "2026-12-21T10:36:45Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "03adcd72b6ac4a359d5640fdceeb0385ebec3dfb",
+      "tags": [
+        "perf"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/03adcd72b6ac4a359d5640fdceeb0385ebec3dfb"
+    },
+    {
+      "author": "doctorjei",
+      "date": "2026-12-21T09:37:18Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "e4b560b08933acae8ea40670765b43069a57bebd",
+      "tags": [
+        "pool"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/e4b560b08933acae8ea40670765b43069a57bebd"
+    },
+    {
+      "author": "fedeizzo",
+      "date": "2026-12-21T08:50:15Z",
+      "license": "MIT",
+      "repo": "gufo-org/gufo",
+      "sha": "30c44199e1536d0ce1d4b07ecf9af40b66b4e36d",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/gufo-org/gufo/commit/30c44199e1536d0ce1d4b07ecf9af40b66b4e36d"
+    },
+    {
+      "author": "wo1fs-1fx",
+      "date": "2026-12-21T07:37:25Z",
+      "license": "Apache-2.0",
+      "repo": "wici-ai/inferssd",
+      "sha": "33671f9f81b7696c6c0f519d911dd966321d7e4f",
+      "tags": [
+        "memory"
+      ],
+      "url": "https://github.com/wici-ai/inferssd/commit/33671f9f81b7696c6c0f519d911dd966321d7e4f"
+    },
+    {
+      "author": "wo1fs-1fx",
+      "date": "2026-12-21T07:31:36Z",
+      "license": "Apache-2.0",
+      "repo": "wici-ai/inferssd",
+      "sha": "4c611b84581c08fc9b2ec7bd155444bb49cf8478",
+      "tags": [
+        "batch"
+      ],
+      "url": "https://github.com/wici-ai/inferssd/commit/4c611b84581c08fc9b2ec7bd155444bb49cf8478"
+    },
+    {
+      "author": "mengzili",
+      "date": "2026-12-21T04:41:47Z",
+      "license": "Apache-2.0",
+      "repo": "wici-ai/inferssd",
+      "sha": "20f3b3058784bc9b0f50076713686eebd9e49043",
+      "tags": [
+        "prefetch"
+      ],
+      "url": "https://github.com/wici-ai/inferssd/commit/20f3b3058784bc9b0f50076713686eebd9e49043"
+    },
+    {
+      "author": "Chikati",
+      "date": "2026-12-21T03:35:26Z",
+      "license": "Apache-2.0",
+      "repo": "wici-ai/inferssd",
+      "sha": "19fc03b6ec3e7e0edf6bdbb7a209636dcd6a3179",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/wici-ai/inferssd/commit/19fc03b6ec3e7e0edf6bdbb7a209636dcd6a3179"
+    },
+    {
+      "author": "yangwang201911",
+      "date": "2026-12-21T01:40:30Z",
+      "license": "Apache-2.0",
+      "repo": "openvinotoolkit/openvino",
+      "sha": "28dfd7113d520f569415d983685066168a4396e1",
+      "tags": [
+        "caching"
+      ],
+      "url": "https://github.com/openvinotoolkit/openvino/commit/28dfd7113d520f569415d983685066168a4396e1"
+    },
+    {
+      "author": "samwgoldman",
+      "date": "2026-12-20T14:22:06Z",
+      "license": "MIT",
+      "repo": "pyrefly-org/pyrefly",
+      "sha": "3b6a10a9614da6e8bcfebcf093bd8a60ba407ee1",
+      "tags": [
+        "reuse"
+      ],
+      "url": "https://github.com/pyrefly-org/pyrefly/commit/3b6a10a9614da6e8bcfebcf093bd8a60ba407ee1"
+    },
+    {
+      "author": "fl0rianr",
+      "date": "2026-12-19T13:29:48Z",
+      "license": "Apache-2.0",
+      "repo": "lemonade-sdk/lemonade",
+      "sha": "71cf0135340f60dc4a850c548eaea805156b0300",
+      "tags": [
+        "memory"
+      ],
+      "url": "https://github.com/lemonade-sdk/lemonade/commit/71cf0135340f60dc4a850c548eaea805156b0300"
+    },
+    {
+      "author": "DavidAPierce",
+      "date": "2026-12-16T21:23:29Z",
+      "license": "Apache-2.0",
+      "repo": "google-gemini/gemini-cli",
+      "sha": "5285d2acf79d5c68508dbd81d00173e0e87a3c5c",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/google-gemini/gemini-cli/commit/5285d2acf79d5c68508dbd81d00173e0e87a3c5c"
+    },
+    {
+      "author": "whosedream",
+      "date": "2026-12-16T04:51:11Z",
+      "license": "Apache-2.0",
+      "repo": "google-gemini/gemini-cli",
+      "sha": "35d7eb307023e641a2b744feb4f4f1d6f6ec91ea",
+      "tags": [
+        "batch"
+      ],
+      "url": "https://github.com/google-gemini/gemini-cli/commit/35d7eb307023e641a2b744feb4f4f1d6f6ec91ea"
+    },
+    {
+      "author": "saoudrizwan",
+      "date": "2026-12-08T15:34:24Z",
+      "license": "Apache-2.0",
+      "repo": "cline/cline",
+      "sha": "75adcab4a285887c56c493a99cd2461eec07226e",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/cline/cline/commit/75adcab4a285887c56c493a99cd2461eec07226e"
+    },
+    {
+      "author": "saoudrizwan",
+      "date": "2026-12-08T15:34:05Z",
+      "license": "Apache-2.0",
+      "repo": "cline/cline",
+      "sha": "c4488b457cec4cb00d748003224fdcd2fbaba888",
+      "tags": [
+        "cache"
+      ],
+      "url": "https://github.com/cline/cline/commit/c4488b457cec4cb00d748003224fdcd2fbaba888"
+    }
+  ],
+  "comparison": null,
+  "coverage": {
+    "attempted": 36,
+    "files": 390,
+    "matching_files": 106,
+    "new_commit_leads": 68,
+    "with_source": 36
+  },
+  "gaps": [],
+  "global_veto": [
+    "Same route, model, effort, policy markers, prompt, tool catalog, session isolation, budgets and permissions.",
+    "Exact answers, files, persisted messages, output contract, event order, timeout/error/cancel and resume semantics. Stop on any mismatch.",
+    "Screen first. Freeze treatment and primary metric before independent held-out ABBA blocks. No speed credit for a failed or partial arm.",
+    "Require host + client resource accounting, tail latency and an independent full-turn replication before considering rollout. No default changes here."
+  ],
+  "live_median_ms": {
+    "after_result": 102.683792,
+    "before_init": 566.240334,
+    "turn": 3725.507459,
+    "wall": 4330.736833
+  },
+  "queue": [
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "NOASSERTION",
+          "matches": 3,
+          "path": "internal/cmd/run.go",
+          "path_match": true,
+          "repo": "charmbracelet/crush",
+          "url": "https://github.com/charmbracelet/crush/blob/61d70b178c1b39cb0509f4e260218c882b6bd90c/internal/cmd/run.go#L115"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "packages/cli/src/nonInteractiveCli.ts",
+          "path_match": true,
+          "repo": "google-gemini/gemini-cli",
+          "url": "https://github.com/google-gemini/gemini-cli/blob/84cf74b131c2fce9c57d6f7aa7fff2602149b146/packages/cli/src/nonInteractiveCli.ts#L59"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "rust/src/cmd/src/main.rs",
+          "path_match": true,
+          "repo": "vllm-project/vllm",
+          "url": "https://github.com/vllm-project/vllm/blob/3b733a57331029e66e2de6255e9164484dd0213c/rust/src/cmd/src/main.rs#L184"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "packages/coding-agent/src/modes/rpc/rpc-mode.ts",
+          "path_match": true,
+          "repo": "earendil-works/pi",
+          "url": "https://github.com/earendil-works/pi/blob/dadd95045c6902b9c05c4f19a0e35bd7c788c553/packages/coding-agent/src/modes/rpc/rpc-mode.ts#L55"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "src/cli/main.cpp",
+          "path_match": true,
+          "repo": "gufo-org/gufo",
+          "url": "https://github.com/gufo-org/gufo/blob/40100d6842b533359395a46af2e49e0431eab890/src/cli/main.cpp#L153"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 1,
+          "path": "codex-rs/app-server/src/lib.rs",
+          "path_match": true,
+          "repo": "openai/codex",
+          "url": "https://github.com/openai/codex/blob/9f76ef5111db0a0640e2867ea148c83816ddc3f2/codex-rs/app-server/src/lib.rs#L501"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "src/webworker/yamlServerMain.ts",
+          "path_match": true,
+          "repo": "redhat-developer/yaml-language-server",
+          "url": "https://github.com/redhat-developer/yaml-language-server/blob/0f2d3641df109657286f2b74ed1a79455ddf8baf/src/webworker/yamlServerMain.ts#L10"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/core/cli/cli_surface.zig",
+          "path_match": false,
+          "repo": "vercel-labs/fx",
+          "url": "https://github.com/vercel-labs/fx/blob/9b1aa2a96c379e8d9a5776d303a582373bf052d6/src/core/cli/cli_surface.zig#L2500"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 2,
+          "path": "watchman/cppclient/WatchmanClient.cpp",
+          "path_match": false,
+          "repo": "meta/watchman",
+          "url": "https://github.com/meta/watchman/blob/3549ded8b73e0057c3d0edd74903ebab12472cb4/watchman/cppclient/WatchmanClient.cpp#L41"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "crates/ty_server/src/session/client.rs",
+          "path_match": false,
+          "repo": "astral-sh/ruff",
+          "url": "https://github.com/astral-sh/ruff/blob/dd7fb608115dff99b62ca625cb9b3bdcdf08c717/crates/ty_server/src/session/client.rs#L278"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "crates/pyrefly_util/src/watcher.rs",
+          "path_match": false,
+          "repo": "pyrefly-org/pyrefly",
+          "url": "https://github.com/pyrefly-org/pyrefly/blob/572b41124960c8ca8bd3b1bf7331cd458b6f6b65/crates/pyrefly_util/src/watcher.rs#L24"
+        }
+      ],
+      "hermes_signal": {
+        "archived": false,
+        "changed": false,
+        "license": "NOASSERTION",
+        "matches": 3,
+        "path": "hermes_cli/gateway_chat.py",
+        "path_match": true,
+        "repo": "NousResearch/hermes-agent",
+        "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/hermes_cli/gateway_chat.py#L13"
+      },
+      "key": "thin",
+      "phase": {
+        "arms": [
+          "spawn",
+          "reopen"
+        ],
+        "decision": {
+          "ci_high": 0.9391187573353905,
+          "ci_low": 0.9242307977042796,
+          "losses": 0,
+          "mean": 0.9326406394930314,
+          "n": 12,
+          "p_value": 0.000244140625,
+          "reasons": [],
+          "ties": 0,
+          "verdict": "KEEP",
+          "wins": 12
+        },
+        "median_ms": [
+          70.611104,
+          4.5414585
+        ],
+        "paired_median_ms": 66.362927,
+        "scope": "runtime.describe only"
+      },
+      "primary": "spawn to init ms, then full wall and peak client + idle host RSS",
+      "screen": null,
+      "status": "phase only",
+      "target": "hermes_cli/main.py \u2192 gateway_chat_startup.py",
+      "treatment": "Profile pre-init imports. A: stock stream; B: lazy CLI-only presentation imports, same launcher and bootstrap. Then try an already-running host as a separate arm.",
+      "veto": "Any difference in consent, owner selection, plugins, cwd, flags, error exit, resume or cancellation."
+    },
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "BSD-3-Clause",
+          "matches": 3,
+          "path": "httpx/_transports/default.py",
+          "path_match": true,
+          "repo": "encode/httpx",
+          "url": "https://github.com/encode/httpx/blob/e347fb5e93b91f7cf63a575f595f33db8d90fe20/httpx/_transports/default.py#L156"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "crates/mq-crawler/src/http_client.rs",
+          "path_match": true,
+          "repo": "harehare/mq",
+          "url": "https://github.com/harehare/mq/blob/6b5e260531a348392e504edcf86495d4768038c5/crates/mq-crawler/src/http_client.rs#L276"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "src/mcp/server/streamable_http.py",
+          "path_match": true,
+          "repo": "modelcontextprotocol/python-sdk",
+          "url": "https://github.com/modelcontextprotocol/python-sdk/blob/8472c8a24364fe3015cae5948de5f58904edd708/src/mcp/server/streamable_http.py#L174"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/mcp/http-transport.ts",
+          "path_match": true,
+          "repo": "nexu-io/opengame",
+          "url": "https://github.com/nexu-io/opengame/blob/08a122c1031c78bc086af21f37a42c68ccd286d8/src/mcp/http-transport.ts#L274"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "web/src/api/client.ts",
+          "path_match": true,
+          "repo": "nexu-io/opentv",
+          "url": "https://github.com/nexu-io/opentv/blob/c861434924fcbcf5a72312db46f601aba7d7993f/web/src/api/client.ts#L984"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 1,
+          "path": "src/cpp/server/websocket_server.cpp",
+          "path_match": true,
+          "repo": "lemonade-sdk/lemonade",
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/fe25082ed283efcf2a077c6e4cdef12d17ef6872/src/cpp/server/websocket_server.cpp#L114"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/shared/src/schemas.ts",
+          "path_match": false,
+          "repo": "alookai/alook",
+          "url": "https://github.com/alookai/alook/blob/b564f5b710cc4a2279adfd6e7de64c8c43d2b850/src/shared/src/schemas.ts#L741"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "AGPL-3.0",
+          "matches": 3,
+          "path": "runtime/ohos/net/dispatcher.mjs",
+          "path_match": false,
+          "repo": "ccch1mneyyy/dsh-Go",
+          "url": "https://github.com/ccch1mneyyy/dsh-Go/blob/77e63ba86aace810860b0326ae175c14d09f6029/runtime/ohos/net/dispatcher.mjs#L116"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "aider/main.py",
+          "path_match": false,
+          "repo": "Aider-AI/aider",
+          "url": "https://github.com/Aider-AI/aider/blob/5dc9490bb35f9729ef2c95d00a19ccd30c26339c/aider/main.py#L999"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "scripts/verify-pr-vm-channel.mjs",
+          "path_match": false,
+          "repo": "QwenLM/qwen-code",
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/scripts/verify-pr-vm-channel.mjs#L70"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 2,
+          "path": "watchman/fs/ParallelWalk.cpp",
+          "path_match": false,
+          "repo": "meta/watchman",
+          "url": "https://github.com/meta/watchman/blob/3549ded8b73e0057c3d0edd74903ebab12472cb4/watchman/fs/ParallelWalk.cpp#L62"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "python/sglang/srt/managers/scheduler.py",
+          "path_match": false,
+          "repo": "sgl-project/sglang",
+          "url": "https://github.com/sgl-project/sglang/blob/864da97180a52632482515ffcb221c480c454196/python/sglang/srt/managers/scheduler.py#L6525"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "packages/shared/src/catalog.ts",
+          "path_match": false,
+          "repo": "BerriAI/moyai",
+          "url": "https://github.com/BerriAI/moyai/blob/733071e32f26fd96248981910437caff9813e43e/packages/shared/src/catalog.ts#L73"
+        }
+      ],
+      "hermes_signal": {
+        "archived": false,
+        "changed": false,
+        "license": "NOASSERTION",
+        "matches": 3,
+        "path": "hermes_cli/gateway_client.py",
+        "path_match": true,
+        "repo": "NousResearch/hermes-agent",
+        "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/hermes_cli/gateway_client.py#L53"
+      },
+      "key": "connect",
+      "phase": {
+        "arms": [
+          "reopen",
+          "retain"
+        ],
+        "decision": {
+          "ci_high": 0.6312467889262562,
+          "ci_low": 0.2436533148638211,
+          "losses": 1,
+          "mean": 0.4705204683237128,
+          "n": 12,
+          "p_value": 0.003173828125,
+          "reasons": [],
+          "ties": 0,
+          "verdict": "KEEP",
+          "wins": 11
+        },
+        "median_ms": [
+          5.081479,
+          2.1567295
+        ],
+        "paired_median_ms": 3.09606225,
+        "scope": "runtime.describe only"
+      },
+      "primary": "per-query attach + close ms, then burst wall and retained RSS",
+      "screen": null,
+      "status": "phase only",
+      "target": "hermes_cli/gateway_connection.py + gateway_client.py",
+      "treatment": "Only for an already warm multi-query host. A: reopen; B: retain one connection while rechecking owner and capabilities per request.",
+      "veto": "Stale epoch, reconnect duplication, cross-profile event, unbounded idle state or fallback on wrong owner."
+    },
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "aider/repomap.py",
+          "path_match": true,
+          "repo": "Aider-AI/aider",
+          "url": "https://github.com/Aider-AI/aider/blob/5dc9490bb35f9729ef2c95d00a19ccd30c26339c/aider/repomap.py#L19"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Unlicense",
+          "matches": 3,
+          "path": "crates/ignore/src/walk.rs",
+          "path_match": true,
+          "repo": "BurntSushi/ripgrep",
+          "url": "https://github.com/BurntSushi/ripgrep/blob/3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f/crates/ignore/src/walk.rs#L575"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/web/src/lib/community/ws/invalidation-projections.ts",
+          "path_match": true,
+          "repo": "alookai/alook",
+          "url": "https://github.com/alookai/alook/blob/b564f5b710cc4a2279adfd6e7de64c8c43d2b850/src/web/src/lib/community/ws/invalidation-projections.ts#L54"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "crates/ty_project/src/watch/watcher.rs",
+          "path_match": true,
+          "repo": "astral-sh/ruff",
+          "url": "https://github.com/astral-sh/ruff/blob/dd7fb608115dff99b62ca625cb9b3bdcdf08c717/crates/ty_project/src/watch/watcher.rs#L6"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/cpp/server/directory_watcher.cpp",
+          "path_match": true,
+          "repo": "lemonade-sdk/lemonade",
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/fe25082ed283efcf2a077c6e4cdef12d17ef6872/src/cpp/server/directory_watcher.cpp#L50"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "watchman/watcher/kqueue_and_fsevents.cpp",
+          "path_match": true,
+          "repo": "meta/watchman",
+          "url": "https://github.com/meta/watchman/blob/3549ded8b73e0057c3d0edd74903ebab12472cb4/watchman/watcher/kqueue_and_fsevents.cpp#L107"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "crates/pyrefly_util/src/watcher.rs",
+          "path_match": true,
+          "repo": "pyrefly-org/pyrefly",
+          "url": "https://github.com/pyrefly-org/pyrefly/blob/572b41124960c8ca8bd3b1bf7331cd458b6f6b65/crates/pyrefly_util/src/watcher.rs#L16"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/core/workspace/file_index.zig",
+          "path_match": true,
+          "repo": "vercel-labs/fx",
+          "url": "https://github.com/vercel-labs/fx/blob/9b1aa2a96c379e8d9a5776d303a582373bf052d6/src/core/workspace/file_index.zig#L324"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "NOASSERTION",
+          "matches": 3,
+          "path": "crates/fs/src/fs_watcher.rs",
+          "path_match": true,
+          "repo": "zed-industries/zed",
+          "url": "https://github.com/zed-industries/zed/blob/424843ec7fd80495be12ed3d7daaa4f4dbc4dacf/crates/fs/src/fs_watcher.rs#L4"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "packages/core/src/core/client.ts",
+          "path_match": false,
+          "repo": "QwenLM/qwen-code",
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/core/src/core/client.ts#L2362"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "src/runtime/cache/streaming.cpp",
+          "path_match": false,
+          "repo": "gufo-org/gufo",
+          "url": "https://github.com/gufo-org/gufo/blob/40100d6842b533359395a46af2e49e0431eab890/src/runtime/cache/streaming.cpp#L990"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 1,
+          "path": "desktop/src/main.ts",
+          "path_match": false,
+          "repo": "nexu-io/opentv",
+          "url": "https://github.com/nexu-io/opentv/blob/c861434924fcbcf5a72312db46f601aba7d7993f/desktop/src/main.ts#L982"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 1,
+          "path": "engine/src/llama-kv-cache.cpp",
+          "path_match": false,
+          "repo": "wici-ai/inferssd",
+          "url": "https://github.com/wici-ai/inferssd/blob/d2ede872306597cea602ea081ed0a8e953a2982e/engine/src/llama-kv-cache.cpp#L6625"
+        }
+      ],
+      "hermes_signal": null,
+      "key": "index",
+      "phase": null,
+      "primary": "cold and repeated complete-search wall ms, background CPU and bytes",
+      "screen": null,
+      "status": "inspect",
+      "target": "tools/builtin/files/tool.py",
+      "treatment": "Use metadata to prioritize traversal of repeated workspace queries; keep the authoritative walker and exact result ordering. Include cold, churn and overflow.",
+      "veto": "Ignored paths, symlinks, hidden files, rename, overflow or concurrent edit diverge from uncached results."
+    },
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/api/src/services/message-dispatcher.ts",
+          "path_match": true,
+          "repo": "alookai/alook",
+          "url": "https://github.com/alookai/alook/blob/b564f5b710cc4a2279adfd6e7de64c8c43d2b850/src/api/src/services/message-dispatcher.ts#L346"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "packages/agent/src/agent-loop.ts",
+          "path_match": true,
+          "repo": "earendil-works/pi",
+          "url": "https://github.com/earendil-works/pi/blob/dadd95045c6902b9c05c4f19a0e35bd7c788c553/packages/agent/src/agent-loop.ts#L646"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "codex-rs/core/src/tools/parallel.rs",
+          "path_match": true,
+          "repo": "openai/codex",
+          "url": "https://github.com/openai/codex/blob/9f76ef5111db0a0640e2867ea148c83816ddc3f2/codex-rs/core/src/tools/parallel.rs#L59"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/core/agent/runtime/parallel_execution.zig",
+          "path_match": true,
+          "repo": "vercel-labs/fx",
+          "url": "https://github.com/vercel-labs/fx/blob/9b1aa2a96c379e8d9a5776d303a582373bf052d6/src/core/agent/runtime/parallel_execution.zig#L40"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 2,
+          "path": "crates/ty_project/src/parallel.rs",
+          "path_match": true,
+          "repo": "astral-sh/ruff",
+          "url": "https://github.com/astral-sh/ruff/blob/dd7fb608115dff99b62ca625cb9b3bdcdf08c717/crates/ty_project/src/parallel.rs#L5"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "packages/core/src/scheduler/scheduler.ts",
+          "path_match": true,
+          "repo": "google-gemini/gemini-cli",
+          "url": "https://github.com/google-gemini/gemini-cli/blob/84cf74b131c2fce9c57d6f7aa7fff2602149b146/packages/core/src/scheduler/scheduler.ts#L568"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "kernel-dispatcher.ts",
+          "path_match": true,
+          "repo": "nexu-io/opengame",
+          "url": "https://github.com/nexu-io/opengame/blob/08a122c1031c78bc086af21f37a42c68ccd286d8/kernel-dispatcher.ts#L410"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "serve/util/parallel.py",
+          "path_match": true,
+          "repo": "jesdga95/basalt",
+          "url": "https://github.com/jesdga95/basalt/blob/c76e53e79a4825f6ff9373613e1b87b1bb42e6e5/serve/util/parallel.py#L13"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "watchman/fs/ParallelWalk.cpp",
+          "path_match": true,
+          "repo": "meta/watchman",
+          "url": "https://github.com/meta/watchman/blob/3549ded8b73e0057c3d0edd74903ebab12472cb4/watchman/fs/ParallelWalk.cpp#L67"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "apps/vscode/src/services/search/file-search.ts",
+          "path_match": false,
+          "repo": "cline/cline",
+          "url": "https://github.com/cline/cline/blob/9989d14323e87ca176c90916100e9437751b9129/apps/vscode/src/services/search/file-search.ts#L117"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "desktop/src/main.ts",
+          "path_match": false,
+          "repo": "nexu-io/opentv",
+          "url": "https://github.com/nexu-io/opentv/blob/c861434924fcbcf5a72312db46f601aba7d7993f/desktop/src/main.ts#L1047"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "vllm/v1/engine/core_client.py",
+          "path_match": false,
+          "repo": "vllm-project/vllm",
+          "url": "https://github.com/vllm-project/vllm/blob/3b733a57331029e66e2de6255e9164484dd0213c/vllm/v1/engine/core_client.py#L1377"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "NOASSERTION",
+          "matches": 3,
+          "path": "crates/zed/src/main.rs",
+          "path_match": false,
+          "repo": "zed-industries/zed",
+          "url": "https://github.com/zed-industries/zed/blob/424843ec7fd80495be12ed3d7daaa4f4dbc4dacf/crates/zed/src/main.rs#L335"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "packages/core/src/ide/ide-client.ts",
+          "path_match": false,
+          "repo": "QwenLM/qwen-code",
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/core/src/ide/ide-client.ts#L684"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 2,
+          "path": "src/languageservice/services/yamlSchemaService.ts",
+          "path_match": false,
+          "repo": "redhat-developer/yaml-language-server",
+          "url": "https://github.com/redhat-developer/yaml-language-server/blob/0f2d3641df109657286f2b74ed1a79455ddf8baf/src/languageservice/services/yamlSchemaService.ts#L1477"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "packages/web/src/main.tsx",
+          "path_match": false,
+          "repo": "BerriAI/moyai",
+          "url": "https://github.com/BerriAI/moyai/blob/733071e32f26fd96248981910437caff9813e43e/packages/web/src/main.tsx#L405"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "apps/web/src/data/query-client.ts",
+          "path_match": false,
+          "repo": "abacusai/abacusai-bot",
+          "url": "https://github.com/abacusai/abacusai-bot/blob/07510d07764c8555f0ba1bd8c9866b68af52060e/apps/web/src/data/query-client.ts#L97"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 1,
+          "path": "src/app/src/hooks/useChatStreaming.ts",
+          "path_match": false,
+          "repo": "lemonade-sdk/lemonade",
+          "url": "https://github.com/lemonade-sdk/lemonade/blob/fe25082ed283efcf2a077c6e4cdef12d17ef6872/src/app/src/hooks/useChatStreaming.ts#L278"
+        }
+      ],
+      "hermes_signal": {
+        "archived": false,
+        "changed": false,
+        "license": "NOASSERTION",
+        "matches": 3,
+        "path": "agent/tool_executor.py",
+        "path_match": true,
+        "repo": "NousResearch/hermes-agent",
+        "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/agent/tool_executor.py#L52"
+      },
+      "key": "parallel",
+      "phase": null,
+      "primary": "matched multi-read critical path ms and p95 wait",
+      "screen": null,
+      "status": "inspect",
+      "target": "agent/tool_call_batches.py + agent/tool_executor.py",
+      "treatment": "Compare current scheduler with bounded contiguous independent reads before the first barrier; include read/write/read and repeated subagent cases.",
+      "veto": "Read crossing a mutation, changed authorization count, callback order, failure handling or uncancelled work."
+    },
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "src/infra/queues.ts",
+          "path_match": true,
+          "repo": "nexu-io/opengame",
+          "url": "https://github.com/nexu-io/opengame/blob/08a122c1031c78bc086af21f37a42c68ccd286d8/src/infra/queues.ts#L542"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "src/runtime/cache/streaming.cpp",
+          "path_match": true,
+          "repo": "gufo-org/gufo",
+          "url": "https://github.com/gufo-org/gufo/blob/40100d6842b533359395a46af2e49e0431eab890/src/runtime/cache/streaming.cpp#L891"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "NOASSERTION",
+          "matches": 1,
+          "path": "crates/dap/src/transport.rs",
+          "path_match": true,
+          "repo": "zed-industries/zed",
+          "url": "https://github.com/zed-industries/zed/blob/424843ec7fd80495be12ed3d7daaa4f4dbc4dacf/crates/dap/src/transport.rs#L125"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "crates/oi-kit-agent/src/mcp/client.rs",
+          "path_match": false,
+          "repo": "aaif-goose/goose",
+          "url": "https://github.com/aaif-goose/goose/blob/d7dcf763dfddd8e2fe123320fcee593c555406e6/crates/oi-kit-agent/src/mcp/client.rs#L174"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "packages/coding-agent/src/modes/rpc/rpc-mode.ts",
+          "path_match": false,
+          "repo": "earendil-works/pi",
+          "url": "https://github.com/earendil-works/pi/blob/dadd95045c6902b9c05c4f19a0e35bd7c788c553/packages/coding-agent/src/modes/rpc/rpc-mode.ts#L25"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "codex-rs/app-server/src/lib.rs",
+          "path_match": false,
+          "repo": "openai/codex",
+          "url": "https://github.com/openai/codex/blob/9f76ef5111db0a0640e2867ea148c83816ddc3f2/codex-rs/app-server/src/lib.rs#L552"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Unlicense",
+          "matches": 1,
+          "path": "crates/core/main.rs",
+          "path_match": false,
+          "repo": "BurntSushi/ripgrep",
+          "url": "https://github.com/BurntSushi/ripgrep/blob/3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f/crates/core/main.rs#L295"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "packages/desktop/apps/desktop/src/workspace/servers/sidecar/shell_env.rs",
+          "path_match": false,
+          "repo": "anomalyco/opencode",
+          "url": "https://github.com/anomalyco/opencode/blob/fe33a4c98e4a14214468a539be29f4b62311c67e/packages/desktop/apps/desktop/src/workspace/servers/sidecar/shell_env.rs#L377"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "crates/pyrefly_util/src/watcher.rs",
+          "path_match": false,
+          "repo": "pyrefly-org/pyrefly",
+          "url": "https://github.com/pyrefly-org/pyrefly/blob/572b41124960c8ca8bd3b1bf7331cd458b6f6b65/crates/pyrefly_util/src/watcher.rs#L11"
+        }
+      ],
+      "hermes_signal": {
+        "archived": false,
+        "changed": false,
+        "license": "NOASSERTION",
+        "matches": 1,
+        "path": "hermes_cli/gateway_client.py",
+        "path_match": true,
+        "repo": "NousResearch/hermes-agent",
+        "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/hermes_cli/gateway_client.py#L190"
+      },
+      "key": "events",
+      "phase": null,
+      "primary": "p95 delivery lag ms, peak RSS and first event",
+      "screen": null,
+      "status": "inspect",
+      "target": "hermes_cli/gateway_client.py + gateway/session_events.py",
+      "treatment": "Measure queue depth and slow-consumer lag. Batch internal wakeups only, not external events; compare bounded queues at fixed load.",
+      "veto": "Lost, duplicated or reordered event, broken gap signal, orphan RPC or stalled cancellation."
+    },
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "packages/ai/src/cache-warming.ts",
+          "path_match": true,
+          "repo": "earendil-works/pi",
+          "url": "https://github.com/earendil-works/pi/blob/dadd95045c6902b9c05c4f19a0e35bd7c788c553/packages/ai/src/cache-warming.ts#L31"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "python/sglang/srt/mem_cache/radix_cache.py",
+          "path_match": true,
+          "repo": "sgl-project/sglang",
+          "url": "https://github.com/sgl-project/sglang/blob/864da97180a52632482515ffcb221c480c454196/python/sglang/srt/mem_cache/radix_cache.py#L39"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "vllm/v1/core/kv_cache_manager.py",
+          "path_match": true,
+          "repo": "vllm-project/vllm",
+          "url": "https://github.com/vllm-project/vllm/blob/3b733a57331029e66e2de6255e9164484dd0213c/vllm/v1/core/kv_cache_manager.py#L36"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "aider/coders/base_coder.py",
+          "path_match": false,
+          "repo": "Aider-AI/aider",
+          "url": "https://github.com/Aider-AI/aider/blob/5dc9490bb35f9729ef2c95d00a19ccd30c26339c/aider/coders/base_coder.py#L115"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "codex-rs/core/src/client.rs",
+          "path_match": false,
+          "repo": "openai/codex",
+          "url": "https://github.com/openai/codex/blob/9f76ef5111db0a0640e2867ea148c83816ddc3f2/codex-rs/core/src/client.rs#L381"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 2,
+          "path": "src/serving/text/text_generation_scheduler.cpp",
+          "path_match": false,
+          "repo": "gufo-org/gufo",
+          "url": "https://github.com/gufo-org/gufo/blob/40100d6842b533359395a46af2e49e0431eab890/src/serving/text/text_generation_scheduler.cpp#L1568"
+        }
+      ],
+      "hermes_signal": {
+        "archived": false,
+        "changed": false,
+        "license": "NOASSERTION",
+        "matches": 3,
+        "path": "agent/prompt_cache_clock.py",
+        "path_match": true,
+        "repo": "NousResearch/hermes-agent",
+        "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/agent/prompt_cache_clock.py#L15"
+      },
+      "key": "prefix",
+      "phase": null,
+      "primary": "provider-reported cache reads, billable input, first token ms",
+      "screen": null,
+      "status": "inspect",
+      "target": "agent/prompt_cache_boundary.py",
+      "treatment": "Measure stable-prefix byte churn across resumed requests; test deterministic serialization only inside an existing cache segment, with no priming calls.",
+      "veto": "Prompt drift, stale instructions, added requests, vendor fallback or cross-tenant cache scope."
+    },
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "codex-rs/core/src/shell_snapshot.rs",
+          "path_match": true,
+          "repo": "openai/codex",
+          "url": "https://github.com/openai/codex/blob/9f76ef5111db0a0640e2867ea148c83816ddc3f2/codex-rs/core/src/shell_snapshot.rs#L30"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/core/terminal/shell_snapshot.zig",
+          "path_match": true,
+          "repo": "vercel-labs/fx",
+          "url": "https://github.com/vercel-labs/fx/blob/9b1aa2a96c379e8d9a5776d303a582373bf052d6/src/core/terminal/shell_snapshot.zig#L366"
+        }
+      ],
+      "hermes_signal": null,
+      "key": "shell",
+      "phase": null,
+      "primary": "cold and repeated harmless command wall ms",
+      "screen": null,
+      "status": "inspect",
+      "target": "tools/terminal_tool.py",
+      "treatment": "Profile repeated shell startup first. Test reuse of immutable launch metadata only, never rendered secrets or session state.",
+      "veto": "Cwd, environment, approval, rc-file change, backend, isolation, exit or signal mismatch."
+    },
+    {
+      "changed_examples": 0,
+      "deploy": false,
+      "external": [
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 3,
+          "path": "packages/agent/src/mcp/tool-search.ts",
+          "path_match": true,
+          "repo": "abacusai/abacusai-bot",
+          "url": "https://github.com/abacusai/abacusai-bot/blob/07510d07764c8555f0ba1bd8c9866b68af52060e/packages/agent/src/mcp/tool-search.ts#L20"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "src/core/mcp/selected_schema.zig",
+          "path_match": true,
+          "repo": "vercel-labs/fx",
+          "url": "https://github.com/vercel-labs/fx/blob/9b1aa2a96c379e8d9a5776d303a582373bf052d6/src/core/mcp/selected_schema.zig#L35"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 2,
+          "path": "src/languageservice/services/yamlSchemaService.ts",
+          "path_match": true,
+          "repo": "redhat-developer/yaml-language-server",
+          "url": "https://github.com/redhat-developer/yaml-language-server/blob/0f2d3641df109657286f2b74ed1a79455ddf8baf/src/languageservice/services/yamlSchemaService.ts#L258"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 3,
+          "path": "packages/core/src/core/client.ts",
+          "path_match": false,
+          "repo": "QwenLM/qwen-code",
+          "url": "https://github.com/QwenLM/qwen-code/blob/ceedddaaa4d65ed680a5dd21b4416e813de09875/packages/core/src/core/client.ts#L165"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "Apache-2.0",
+          "matches": 2,
+          "path": "codex-rs/core/src/tools/parallel.rs",
+          "path_match": false,
+          "repo": "openai/codex",
+          "url": "https://github.com/openai/codex/blob/9f76ef5111db0a0640e2867ea148c83816ddc3f2/codex-rs/core/src/tools/parallel.rs#L890"
+        },
+        {
+          "archived": false,
+          "changed": false,
+          "license": "MIT",
+          "matches": 1,
+          "path": "packages/mcp/src/client.ts",
+          "path_match": false,
+          "repo": "earendil-works/pi",
+          "url": "https://github.com/earendil-works/pi/blob/dadd95045c6902b9c05c4f19a0e35bd7c788c553/packages/mcp/src/client.ts#L611"
+        }
+      ],
+      "hermes_signal": {
+        "archived": false,
+        "changed": false,
+        "license": "NOASSERTION",
+        "matches": 3,
+        "path": "agent/tool_snapshot.py",
+        "path_match": true,
+        "repo": "NousResearch/hermes-agent",
+        "url": "https://github.com/NousResearch/hermes-agent/blob/b938355219d76359b5a86d3a5622ca0b523dcf6b/agent/tool_snapshot.py#L87"
+      },
+      "key": "catalog",
+      "phase": null,
+      "primary": "serialization CPU ms, wire bytes and first useful output",
+      "screen": {
+        "blocks": 12,
+        "cached_us": 43.372704999999996,
+        "deploy": false,
+        "paired_saved_us": -40.697395,
+        "schemas": 14,
+        "status": "reject JSON cache",
+        "stock_us": 2.61604,
+        "wins": 0
+      },
+      "status": "hold JSON variant",
+      "target": "tools/deferral.py + agent/tool_snapshot.py",
+      "treatment": "Cache only schema serialization within one immutable catalog generation; invalidate on plugin, toolset, permission and provider change. Never remove tools.",
+      "veto": "Any schema byte, order, authorization, deferred lookup or newly installed tool differs."
+    }
+  ],
+  "started": "2026-12-21T18:19:22.195598+00:00",
+  "version": 1
+}

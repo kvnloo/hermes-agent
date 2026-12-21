@@ -1,0 +1,259 @@
+{
+  "adapter_sha256": "5a0cac2fc6d39e8087760d3e041b68ebc04d724767bf8484e42a53fefc9a0527",
+  "script_sha256": "406b71c8f86220cdcb55f67ffffae23b5be3a62e31988671b0e8bc303fc7eb21",
+  "schema_set_sha256": "fe6430529a772abe6b450f35c7833ceac727273da0aca7dfb026895c095cc881",
+  "schemas": 14,
+  "wire_controls": true,
+  "repeats": 100,
+  "rows": [
+    {
+      "arm": "stock",
+      "us": 2.72084,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.71667,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.05416,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.65792,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.58458,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.35458,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.34916,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.64042,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.56,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.6275,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 47.71625,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.8025,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.68917,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.15125,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.11916,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.62208,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.585,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 42.96792,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.27,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.75083,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.57292,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 42.99584,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 44.25459,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.71375,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.59875,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.36833,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.015,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.705,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.755,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.39417,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.155,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.6075,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.57208,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.02541,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.04417,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.62542,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.55875,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.28375,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 42.9775,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.60208,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.55833,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 42.52708,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.28916,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.61,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.51584,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.44417,
+      "same": true
+    },
+    {
+      "arm": "cached",
+      "us": 43.37708,
+      "same": true
+    },
+    {
+      "arm": "stock",
+      "us": 2.7025,
+      "same": true
+    }
+  ],
+  "summary": {
+    "stock_us": 2.61604,
+    "cached_us": 43.372704999999996,
+    "paired_saved_us": -40.697395,
+    "wins": 0,
+    "blocks": 12,
+    "status": "reject JSON cache",
+    "deploy": false
+  }
+}

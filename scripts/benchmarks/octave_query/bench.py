@@ -144,6 +144,18 @@ def metadata(sid, cwd):
         return f, sid
 
 
+def parse_stream(stdout):
+    logs = [json.loads(x) for x in stdout.splitlines() if x.strip()]
+    if (
+        not logs
+        or not all(isinstance(item, dict) for item in logs)
+        or logs[-1].get("type") != "result"
+        or sum(item.get("type") == "result" for item in logs) != 1
+    ):
+        raise ValueError("expected one terminal result")
+    return logs, logs[-1]
+
+
 def run(arm, prompt, cwd, resume=None):
     require_live()
     env = {
@@ -194,10 +206,7 @@ def run(arm, prompt, cwd, resume=None):
         )
     else:
         if arm == "transport":
-            logs = [json.loads(x) for x in p.stdout.splitlines() if x.strip()]
-            if sum(item.get("type") == "result" for item in logs) != 1:
-                raise ValueError("expected one terminal result")
-                last = logs[-1] if logs else {}
+            logs, last = parse_stream(p.stdout)
             f.update(
                 result=last.get("type"),
                 result_code=last.get("exit_code"),
