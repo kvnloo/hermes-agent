@@ -245,7 +245,7 @@ def _git_clone(url: str, dest: Path) -> None:
     from hermes_cli.git_credentials import run_git_with_credential_fallback
     try:
         result = run_git_with_credential_fallback(
-            ["git", "clone", "--depth", "1", url, str(dest)], url, env=noninteractive_git_env(),
+            ["git", "clone", url, str(dest)], url, env=noninteractive_git_env(),
             capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
     except FileNotFoundError as exc:
@@ -255,7 +255,7 @@ def _git_clone(url: str, dest: Path) -> None:
 
 
 def _stage_source(source: str, workdir: Path) -> tuple[Path, str]:
-    """Resolve *source* to ``(staged_dir, provenance)``: git URLs are shallow-cloned into
+    """Resolve *source* to ``(staged_dir, provenance)``: git URLs are cloned (full history) into
     *workdir* (``.git`` removed); a local directory is used in place."""
     src_str = source.strip()
     if _looks_like_git_url(src_str):

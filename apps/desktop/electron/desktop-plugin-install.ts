@@ -417,20 +417,19 @@ function sparseCheckoutPattern(subdir: string): string {
   return `/${subdir.replace(/^\/+|\/+$/g, '').replace(/([\\*?[])/g, '\\$1')}/\n`
 }
 
-// A subdirectory install is a blobless clone with a sparse checkout of that folder: a plugin inside
-// a monorepo (Hindsight: 170 MB at depth 1, 2 MB for its plugin folder) otherwise downloads every
-// file in the repository and times out on slow connections.
+// Clones are always full: shallow and partial clones corrupt packs and trigger lazy-fetch storms. A
+// subdirectory install sparse-checks-out only that folder.
 async function cloneToTemp(gitBin: string, gitUrl: string, subdir: string | null): Promise<string> {
   const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'hermes-plugin-'))
 
   try {
     if (!subdir) {
-      await runGitOrThrow(gitBin, ['clone', '--depth', '1', gitUrl, tmpRoot])
+      await runGitOrThrow(gitBin, ['clone', gitUrl, tmpRoot])
 
       return tmpRoot
     }
 
-    await runGitOrThrow(gitBin, ['clone', '--depth', '1', '--filter=blob:none', '--no-checkout', gitUrl, tmpRoot])
+    await runGitOrThrow(gitBin, ['clone', '--no-checkout', gitUrl, tmpRoot])
     await runGitOrThrow(gitBin, ['config', 'core.sparseCheckout', 'true'], tmpRoot)
     await fsp.mkdir(path.join(tmpRoot, '.git', 'info'), { recursive: true })
     await fsp.writeFile(path.join(tmpRoot, '.git', 'info', 'sparse-checkout'), sparseCheckoutPattern(subdir), 'utf8')
@@ -460,10 +459,10 @@ async function headSha(gitBin: string, cloneRoot: string, revision = 'HEAD'): Pr
 }
 
 /** Detach the clone at `sha` (a full commit or tag-object SHA) and return the commit checked out (a tag
- *  pin's peeled commit). A shallow default-branch clone lacks it when the pin sits on another branch. */
+ *  pin's peeled commit). The clone lacks it when no branch reaches the pin. */
 async function checkoutCommit(gitBin: string, cloneRoot: string, sha: string): Promise<string> {
   if ((await headSha(gitBin, cloneRoot)) !== sha) {
-    await runGitOrThrow(gitBin, ['fetch', '--depth', '1', 'origin', sha], cloneRoot)
+    await runGitOrThrow(gitBin, ['fetch', 'origin', sha], cloneRoot)
     await runGitOrThrow(gitBin, ['checkout', '--detach', sha], cloneRoot)
   }
 

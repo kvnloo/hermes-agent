@@ -159,11 +159,11 @@ def _git_resolve_commit(repo: Path, git_exe: str, revision: str) -> str:
 
 
 def _checkout_exact_revision(repo: Path, git_exe: str, revision: str, source_url: str = "") -> None:
-    """Fetch and detach at one immutable commit, then verify the resulting HEAD. The checkout is
-    a network verb too: in a partial (subdirectory) clone it downloads the file contents."""
+    """Fetch and detach at one immutable commit, then verify the resulting HEAD. The fetch covers a
+    pin that no branch of the clone reaches."""
     timeout = _pc()._clone_timeout_seconds()
     for verb, args, failure_prefix in (
-        ("fetch", ("fetch", "--depth", "1", "origin", revision), f"Git commit '{revision}' could not be fetched:\n"),
+        ("fetch", ("fetch", "origin", revision), f"Git commit '{revision}' could not be fetched:\n"),
         ("checkout", ("checkout", "--detach", revision), f"Git checkout of commit '{revision}' failed:\n"),
     ):
         try:
@@ -221,16 +221,15 @@ def _clone_plugin_repo(tmp_clone: Path, git_url: str, revision: Optional[str],
     """Shallow-clone *git_url* into *tmp_clone* (detached at *revision* when given), scrub any
     credentials from the recorded origin, and return the installed HEAD SHA.
 
-    A *subdir* install is a blobless clone with a sparse checkout of that subdirectory: a plugin
-    living in a monorepo (Hindsight: 170 MB at depth 1, 2 MB for its plugin folder) otherwise
-    downloads every file in the repository, which times out on slow connections."""
+    Clones are always full: shallow and partial clones corrupt packs and trigger lazy-fetch storms.
+    A *subdir* install sparse-checks-out only that folder, so a large monorepo downloads its history
+    (bounded by the clone timeout) but writes only the plugin's files."""
     git_exe = _pc()._resolve_git_executable()
     if not git_exe:
         raise _pc().PluginOperationError("git is not installed or not in PATH.", failure_class="git_missing")
     clone_timeout = _pc()._clone_timeout_seconds()
-    partial = ["--filter=blob:none"] if subdir else []
     no_checkout = ["--no-checkout"] if revision or subdir else []
-    clone_args = ["clone", "--depth", "1", *partial, *no_checkout, git_url, str(tmp_clone)]
+    clone_args = ["clone", *no_checkout, git_url, str(tmp_clone)]
     try:
         result = _pc()._run_plugin_git(git_exe, tmp_clone.parent, *clone_args, auth_url=git_url,
                                  timeout=clone_timeout)
