@@ -1,7 +1,7 @@
 """Partial and full clones updated N-1 -> HEAD -> next release through the real ``hermes update``.
 
-Users' checkouts come in several shapes: HEAD's installer makes a ``--filter=blob:none`` clone,
-installers from late Sep 2026 made ``--filter=tree:0`` ones, and plenty of users cloned the repository
+Users' checkouts come in several shapes: install.ps1 (and earlier install.sh) makes a
+``--filter=blob:none`` clone, installers from late Sep 2026 made ``--filter=tree:0`` ones, and plenty of users cloned the repository
 themselves (a full clone). Each shape is seeded as that clone of N-1 over smart HTTP, adopted by
 N-1's own ``scripts/install.sh``, then updated twice: to HEAD (N-1's updater hands off to HEAD's),
 and to one more upstream release (HEAD's updater end to end). The three installs run concurrently.

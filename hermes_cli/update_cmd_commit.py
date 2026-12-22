@@ -644,7 +644,7 @@ def target_syntax_error(git_cmd, root: Path, target_ref: str, relpaths) -> tuple
         if unread := [rel for rel in names if rel not in files]:
             files.update(read_target_files(git_cmd, root, target_ref, unread))
     except subprocess.TimeoutExpired:
-        # A blobless install (install.sh clones --filter=blob:none) lazily fetches each changed blob
+        # A blobless install (install.ps1 and earlier install.sh) lazily fetches each changed blob
         # in its own round trip; on a slow link that outlasts the limit.
         print("  ⚠ Syntax preflight skipped (slow object fetch); the post-update check still runs.")
         return None

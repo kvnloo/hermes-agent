@@ -840,16 +840,26 @@ stage_repository() {
             git -C "$INSTALL_DIR" config fetch.writeCommitGraph false \
                 || log_warn "could not disable fetch.writeCommitGraph in $INSTALL_DIR"
             # A treeless (tree:0) checkout from a late-September installer downloads whole
-            # directory snapshots again on every history walk (#129514). Fetch its trees once; the
-            # new filter is recorded only after that succeeds, so `hermes update` retries otherwise.
+            # directory snapshots again on every history walk (#129514). Make it a full clone:
+            # the partial-clone settings are dropped only once no object is missing. If some
+            # still are, record blob:none so the next run does not download everything again.
             if [ "$(git -C "$INSTALL_DIR" config --get remote.origin.partialclonefilter)" = tree:0 ]; then
-                if run_logged --may-fail "Fetching directory history once (treeless checkout)" \
+                local fetched=true missing
+                run_logged --may-fail "Fetching full history once (treeless checkout)" \
                     git -C "$INSTALL_DIR" -c gc.auto=0 -c maintenance.auto=false fetch --refetch \
-                    --filter=blob:none origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"; then
+                    --no-filter --tags --prune origin || fetched=false
+                if missing="$(set -o pipefail; GIT_NO_LAZY_FETCH=1 git -C "$INSTALL_DIR" rev-list --objects \
+                        --all --reflog --indexed-objects --missing=print 2>/dev/null \
+                        | awk '/^[?]/ { n++ } END { print n + 0 }')" && [ "$missing" = 0 ]; then
+                    git -C "$INSTALL_DIR" config --unset-all remote.origin.partialclonefilter \
+                        && git -C "$INSTALL_DIR" config --unset-all remote.origin.promisor \
+                        || log_warn "could not remove the partial-clone settings from $INSTALL_DIR"
+                    git -C "$INSTALL_DIR" config --unset-all extensions.partialclone || true
+                elif [ "$fetched" = true ]; then
                     git -C "$INSTALL_DIR" config remote.origin.partialclonefilter blob:none \
                         || log_warn "could not record the blobless filter in $INSTALL_DIR"
                 else
-                    log_warn "could not fetch the directory history; the next hermes update retries it"
+                    log_warn "could not fetch the history; the next hermes update retries it"
                 fi
             fi
         fi
@@ -963,17 +973,14 @@ stage_repository() {
         if quiet_output; then progress=(--progress); fi
         staged="$(mktemp -d "$(dirname "$INSTALL_DIR")/.hermes-clone-XXXXXX")" || fail "cannot stage clone" filesystem_error
         for attempt in 1 2 3; do
-            # Blobless: every commit, tree and release tag (runtime identity is
-            # the nearest reachable release; --commit pins and branch switches
-            # still resolve), file contents fetched on demand. Not treeless:
-            # a long-lived treeless checkout re-downloads whole trees on every
-            # checkout and history walk (#129712).
+            # A full clone: all history and file contents, so nothing is left to
+            # download later. No --filter (partial clone) and no --depth.
             label="Cloning repository ($BRANCH) into $INSTALL_DIR"
             [ "$attempt" = 1 ] || label="$label (attempt $attempt of 3)"
             # A pinned install materializes only the pin (below): checking out the
             # branch tip first fetches and rewrites every file the two differ in.
             if run_logged "$label" git clone ${progress[@]+"${progress[@]}"} \
-                --filter=blob:none ${no_checkout:+"$no_checkout"} --branch "$BRANCH" "$REPO_URL" "$staged/tree"; then
+                ${no_checkout:+"$no_checkout"} --branch "$BRANCH" "$REPO_URL" "$staged/tree"; then
                 cloned=true
                 break
             fi
@@ -981,11 +988,11 @@ stage_repository() {
             [ "$attempt" = 3 ] || sleep "$((attempt * 5))"
         done
         if [ "$cloned" = false ]; then
-            # The checkout step is where throttled downloads die: clone the
-            # graph alone, then retry materializing the tree separately.
+            # The checkout step is where throttled downloads die: clone without
+            # it, then retry materializing the files separately.
             log_warn "direct clone failed; trying deferred checkout"
             if run_logged "Cloning history" git clone ${progress[@]+"${progress[@]}"} \
-                --filter=blob:none --no-checkout --branch "$BRANCH" "$REPO_URL" "$staged/tree"; then
+                --no-checkout --branch "$BRANCH" "$REPO_URL" "$staged/tree"; then
                 cloned=deferred
             fi
         fi
@@ -1027,10 +1034,8 @@ stage_repository() {
             fail "cannot publish cloned checkout" filesystem_error
         fi
         rmdir "$staged"
-        # A treeless checkout must never write a commit-graph: over a graph with
-        # changed-path data that lazy-fetches the trees of every unseen commit, in a
-        # loop (#127711). gc.auto stays on: `hermes update` folds lazy-fetch packs with
-        # `gc --auto`.
+        # Commit-graph writes stay off, as on earlier installs: on a treeless checkout
+        # they lazy-fetch trees in a loop (#127711).
         git -C "$INSTALL_DIR" config maintenance.commit-graph.enabled false \
             || log_warn "could not disable maintenance.commit-graph.enabled in $INSTALL_DIR"
         git -C "$INSTALL_DIR" config gc.writeCommitGraph false \

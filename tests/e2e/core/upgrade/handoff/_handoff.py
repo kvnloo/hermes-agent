@@ -210,7 +210,7 @@ def _install_with_installer(root: Path, column: str, ref: str) -> Install:
     """``ref``'s own installer into an empty HOME, installing ``ref``."""
     root.mkdir(parents=True, exist_ok=True)
     origin = I.make_origin(root, ref)
-    # Serve partial clones as GitHub does: the installer asks for ``--filter=blob:none``.
+    # Serve partial clones as GitHub does: older installers and install.ps1 ask for ``--filter=blob:none``.
     I.git("config", "uploadpack.allowFilter", "true", cwd=origin)
     I.git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=origin)
     sb = I.new_sandbox(root / "sb", origin)

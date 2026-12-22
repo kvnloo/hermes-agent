@@ -33,7 +33,7 @@ sleep() {{ :; }}
 git() {{
     if [ "$1" = clone ]; then
         printf '%s\\n' "$*" >> {shlex.quote(attempts.as_posix())}
-        case " $* " in *" --filter=blob:none --no-checkout "*) ;; *) return 1 ;; esac
+        case " $* " in *" --no-checkout "*) ;; *) return 1 ;; esac
     fi
     if [ "{int(materialize_fails)}" = 1 ] && [ "${{3:-}}" = reset ]; then return 1; fi
     command git "$@"
@@ -56,11 +56,12 @@ stage_repository
 POWERSHELL = next((c for c in ("pwsh", "powershell") if shutil.which(c)), None)
 
 
-def _run_repository_stage(installer: str, tmp_path: Path, install: Path, origin_url: str) -> subprocess.CompletedProcess:
+def _run_repository_stage(installer: str, tmp_path: Path, install: Path, origin_url: str,
+                          *, prelude: str = "") -> subprocess.CompletedProcess:
     env = dict(os.environ, HOME=tmp_path.as_posix(), HERMES_HOME=(tmp_path / "home").as_posix(),
                HERMES_INSTALL_DIR=install.as_posix(), HERMES_REPO_URL=origin_url)
     if installer == "sh":
-        script = f"source {shlex.quote((ROOT / 'scripts/install.sh').as_posix())} --manifest\nsleep() {{ :; }}\nstage_repository\n"
+        script = f"source {shlex.quote((ROOT / 'scripts/install.sh').as_posix())} --manifest\nsleep() {{ :; }}\n{prelude}\nstage_repository\n"
         return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
     if os.name != "nt":
         # pwsh on POSIX cannot run the Windows-only pinned Git: seed its PM store slot with host git.
@@ -102,20 +103,70 @@ def test_existing_treeless_checkout_is_refetched_before_update(tmp_path, install
         git(source, "commit", "-m", f"history {index}")
     git(source, "remote", "add", "origin", origin.as_posix())
     git(source, "push", "origin", "main")
+    git(source, "checkout", "-b", "gone")
+    (source / "gone.txt").write_text("gone\n", encoding="utf-8")
+    git(source, "add", "gone.txt")
+    git(source, "commit", "-m", "gone")
+    git(source, "push", "origin", "gone")
+    git(source, "checkout", "main")
     git(origin, "config", "uploadpack.allowFilter", "true")
     git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
 
     # A file:// URL: git ignores --filter on a plain-path clone and would copy every tree.
     subprocess.run(["git", "clone", "--filter=tree:0", origin.as_uri(), install.as_posix()],
                    check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    git(origin, "update-ref", "-d", "refs/heads/gone")  # deleted upstream since the clone
     assert git(install, "config", "--get", "remote.origin.partialclonefilter").stdout.strip() == "tree:0"
     head = git(install, "rev-parse", "HEAD").stdout.strip()
 
     result = _run_repository_stage(installer, tmp_path, install, origin.as_uri())
     assert result.returncode == 0, result.stdout + result.stderr
-    assert git(install, "config", "--get", "remote.origin.partialclonefilter").stdout.strip() == "blob:none"
     assert git(install, "rev-parse", "HEAD").stdout.strip() == head, "the checkout was re-cloned, not converted"
     git(install, "rev-list", "HEAD", "--", "history.txt", GIT_NO_LAZY_FETCH="1")  # history answers offline
+    config = git(install, "config", "--local", "--list").stdout
+    if installer == "ps1":
+        assert "remote.origin.partialclonefilter=blob:none" in config, config
+        return
+    assert "promisor" not in config and "partialclone" not in config, config
+    missing = git(install, "rev-list", "--objects", "--all", "--missing=print", GIT_NO_LAZY_FETCH="1").stdout
+    assert not [line for line in missing.splitlines() if line.startswith("?")], missing
+
+
+@pytest.mark.live_system_guard_bypass
+@pytest.mark.parametrize("blocker", ["unfetchable_objects", "count_fails"])
+def test_treeless_checkout_stays_partial_unless_proven_complete(tmp_path, blocker):
+    """Dropping the promisor keys with objects still missing would leave a broken repository; it
+    settles on blobless, so the next run does not download the history again."""
+    source = tmp_path / "source"
+    origin = tmp_path / "origin.git"
+    install = tmp_path / "install"
+    def git(cwd, *args):
+        return subprocess.run(["git", "-C", str(cwd), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                              check=True, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
+    source.mkdir()
+    git(source, "init", "-b", "main")
+    for name in ("main", "side"):
+        if name == "side":
+            git(source, "checkout", "-b", name)
+        (source / f"{name}.txt").write_text(name, encoding="utf-8")
+        git(source, "add", ".")
+        git(source, "commit", "-m", name)
+    git(source, "checkout", "main")
+    subprocess.run(["git", "clone", "--bare", str(source), str(origin)], check=True, capture_output=True)
+    git(origin, "config", "uploadpack.allowFilter", "true")
+    subprocess.run(["git", "clone", "--filter=tree:0", origin.as_uri(), str(install)], check=True, capture_output=True)
+    prelude = ""
+    if blocker == "unfetchable_objects":
+        # A local ref outside the fetch refspec keeps a commit whose trees are never refetched.
+        git(install, "update-ref", "refs/keep/side", "refs/remotes/origin/side")
+        git(origin, "update-ref", "-d", "refs/heads/side")
+    else:
+        prelude = 'git() { [ "${3:-}" = rev-list ] && return 128; command git "$@"; }'
+
+    result = _run_repository_stage("sh", tmp_path, install, origin.as_uri(), prelude=prelude)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert git(install, "config", "--get", "remote.origin.partialclonefilter") == "blob:none"
+    assert git(install, "config", "--get", "remote.origin.promisor") == "true"
 
 
 @pytest.mark.live_system_guard_bypass

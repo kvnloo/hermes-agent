@@ -846,7 +846,7 @@ def fetch_with_partial_clone_recovery(runner: Callable[..., subprocess.Completed
 
 
 def convert_treeless_checkout(repo_root: Path, **run_kwargs) -> bool:
-    """Turn a treeless (``tree:0``) checkout into the blobless layout installers now make (#129712).
+    """Turn a treeless (``tree:0``) checkout into a blobless checkout (#129712).
 
     A treeless checkout holds no trees, and git asks for a missing tree without telling the server
     which ones it already has, so every checkout and path-filtered history walk downloads complete

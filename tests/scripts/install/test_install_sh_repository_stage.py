@@ -294,3 +294,28 @@ def test_rerun_marks_partial_clone_packs_when_the_fetch_crashes(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert (install / "README").read_text() == "two"
     assert all(p.with_suffix(".promisor").exists() for p in packs)
+
+
+@pytest.mark.parametrize("path", ["direct", "deferred"])
+def test_fresh_install_is_a_full_clone(tmp_path, path):
+    """A fresh install holds every object: no promisor remote, nothing left to download later."""
+    origin = _origin(tmp_path / "origin")
+    _commit(origin, "two")  # "one" is now a file version only history holds
+    _git(origin, "config", "uploadpack.allowFilter", "true")
+    # Fail the first three clones so the deferred --no-checkout fallback publishes.
+    throttle = ('git() { if [ "$1" = clone ]; then case " $* " in *" --no-checkout "*) ;; *) return 1 ;; esac; fi; '
+                'command git "$@"; }') if path == "deferred" else ""
+    # A file:// URL: git ignores --filter on a plain-path clone, which would pass either way.
+    result = _stage(tmp_path, origin, extra_env={"HERMES_REPO_URL": origin.as_uri()}, prelude=throttle)
+    assert result.returncode == 0, result.stdout + result.stderr
+    _assert_full_clone(tmp_path / "install")
+
+
+def _assert_full_clone(install: Path) -> None:
+    config = _git(install, "config", "--local", "--list")
+    assert "promisor" not in config and "partialclone" not in config, config
+    assert _git(install, "rev-parse", "--is-shallow-repository") == "false"
+    missing = subprocess.run(
+        ["git", "-C", str(install), "rev-list", "--objects", "--all", "--missing=print"],
+        check=True, capture_output=True, text=True, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}).stdout
+    assert not [line for line in missing.splitlines() if line.startswith("?")], missing
