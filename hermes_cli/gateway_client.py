@@ -38,7 +38,7 @@ EVENT_OVERFLOW_BYTES = 8 * 1024 * 1024
 # The largest frame a client socket accepts. A ``session.resume`` answer carries the whole history,
 # so this bounds long Bot Chats: any dial that can receive a resume must pass it (``connect_gateway``
 # and ``tui_gateway.owner_forward.connect_owner`` both read it, so the two paths cannot drift).
-DEFAULT_MAX_FRAME_BYTES = 8 * 1024 * 1024
+DEFAULT_MAX_FRAME_BYTES = 64 * 1024 * 1024
 
 
 def gateway_ws_target(endpoint, ticket):

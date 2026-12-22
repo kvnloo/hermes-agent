@@ -288,7 +288,7 @@ async def test_launch_key_flags_are_never_silently_dropped(monkeypatch, tmp_path
     args = argparse.Namespace(resume="stored", api_key="launch-key", query="q", quiet=True)
     assert await gateway_chat.run_gateway_chat(args) == 0
     sent = {method: params for method, params in calls}
-    assert sent["session.resume"] == {"session_id": "stored", "api_key": "launch-key"}
+    assert sent["session.resume"] == {"session_id": "stored", "api_key": "launch-key", "omit_messages": True}
     assert sent["session.create"]["api_key"] == "launch-key"
 
 

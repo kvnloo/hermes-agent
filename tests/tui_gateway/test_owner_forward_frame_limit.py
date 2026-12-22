@@ -98,7 +98,7 @@ def test_an_explicit_frame_bound_is_honoured(tmp_path, monkeypatch):
 
     from gateway.hosted_room_attachments import MAX_ATTACHMENT_BYTES
     expected = (MAX_ATTACHMENT_BYTES + 2) // 3 * 4 + 2 ** 20
-    assert expected > gateway_client.DEFAULT_MAX_FRAME_BYTES
+    assert expected != gateway_client.DEFAULT_MAX_FRAME_BYTES
 
     async def call():
         async with owner_forward.connect_owner(Path(tmp_path), SimpleNamespace(api_origin="http://127.0.0.1:1"),
@@ -110,12 +110,13 @@ def test_an_explicit_frame_bound_is_honoured(tmp_path, monkeypatch):
 
 
 def test_a_relay_admits_a_prompt_on_a_chat_whose_transcript_passes_the_frame_bound(tmp_path, monkeypatch):
-    """The relay only needs ``session_id`` from ``session.resume``: a stored transcript past the 8 MiB
+    """The relay only needs ``session_id`` from ``session.resume``: a stored transcript past the frame
     bound must not ride the reply, or the socket closes with 1009 before ``prompt.submit`` (kvnloo on
     #156055). The owner here answers the way the real one does: the whole transcript unless
     ``omit_messages`` is set."""
     from hermes_cli import gateway_client
 
+    monkeypatch.setattr(gateway_client, "DEFAULT_MAX_FRAME_BYTES", 8 * 1024 * 1024)
     transcript = ["x" * 1024 * 1024 for _ in range(9)]
     seen = []
 

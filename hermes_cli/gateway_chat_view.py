@@ -196,7 +196,7 @@ class GatewayChatView:
         async with self._attaching:  # a submit acked meanwhile recovers against this snapshot, which covers it
             self.gaps += 1
             try:
-                snapshot = await self.client.rpc("session.resume", session_id=sid)
+                snapshot = await self.client.rpc("session.resume", session_id=sid, omit_messages=True)
             except Exception:  # health: allow BLE001 -- any failed re-attach ends the wait, never hangs it
                 if self.session_id == sid:
                     self._fail(GatewayClientError("session_replay_gap"))

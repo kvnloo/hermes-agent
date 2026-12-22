@@ -148,11 +148,15 @@ def _workspace_key(cwd):
         os.chdir(previous)
 
 
-async def _resume(client, args, **params):
+async def _resume(client, args, *, omit_messages=False, **params):
     """``session.resume``; ``--api-key`` re-supplies a launch-only key an owner restart revoked.
     The owner binds it only to a session launched with that same key (never durable); anything
-    else is a route override and refused like every other creation flag on resume."""
+    else is a route override and refused like every other creation flag on resume.
+    ``omit_messages``: a quiet run prints no history, and a long chat's transcript outgrows the
+    client's frame cap, closing the socket (1009) before the prompt is submitted."""
     key = getattr(args, "api_key", None)
+    if omit_messages:
+        params["omit_messages"] = True
     try:
         return await client.rpc("session.resume", **params, **({"api_key": key} if key else {}))
     except GatewayClientError as exc:
@@ -161,20 +165,21 @@ async def _resume(client, args, **params):
         raise
 
 
-async def _resume_latest(client, args):
+async def _resume_latest(client, args, *, omit_messages=False):
     """Bare ``-c``: this terminal's breadcrumb session when the owner still has it, else (and for
     ``--resume latest``) the owner's most recent CLI session, this workspace first."""
     from hermes_cli.terminal_breadcrumbs import read_breadcrumb
     crumb = (read_breadcrumb() or {}).get("session_id") if getattr(args, "continue_last", None) is True else None
     if isinstance(crumb, str) and crumb:
         try:
-            return await _resume(client, args, session_id=crumb)
+            return await _resume(client, args, omit_messages=omit_messages, session_id=crumb)
         except GatewayClientError as exc:
             if str(exc) not in RESUME_REFUSALS:
                 raise
     workspace = await asyncio.to_thread(_workspace_key, _caller_cwd(args))
     try:
-        return await _resume(client, args, latest="cli", **({"workspace": workspace} if workspace else {}))
+        return await _resume(client, args, omit_messages=omit_messages, latest="cli",
+                             **({"workspace": workspace} if workspace else {}))
     except GatewayClientError as exc:
         if str(exc) != "not_found":
             raise
@@ -199,18 +204,18 @@ async def run_gateway_chat(args, emitter=None):
         create_if_missing = bool(title and getattr(args, "create_if_missing", False))
         latest = wants_latest(args)
         if latest:
-            snapshot = await _resume_latest(client, args)
+            snapshot = await _resume_latest(client, args, omit_messages=quiet)
             check_resume_policy(args, snapshot)
         elif getattr(args, "resume", None) or (title and not create_if_missing):
             name = getattr(args, "resume", None) or title
             try:
                 # Exact id first, then title (latest lineage continuation), as the classic CLI did.
-                snapshot = await _resume(client, args, session_id=name)
+                snapshot = await _resume(client, args, omit_messages=quiet, session_id=name)
             except GatewayClientError as exc:
                 if str(exc) != "not_found":
                     raise
                 try:
-                    snapshot = await _resume(client, args, title=name)
+                    snapshot = await _resume(client, args, omit_messages=quiet, title=name)
                 except GatewayClientError as exc:
                     if str(exc) != "not_found":
                         raise
