@@ -45,8 +45,10 @@ def ea_smart_deny_line_text() -> str:
     return t("gateway.exec_approval.smart_deny_line")
 
 
-def ea_default_reason_text() -> str:
-    """Localized default "why it was flagged" reason when the approval carries none."""
+def ea_default_reason_text(description: Optional[str] = None) -> str:
+    """Preserve a supplied reason verbatim; blank reasons get the localized default."""
+    if description and description.strip():
+        return description
     return t("gateway.exec_approval.default_reason")
 
 
