@@ -2608,8 +2608,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         full_command_shown: bool = False) -> str:
         """Shared exec-approval prompt text: header + fenced (truncated) command + why it was flagged +
         the deadline line, plus the smart-deny line (``base_exec_approval.render_exec_approval``)."""
-        return render_exec_approval(self, str(command or ""), ea_default_reason_text() if description is None
-                                    else description, smart_denied, full_command_shown)[0]
+        return render_exec_approval(self, str(command or ""), ea_default_reason_text(description),
+                                    smart_denied, full_command_shown)[0]
 
     # ── Exec-approval prompt (template method). The choice set is one rule for every button
     # surface — three separate "same fix × N adapters" commits motivated lifting it here.
@@ -2647,7 +2647,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         Text and choice set are shared; adapters render them natively in ``_send_exec_approval_prompt``.
         A preview that cannot hold the whole command is preceded by the full command; when that cannot
         be sent, the card offers Deny only — nobody approves a command they could not read."""
-        description = ea_default_reason_text() if description is None else description
+        description = ea_default_reason_text(description)
         command = str(command or "")
         actions = self._exec_approval_actions(
             allow_permanent=allow_permanent, allow_session=allow_session, smart_denied=smart_denied)

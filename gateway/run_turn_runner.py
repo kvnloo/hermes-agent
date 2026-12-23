@@ -959,7 +959,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
             self._close_native_stream_boundary("Approval")
         # Redact credentials before display: the raw command string can carry secrets. Both the button and plain-text paths use this value.
         cmd = _redact_approval_command(approval_data.get("command", ""))
-        desc = _redact_approval_command(approval_data.get("description")) or ea_default_reason_text()
+        desc = ea_default_reason_text(_redact_approval_command(approval_data.get("description")))
         # Which policy asked rides as the reason's tail, budgeted last on both renders: it is left out
         # before the command preview is cut, so it can never make a prompt Deny-only.
         why = _redact_approval_command(approval_data.get("why") or "")

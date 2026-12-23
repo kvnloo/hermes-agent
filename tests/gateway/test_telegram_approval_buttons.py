@@ -55,6 +55,26 @@ class TestTelegramExecApproval:
     """Test the send_exec_approval method sends InlineKeyboard buttons."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("description", ["", "  "])
+    async def test_empty_description_still_sends_visible_reason(self, description):
+        adapter = _make_adapter()
+        mock_msg = MagicMock()
+        mock_msg.message_id = 42
+        adapter._bot.send_message = AsyncMock(return_value=mock_msg)
+
+        result = await adapter.send_exec_approval(
+            chat_id="12345",
+            command="rm -rf tmp-output",
+            session_key="agent:main:telegram:group:12345:99",
+            description=description,
+        )
+
+        assert result.success is True
+        text = adapter._bot.send_message.call_args[1]["text"]
+        assert t("gateway.exec_approval.default_reason") in text
+        assert "rm -rf tmp-output" in text
+
+    @pytest.mark.asyncio
     async def test_sends_inline_keyboard(self):
         adapter = _make_adapter()
         mock_msg = MagicMock()

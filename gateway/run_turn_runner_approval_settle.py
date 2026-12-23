@@ -46,7 +46,7 @@ def register_timeout_notice(
         timeout_s = approval_timeout_seconds()
     kind = approval_kind_of(approval_data)
     # A schedule card's body already is the description: repeating it as "why it was flagged" says nothing.
-    flagged = "" if is_schedule_kind(kind) else approval_data.get("description") or ea_default_reason_text()
+    flagged = "" if is_schedule_kind(kind) else ea_default_reason_text(approval_data.get("description"))
 
     def settle(reason: str) -> None:
         if reason != "timeout":
