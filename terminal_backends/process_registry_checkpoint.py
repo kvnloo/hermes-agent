@@ -116,6 +116,26 @@ class ProcessCheckpointMixin:
                                    and not entry.get("persist_on_release"))
         return self._kill_ended_session_jobs()
 
+    def session_awaits_job(self, session_ids) -> bool:
+        """Whether a running job started by one of ``session_ids`` still has a notice to deliver and
+        would die with its session (``reap_ended_session_jobs``). Matched on ``parent_session_id``,
+        the key that kill uses, in this registry and in the checkpoint: a managed worker's jobs are
+        only there. An unreadable checkpoint counts as no job."""
+        from terminal_backends.process_registry import _checkpoint_path
+        ids = {sid for sid in session_ids if sid}
+        if self._any_running(lambda s: s.parent_session_id in ids and not s.persist_on_release
+                             and (s.notify_on_complete or bool(s.watch_patterns))):
+            return True
+        try:
+            entries = json.loads(_checkpoint_path().read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return False
+        return any(isinstance(e, dict) and e.get("parent_session_id") in ids and not e.get("persist_on_release")
+                   and (e.get("notify_on_complete") or e.get("watch_patterns"))
+                   and e.get("pid_scope", "host") == "host"
+                   and self._detached_host_fate(e.get("pid"), e.get("host_start_time")) == "running"
+                   for e in entries)
+
     def _kill_ended_session_jobs(self, only: Optional[list[str]] = None) -> int:
         with self._lock:
             jobs = [s for s in self._running.values()

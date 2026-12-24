@@ -271,11 +271,61 @@ def cancel_orphan_close(authority, session_id):
         handle.cancel()
 
 
-def _fire_orphan_close(authority, session_id, reason):
-    authority.orphan_closes.pop(session_id, None)
-    live = authority.sessions.get(session_id)
-    if live is None or live.subscribers or session_id in authority.pending_closes or _retired(authority):
+def _awaits_job(authority, session_id):
+    """Blocking: this chat still has a running job that will report back, and ending the chat would
+    kill it. A kanban card's jobs end with the card, so they never hold it open."""
+    from gateway.session_local import profile_env_scope
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+    from terminal_backends.process_registry import process_registry
+    store = authority_persistence(authority)
+    target = _physical_target(authority, session_id)
+    row = store.sessions.get(target)
+    if row is None or row.source == 'kanban':
+        return False
+    home = store.scope.profile_dir
+    token = set_hermes_home_override(str(home))
+    try:
+        with profile_env_scope(home):
+            return process_registry.session_awaits_job({session_id, target, *store.lineage.lineage(target)})
+    finally:
+        reset_hermes_home_override(token)
+
+
+async def _close_unless_job_reports(authority, session_id, reason, live, handle):
+    """The dropped viewer's grace ran out: wait another grace while a job of this chat still has to
+    report back, otherwise close. ``handle`` stays in ``orphan_closes`` meanwhile, so a viewer that
+    returns still cancels this close and the session is not retired under it."""
+    def check():
+        return orphan_close_grace(authority) if _awaits_job(authority, session_id) else 0
+    try:
+        grace = await asyncio.to_thread(check)
+    except Exception:
+        logger.exception('Could not read the jobs of %s; closing it', session_id)
+        grace = 0
+    if authority.orphan_closes.get(session_id) is not handle or authority.sessions.get(session_id) is not live:
+        return  # a viewer came back, or a newer timer replaced this one
+    if grace:
+        logger.info('Session %s has no viewer but a job still running; kept open for %.0fs more', session_id, grace)
+        arm_orphan_close(authority, session_id, reason, grace)
         return
+    del authority.orphan_closes[session_id]
+    if live.subscribers or session_id in authority.pending_closes or _retired(authority):
+        return
+    authority.pending_closes[session_id] = close = _PendingClose(reason)
+    await _store_and_settle(authority, session_id, live, close)
+
+
+def _fire_orphan_close(authority, session_id, reason):
+    live = authority.sessions.get(session_id)
+    handle = authority.orphan_closes.get(session_id)
+    if live is None or live.subscribers or session_id in authority.pending_closes or _retired(authority):
+        authority.orphan_closes.pop(session_id, None)
+        return
+    if reason != 'startup_orphan_reap' and handle is not None:
+        from gateway.session_runtime_workers import track_mutation
+        track_mutation(authority, _close_unless_job_reports(authority, session_id, reason, live, handle))
+        return
+    authority.orphan_closes.pop(session_id, None)
     # The persisted pending close a viewer's own close uses: it completes once the turn settles, and
     # survives a restart. Never ``close_viewer_session``: that would interrupt the delegations.
     authority.pending_closes[session_id] = close = _PendingClose(reason)
