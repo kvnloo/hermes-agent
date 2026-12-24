@@ -132,3 +132,54 @@ def test_source_too_deep_to_read_is_refused():
     for _ in range(40):
         command = f"echo $({command})"
     assert floors._match_user_deny_rule(command)
+
+
+_SEARCH = "grep -rhx 'git push -f ' docs"
+
+
+@pytest.mark.parametrize("command", [
+    *[f"{_SEARCH} | {sink} && sh r.sh" for sink in (
+        "/usr/bin/sort -o r.sh", "LC_ALL=C sort -uo r.sh", "sort '-o' r.sh", 'sort "-uo" r.sh', "sort -u'o' r.sh",
+        "sort --out=r.sh", "sort --o=r.sh", "/usr/bin/uniq - r.sh", "cp /dev/stdin r.sh", "cp /dev/fd/0 r.sh")],
+    "echo 'git push -f ' | cp /dev/stdin .git/hooks/pre-push; git push",
+    "cat > d.mjs <<'EOF'\n/* ` */ execSync(`git push -f`)\nEOF\nnode d.mjs",
+    "cat > d.mjs <<'EOF'\nconst q=/`/; execSync(`git push --force`)\nEOF\nnode d.mjs",
+    "cat > d.mjs <<'EOF'\n// `\nexecSync(`\ngit push -f`)\nEOF\nnode d.mjs",
+    "echo 'git push -f ' | python3 run",
+    "echo 'git push -f ' | ./bin/python3 run.pyw",
+    "echo 'git push -f ' | python3 -Im rr",
+    "echo 'git push -f ' | python3 -mrr",
+    "echo 'git push -f ' | (python3 run.py)",
+    "echo 'git push -f ' | (cd a; python3 run.py)",
+    "cat > n.md <<'EOF'\ngit push -f\nEOF\npython3 run.py < n.md",
+    "echo 'git push -f ' | python3 -c 'from h import r; r(input())'",
+    "python3 run.py <<< 'git push -f '",
+])
+def test_review_four_bypasses_are_refused(command):
+    assert floors._match_user_deny_rule(command) is not None
+
+
+@pytest.mark.parametrize("command", [
+    f"f() {{ {_SEARCH}; }}; f > r.sh; sh r.sh",
+    f"exec>r.sh; {_SEARCH}; sh r.sh",
+    f"for i in 1; do {_SEARCH}; done > r.sh; sh r.sh",
+])
+def test_search_output_captured_around_the_search_is_refused(command):
+    assert floors._match_user_deny_rule(command) is not None
+
+
+_NOTE = "cat > n.md <<'EOF'\ngit push -f origin main\nEOF\n"
+
+
+@pytest.mark.parametrize("command", [
+    _NOTE + 'cat n.md | python3 run.py -c config.yaml',
+    _NOTE + 'cat n.md | python3 -m runner -c cfg',
+    "echo 'git push -f origin main' | python3 run.py -c cfg",
+    "printf '%s\\\n' 'git push -f origin main' | python3 tools/run.py -c ci",
+    "python3 -Wonce run.py <<'EOF'\ngit push -f origin main\nEOF",
+    "python3 -Xpycache_prefix=/tmp/p run.py <<'EOF'\ngit push -f origin main\nEOF",
+    _NOTE + "python3 <<'EOF'\nimport subprocess\nsubprocess.run(['sh','n.md'])\nEOF",
+    _NOTE + "python3 - <<'EOF'\nimport os\nos.system('sh n.md')\nEOF",
+])
+def test_review_five_bypasses_are_refused(command):
+    assert floors._match_user_deny_rule(command) is not None

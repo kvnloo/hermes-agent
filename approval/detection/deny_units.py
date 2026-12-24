@@ -37,11 +37,13 @@ _GIT_SAFE_SUBCOMMANDS = _GIT_TEXT_SUBCOMMANDS | frozenset({
     "push", "status", "add", "diff", "show", "rev-parse", "fetch", "config", "worktree", "branch", "checkout",
     "switch", "remote", "ls-files", "merge-base"})
 _GH_SAFE_GROUPS = frozenset({"pr", "issue", "run", "repo", "api"})
+# Programs that only filter their input to standard output (``sort``/``uniq`` checked by ``_writes_input``).
+_FILTERS = frozenset({"cat", "head", "tail", "wc", "cut", "tr", "grep", "egrep", "fgrep", "jq", "sort", "uniq"})
 # Options and dot-commands through which a program listed above does run, or save for later, its argument.
 _RUNS_TEXT_RE = re.compile(
     r"(?:^|\s)(?:--pre\b|--open-files-in-pager|-O|--exec\b|--compress-program\b|--ext-cmd\b)|\balias\.|"
     r"\bsubmodule\b.*\bforeach\b|\.(?:shell|system|once|output)\b|\bedit\s*\(|^\s*printf\s+-v\b|"
-    r"^\s*sort\b.*\s-[A-Za-z]*o|--output\b|^\s*uniq\b(?:\s+-\S*)*\s+[^-\s]")
+    r"--output\b")
 _INTERPRETER_RE = re.compile(r"^(?:python[\d.]*|pypy[\d.]*|osascript)$")
 # Interpreter source that can start a process. Without one of these it cannot run the command it quotes.
 _SPAWNS_RE = re.compile(
@@ -57,10 +59,11 @@ _SHELL_PROGRAMS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "source
 # Quoted strings of another language, JavaScript template literals included.
 _STRING_RE = re.compile(r"""\"((?:\\.|[^\"\\\n])*)\"|'((?:\\.|[^'\\\n])*)'|`((?:\\.|[^`\\])*)`""")
 _IMPORT_RE = re.compile(r"^\s*(?:from\s+([.\w]+)\s+import\b|import\s+([\w., ]+))", re.MULTILINE)
-# Template literals again, one line at a time: a stray backtick in a comment must not unpair the rest.
-_LINE_TEMPLATE_RE = re.compile(r"`([^`\n]*)`")
 _ASSIGNS_RE = re.compile(r"^\s*[A-Za-z_]\w*\+?=")
-_SCRIPT_ARG_RE = re.compile(r"\.(?:py|mjs|cjs|js|ts|scpt)$", re.IGNORECASE)
+_REDIRECT_WORD_RE = re.compile(r"^(?:\d*(?:<|>)|&>)")
+_BARE_REDIRECT_RE = re.compile(r"^\d*(?:<{1,3}-?|>>?|&>>?)$")
+# ``<`` and ``<<<`` hand a command input; a ``<<`` heredoc is read on its own.
+_INPUT_REDIRECT_RE = re.compile(r"(?<!<)<(?!<)|<<<")
 _SPANNING_GLOB_RE = re.compile(r"[;&|\n]")
 _DISCARD_REDIRECT_RE = re.compile(r"(?:[12]?>>?|&>>?)\s*/dev/null(?![\w./-])|[12]>&[12](?![\w./-])")
 _FLAG_RE = re.compile(r"^['\"]?(?:--[A-Za-z0-9-]+|-[A-Za-z0-9]+)['\"]?$")
@@ -168,13 +171,14 @@ def _without_bodies(source: str, heredocs) -> str:
 
 
 def _output_stays(shell: str, piece: str) -> bool:
-    """Whether what *piece* prints reaches only the caller or a filter: no file, group or program that
-    could run it. *piece* is matched within *shell* by text; every same-text command must qualify."""
+    """Whether what *piece* prints reaches only the caller or a filter: no file, group, function or
+    program that could run it. *piece* is matched within *shell* by text; every same-text command
+    must qualify."""
     pieces = list(_split(shell))
     for text, piped, _subs in pieces:
         bare = _unquoted(text)
-        # A group sends on everything inside it, and ``exec`` redirects what follows.
-        if ">(" in bare or bare.startswith(("(", "{")) or re.search(r"(?:^|\s)exec(?:\s|$)", bare):
+        # A group or function sends on everything inside it, and ``exec`` redirects what follows.
+        if ">(" in bare or bare.startswith(("(", "{")) or re.search(r"\bexec\b|\bfunction\b|\(\s*\)", bare):
             return False
         # A group or loop that sends on everything inside it.
         if re.match(r"(?:[})]|(?:done|fi|esac)\b)", text) and (piped or not _redirects_nothing(text)):
@@ -187,9 +191,10 @@ def _output_stays(shell: str, piece: str) -> bool:
         while piped and index + 1 < len(pieces):
             index += 1
             text, piped, _subs = pieces[index]
+            words = _words(text)
             if not text:
                 piped = True  # a newline or comment after ``|`` continues the pipeline
-            elif _program(_words(text)) not in _RUNS_NOTHING or not _redirects_nothing(text) \
+            elif _program(words) not in _FILTERS or _writes_input(words) or not _redirects_nothing(text) \
                     or _RUNS_TEXT_RE.search(text):
                 return False
     return True
@@ -208,8 +213,13 @@ def _is_search(piece: str) -> bool:
 def _runs_nothing(source: str) -> bool:
     """Whether no command of *source*, substitutions included, can run a file or piped text."""
     heredocs = _heredocs(source)
+    grouped = False  # input piped into a group or loop reaches every command after it
     # An unquoted delimiter leaves ``$( )`` in the body running.
     if any(not _QUOTED_DELIMITER_RE.search(unit) and ("$(" in source[a:b] or "`" in source[a:b])
+           for unit, a, b in heredocs):
+        return False
+    # A heredoc program that starts processes can run any file the script wrote.
+    if any(_INTERPRETER_RE.match(_program(_words(unit))) and _SPAWNS_RE.search(source[a:b])
            for unit, a, b in heredocs):
         return False
     fed = False  # whether the previous command pipes into this one
@@ -219,6 +229,8 @@ def _runs_nothing(source: str) -> bool:
             return False
         words = _words(piece)
         name = _program(words)
+        fed_here = fed or grouped or bool(_INPUT_REDIRECT_RE.search(bare))
+        grouped = grouped or (fed and bool(re.match(r"\s*(?:[({]|(?:while|until|for|if|case)\b)", bare)))
         if name == "git":
             args = words[1:]
             while args and args[0].startswith("-"):
@@ -228,9 +240,9 @@ def _runs_nothing(source: str) -> bool:
             safe = len(words) > 1 and words[1] in _GH_SAFE_GROUPS
         elif _INTERPRETER_RE.match(name):
             # A script or module given input may run it line by line.
-            safe = not _SPAWNS_RE.search(piece) and not (fed and _runs_a_program_file(words))
+            safe = not _SPAWNS_RE.search(piece) and (not fed_here or not _runs_a_program_file(words) and _is_self_contained(words))
         else:
-            safe = not words or name in _RUNS_NOTHING
+            safe = not words or name in _RUNS_NOTHING and not _writes_input(words)
         if not safe or not all(_runs_nothing(sub) for sub in subs):
             return False
         fed = piped or (fed and not piece)
@@ -238,7 +250,39 @@ def _runs_nothing(source: str) -> bool:
 
 
 def _runs_a_program_file(words: list[str]) -> bool:
-    return "-m" in words or any(_SCRIPT_ARG_RE.search(w) for w in words[1:])
+    """Whether an interpreter's source is a file or module, not ``-c``, ``-`` or its input."""
+    skip = False
+    for word in words[1:]:
+        if skip:
+            skip = False
+        elif _REDIRECT_WORD_RE.match(word):
+            skip = bool(_BARE_REDIRECT_RE.match(word))
+        elif found := re.match(r"-[bBdEhiIOPqRsSuv]*[WX](.*)", word):
+            skip = not found[1]  # its value is attached, or is the next word
+        elif word == "-":
+            return False
+        elif not word.startswith("-"):
+            return True
+        elif found := re.match(r"-[A-Za-z]*?([mc])", word):
+            return found[1] == "m"
+    return False
+
+
+def _is_self_contained(words: list[str]) -> bool:
+    """``-c`` source using only the standard library: it has no other code that could run its input."""
+    if "-c" not in words[:-1]:
+        return False
+    return not _imports_local(re.sub(r"[;:]", "\n", words[words.index("-c") + 1]))
+
+
+def _writes_input(words: list[str]) -> bool:
+    """A filter told, however the option is spelled, to save what it reads into a file."""
+    name, args = _program(words), [w.rstrip(")}") for w in words[1:]]
+    if name == "sort":
+        return any(re.match(r"-[A-Za-z]*o|--o", a) for a in args)
+    if name == "uniq":
+        return "-" in args or len([a for a in args if not a.startswith("-") and not _REDIRECT_WORD_RE.match(a)]) > 1
+    return name in ("cp", "mv") and any(a.startswith("/dev/") and a != "/dev/null" for a in args)
 
 
 def _has_shell(shell: str) -> bool:
@@ -369,7 +413,9 @@ def find_denied(command: str, patterns: list[str], capped: list[str]) -> tuple[s
 
     def check_strings(code: str, globs):
         strings = [m[1] or m[2] or m[3] or "" for m in _STRING_RE.finditer(code)]
-        for text in (*strings, *_LINE_TEMPLATE_RE.findall(code)):
+        # Every line after any backtick too: a stray one (comment, regex) must not unpair the templates.
+        after = [line for part in code.split("`")[1:] for line in part.splitlines()]
+        for text in (*strings, *after):
             if found := check(text, globs):
                 return found
         return None
