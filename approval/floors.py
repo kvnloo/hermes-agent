@@ -17,7 +17,7 @@ from approval import context as _ctx
 from approval.detection import parser_budget as _parser_budget
 from approval.detection.ansi_c import expand_ansi_c_quotes
 from utils import unlink_files_older_than
-from approval.detection.deny_projection import _deny_projection_variants
+from approval.detection.deny_units import find_denied
 from approval.detection.patterns import (
     _FALLBACK_MATCH_SUFFIX, _MALFORMED_EXEC_DESCRIPTION, _PARSER_LIMIT_DESCRIPTION, _command_detection_variants)
 from hermes_cli.config_read_errors import FailedConfigRead
@@ -31,8 +31,8 @@ def _match_user_deny_rule(command: str) -> str | None:
     """Return the matching ``approvals.deny`` glob, or None. User-defined fnmatch
     globs that block unconditionally — like the hardline floor, a match fires
     BEFORE the yolo / mode=off bypass ("never let the agent run this, even under
-    yolo"). Case-insensitive, run over the same normalized/deobfuscated variants
-    the dangerous-pattern detector uses so quoting tricks (``r\\m``,
+    yolo"). Matched per simple command (:mod:`approval.detection.deny_units`), option
+    words case-sensitive, over deobfuscated spellings so quoting tricks (``r\\m``,
     ``git st""atus``) can't sidestep a rule. Rules that may exist but could not be
     read block every command (:func:`approval.context._get_approval_config`)."""
     approvals = _ctx._get_approval_config()
@@ -45,24 +45,27 @@ def _match_user_deny_rule(command: str) -> str | None:
     globs = [p.strip() for p in deny_patterns if isinstance(p, str) and p.strip()]
     if not globs:
         return None
-    # Two reads of the command: the floors' detection variants (the walk the hardline scan runs under an
-    # equal budget) and the deny projections. Each gets its own budget: sharing one left the projections
-    # only what the first read had not spent, refusing benign commands the hardline scan reads in full.
-    # Code a read did not inspect (eval nested past the limit, a spent budget) refuses, not "no rule matched".
+    # Code the walk did not inspect (eval nested past the limit, a spent budget) refuses, not "no rule matched".
     capped: list[str] = []
-    walks = (lambda: _command_detection_variants(command, floors=True, capped=capped),
-             lambda: _deny_projection_variants(command, capped))
     try:
-        for walk in walks:
-            with _parser_budget.parser_budget(command):
-                for command_variant in walk():
-                    candidate = command_variant.lower().strip()
-                    for pattern in globs:
-                        if fnmatch.fnmatchcase(candidate, pattern.lower()):
-                            return pattern
+        with _parser_budget.parser_budget(command):
+            found = find_denied(command, globs, capped)
     except (_parser_budget.ParserBudgetExceeded, RecursionError):
         return _PARSER_LIMIT_DESCRIPTION
+    if found:
+        return _DenyMatch(*found)
     return _PARSER_LIMIT_DESCRIPTION if capped else None
+
+
+class _DenyMatch(str):
+    """The matching glob, carrying the part of the command it matched."""
+
+    matched: str
+
+    def __new__(cls, pattern: str, matched: str):
+        self = super().__new__(cls, pattern)
+        self.matched = matched if len(matched) <= 200 else matched[:200] + "..."
+        return self
 
 
 def _user_deny_block_result(pattern: str) -> dict:
@@ -81,7 +84,8 @@ def _user_deny_block_result(pattern: str) -> dict:
             "config.yaml (`hermes config check`).")}
     return {"approved": False, "user_deny": True, "message": (
         f"BLOCKED: this command matches the user-defined deny rule "
-        f"'{pattern}' (approvals.deny in config.yaml). It cannot be "
+        f"'{pattern}' (approvals.deny in config.yaml). The part of the command it matched: "
+        f"{getattr(pattern, 'matched', '')!r}. It cannot be "
         "executed via the agent — not even with --yolo, /yolo, or "
         "approvals.mode=off. Do NOT retry or rephrase this command; the user has explicitly forbidden it.")}
 
