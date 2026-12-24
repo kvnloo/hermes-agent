@@ -291,41 +291,35 @@ def _awaits_job(authority, session_id):
         reset_hermes_home_override(token)
 
 
-async def _close_unless_job_reports(authority, session_id, reason, live, handle):
-    """The dropped viewer's grace ran out: wait another grace while a job of this chat still has to
-    report back, otherwise close. ``handle`` stays in ``orphan_closes`` meanwhile, so a viewer that
-    returns still cancels this close and the session is not retired under it."""
+async def _held_by_job(authority, session_id, live, close):
+    """An orphan close found its chat idle: while a job of that chat still has to report back, take
+    the close back and wait another grace (0: stay open, as an orphan does under that setting).
+    Checked here, where the close would complete, and not when the grace runs out: a turn still
+    running then can start its job later, and a close stored before a restart settles here too.
+    Whatever cannot be read keeps the chat: closing kills the job without a word."""
     def check():
-        return orphan_close_grace(authority) if _awaits_job(authority, session_id) else 0
-    try:
-        grace = await asyncio.to_thread(check)
-    except Exception:
-        logger.exception('Could not read the jobs of %s; closing it', session_id)
-        grace = 0
-    if authority.orphan_closes.get(session_id) is not handle or authority.sessions.get(session_id) is not live:
-        return  # a viewer came back, or a newer timer replaced this one
-    if grace:
-        logger.info('Session %s has no viewer but a job still running; kept open for %.0fs more', session_id, grace)
-        arm_orphan_close(authority, session_id, reason, grace)
-        return
-    del authority.orphan_closes[session_id]
-    if live.subscribers or session_id in authority.pending_closes or _retired(authority):
-        return
-    authority.pending_closes[session_id] = close = _PendingClose(reason)
-    await _store_and_settle(authority, session_id, live, close)
+        try:
+            return orphan_close_grace(authority) if _awaits_job(authority, session_id) else None
+        except Exception:
+            logger.exception('Could not read the jobs of %s; keeping it open', session_id)
+            from hermes_cli.config_defaults import DEFAULT_CONFIG
+            return DEFAULT_CONFIG['sessions']['orphan_end_grace_s']
+    grace = await asyncio.to_thread(check)
+    if grace is None or _retired(authority) or not _still_pending(authority, session_id, live, close):
+        return grace is not None  # a retiring owner leaves the stored close to the next boot
+    # No await between the two: the session always has one of them, so it is not retired meanwhile.
+    del authority.pending_closes[session_id]
+    arm_orphan_close(authority, session_id, close.reason, grace)
+    logger.info('Session %s has no viewer but a job still has to report back; kept open', session_id)
+    await asyncio.to_thread(forget_persisted_close, authority, session_id, close.record)
+    return True
 
 
 def _fire_orphan_close(authority, session_id, reason):
-    live = authority.sessions.get(session_id)
-    handle = authority.orphan_closes.get(session_id)
-    if live is None or live.subscribers or session_id in authority.pending_closes or _retired(authority):
-        authority.orphan_closes.pop(session_id, None)
-        return
-    if reason != 'startup_orphan_reap' and handle is not None:
-        from gateway.session_runtime_workers import track_mutation
-        track_mutation(authority, _close_unless_job_reports(authority, session_id, reason, live, handle))
-        return
     authority.orphan_closes.pop(session_id, None)
+    live = authority.sessions.get(session_id)
+    if live is None or live.subscribers or session_id in authority.pending_closes or _retired(authority):
+        return
     # The persisted pending close a viewer's own close uses: it completes once the turn settles, and
     # survives a restart. Never ``close_viewer_session``: that would interrupt the delegations.
     authority.pending_closes[session_id] = close = _PendingClose(reason)
@@ -404,6 +398,8 @@ async def settle_viewer_close(authority, session_id):
     if await asyncio.to_thread(_busy, authority, session_id, target):
         return  # the drain's next idle point completes it
     idle_stamp = live.event_stream.execution  # each claim stamps a new one (``_stamp_claim``)
+    if close.reason in ORPHAN_REASONS and await _held_by_job(authority, session_id, live, close):
+        return
     row = await asyncio.to_thread(authority_persistence(authority).sessions.get, target)
     if not _still_pending(authority, session_id, live, close):
         return

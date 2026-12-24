@@ -119,22 +119,26 @@ class ProcessCheckpointMixin:
     def session_awaits_job(self, session_ids) -> bool:
         """Whether a running job started by one of ``session_ids`` still has a notice to deliver and
         would die with its session (``reap_ended_session_jobs``). Matched on ``parent_session_id``,
-        the key that kill uses, in this registry and in the checkpoint: a managed worker's jobs are
-        only there. An unreadable checkpoint counts as no job."""
+        the key that kill uses, in this registry, then in the checkpoint for jobs this registry does
+        not hold (a managed worker's). A watch is delivered at its first match, so a server that
+        reported ready holds nothing. No checkpoint file means no such job; one that cannot be read raises."""
         from terminal_backends.process_registry import _checkpoint_path
         ids = {sid for sid in session_ids if sid}
-        if self._any_running(lambda s: s.parent_session_id in ids and not s.persist_on_release
-                             and (s.notify_on_complete or bool(s.watch_patterns))):
+        if self._any_running(lambda s: s.parent_session_id in ids and not s.persist_on_release and not s.sandbox_key
+                             and (s.notify_on_complete
+                                  or bool(s.watch_patterns and not s._watch_hits and not s._watch_disabled))):
             return True
         try:
             entries = json.loads(_checkpoint_path().read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return False
-        return any(isinstance(e, dict) and e.get("parent_session_id") in ids and not e.get("persist_on_release")
-                   and (e.get("notify_on_complete") or e.get("watch_patterns"))
+        with self._lock:
+            known = {*self._running, *self._finished}
+        return any(e.get("parent_session_id") in ids and e.get("session_id") not in known
+                   and not e.get("persist_on_release") and (e.get("notify_on_complete") or e.get("watch_patterns"))
                    and e.get("pid_scope", "host") == "host"
                    and self._detached_host_fate(e.get("pid"), e.get("host_start_time")) == "running"
-                   for e in entries)
+                   for e in entries if isinstance(e, dict))
 
     def _kill_ended_session_jobs(self, only: Optional[list[str]] = None) -> int:
         with self._lock:
