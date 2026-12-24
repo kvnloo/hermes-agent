@@ -1967,11 +1967,12 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
                     and s.id not in self._completion_consumed and s.id not in self._poll_observed]
 
     def transfer_ownership(self, session_id: str, *, from_owner: str, to_owner: str, to_task_id: str,
-                           to_session_key: str, note: str = "") -> Optional[ProcessSession]:
+                           to_session_key: str, to_parent_session_id: str = "", note: str = "") -> Optional[ProcessSession]:
         """Move a RUNNING process from one owner to another under the registry lock. Ownership is the ``owner_task_id``
-        field: completion notices are stamped from it at exit time and teardown kills by it, so flipping it here is the
-        whole transfer. Returns the session, or None when it is unknown, already exited, or not owned by ``from_owner``
-        (the caller must not report a transfer that did not happen)."""
+        field: completion notices are stamped from it at exit time and teardown kills by it, and ``to_parent_session_id``
+        is the session it now lives and dies with (``reap_ended_session_jobs``): left on the old owner's, any session's
+        end killed it once that owner had finished. Returns the session, or None when it is unknown, already exited, or
+        not owned by ``from_owner`` (the caller must not report a transfer that did not happen)."""
         session = self.get(session_id)
         with self._lock:
             if session is None or session.exited or session.owner_task_id != from_owner:
@@ -1980,7 +1981,10 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
             session.task_id = to_task_id
             session.session_key = to_session_key
             session.handoff_note = note
-            return session
+            if to_parent_session_id:
+                session.parent_session_id = to_parent_session_id
+        self._write_checkpoint()  # outside the lock it takes; the saved copy is what another process reaps by
+        return session
 
     def has_active_for_session(self, session_key: str, max_active_age: Optional[float] = None) -> bool:
         """Active processes for a gateway session key. Processes older than

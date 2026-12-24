@@ -192,3 +192,45 @@ def test_the_saved_job_records_what_it_owes(tmp_path, monkeypatch, ask):
         assert {key: saved[reply['session_id']][key] for key in ask} == ask
     finally:
         process_registry.kill_process(reply['session_id'])
+
+
+@pytest.mark.asyncio
+async def test_a_job_a_subagent_handed_over_holds_the_chat(tmp_path, monkeypatch):
+    """The subagent is finished and its own session ended: the job is the chat's, so neither another
+    chat's end nor this chat's own orphan close may kill it before it reports."""
+    import json
+    from types import SimpleNamespace
+    from agent.subagents.spawn import _register_subagent, _unregister_subagent
+    from terminal_backends.process_registry import process_registry
+    from tests.fixtures.storage_seed import seed_session
+    from tools.process_manage_tool import _handle_process
+    armed, authority, finalized, sid, viewer = await _drop(tmp_path, monkeypatch)
+    db, parent = authority.persistence, SimpleNamespace(session_id=sid, _current_task_id='parent-turn')
+    child = SimpleNamespace(_delegate_parent_ref=lambda: parent)
+    seed_session(db, 'child', 'subagent', parent_session_id=sid)
+    _register_subagent({'subagent_id': 'sa-0-hold', 'parent_id': None, 'depth': 0, 'goal': 'g', 'model': 'm',
+                        'started_at': 0, 'status': 'running', 'tool_count': 0, 'agent': child})
+    monkeypatch.setenv('HERMES_SESSION_ID', 'child')
+    job = process_registry.spawn_local('sleep 120', task_id='sa-0-hold', owner_task_id='sa-0-hold')
+    try:
+        assert job.parent_session_id == 'child'
+        job.notify_on_complete = True
+        reply = json.loads(_handle_process(
+            {'action': 'handoff', 'session_id': job.id, 'data': 'report the result'}, task_id='sa-0-hold'))
+        assert reply['status'] == 'handed_off'
+        _unregister_subagent('sa-0-hold')
+        db.sessions.end('child', 'completed')
+
+        assert process_registry.reap_ended_session_jobs() == 0 and not job.exited  # any other chat's end
+        await viewer.close()
+        armed[-1][1]()
+        await async_wait_until(lambda: len(armed) == 2 or finalized)
+        assert finalized == [] and not job.exited and sid in authority.orphan_closes
+        assert session_row(db, sid)['ended_at'] is None
+
+        process_registry.kill_process(job.id)
+        armed[-1][1]()
+        await async_wait_until(lambda: finalized == ['ws_orphan_reap'])
+    finally:
+        _unregister_subagent('sa-0-hold')
+        process_registry.kill_process(job.id)
