@@ -41,7 +41,7 @@ _GH_SAFE_GROUPS = frozenset({"pr", "issue", "run", "repo", "api"})
 _RUNS_TEXT_RE = re.compile(
     r"(?:^|\s)(?:--pre\b|--open-files-in-pager|-O|--exec\b|--compress-program\b|--ext-cmd\b)|\balias\.|"
     r"\bsubmodule\b.*\bforeach\b|\.(?:shell|system|once|output)\b|\bedit\s*\(|^\s*printf\s+-v\b|"
-    r"^\s*sort\b.*\s-o|--output\b|^\s*uniq\b(?:\s+-\S*)*\s+[^-\s]")
+    r"^\s*sort\b.*\s-[A-Za-z]*o|--output\b|^\s*uniq\b(?:\s+-\S*)*\s+[^-\s]")
 _INTERPRETER_RE = re.compile(r"^(?:python[\d.]*|pypy[\d.]*|osascript)$")
 # Interpreter source that can start a process. Without one of these it cannot run the command it quotes.
 _SPAWNS_RE = re.compile(
@@ -57,6 +57,8 @@ _SHELL_PROGRAMS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish", "source
 # Quoted strings of another language, JavaScript template literals included.
 _STRING_RE = re.compile(r"""\"((?:\\.|[^\"\\\n])*)\"|'((?:\\.|[^'\\\n])*)'|`((?:\\.|[^`\\])*)`""")
 _IMPORT_RE = re.compile(r"^\s*(?:from\s+([.\w]+)\s+import\b|import\s+([\w., ]+))", re.MULTILINE)
+# Template literals again, one line at a time: a stray backtick in a comment must not unpair the rest.
+_LINE_TEMPLATE_RE = re.compile(r"`([^`\n]*)`")
 _ASSIGNS_RE = re.compile(r"^\s*[A-Za-z_]\w*\+?=")
 _SCRIPT_ARG_RE = re.compile(r"\.(?:py|mjs|cjs|js|ts|scpt)$", re.IGNORECASE)
 _SPANNING_GLOB_RE = re.compile(r"[;&|\n]")
@@ -210,7 +212,8 @@ def _runs_nothing(source: str) -> bool:
     if any(not _QUOTED_DELIMITER_RE.search(unit) and ("$(" in source[a:b] or "`" in source[a:b])
            for unit, a, b in heredocs):
         return False
-    for piece, _piped, subs in _split(_without_bodies(source, heredocs)):
+    fed = False  # whether the previous command pipes into this one
+    for piece, piped, subs in _split(_without_bodies(source, heredocs)):
         bare = _unquoted(piece)
         if "<(" in bare or ">(" in bare or _RUNS_TEXT_RE.search(piece):
             return False
@@ -224,12 +227,18 @@ def _runs_nothing(source: str) -> bool:
         elif name == "gh":
             safe = len(words) > 1 and words[1] in _GH_SAFE_GROUPS
         elif _INTERPRETER_RE.match(name):
-            safe = not _SPAWNS_RE.search(piece)
+            # A script or module given input may run it line by line.
+            safe = not _SPAWNS_RE.search(piece) and not (fed and _runs_a_program_file(words))
         else:
             safe = not words or name in _RUNS_NOTHING
         if not safe or not all(_runs_nothing(sub) for sub in subs):
             return False
+        fed = piped or (fed and not piece)
     return True
+
+
+def _runs_a_program_file(words: list[str]) -> bool:
+    return "-m" in words or any(_SCRIPT_ARG_RE.search(w) for w in words[1:])
 
 
 def _has_shell(shell: str) -> bool:
@@ -359,8 +368,9 @@ def find_denied(command: str, patterns: list[str], capped: list[str]) -> tuple[s
         return None
 
     def check_strings(code: str, globs):
-        for match in _STRING_RE.finditer(code):
-            if found := check(match[1] or match[2] or match[3] or "", globs):
+        strings = [m[1] or m[2] or m[3] or "" for m in _STRING_RE.finditer(code)]
+        for text in (*strings, *_LINE_TEMPLATE_RE.findall(code)):
+            if found := check(text, globs):
                 return found
         return None
 
@@ -405,7 +415,7 @@ def find_denied(command: str, patterns: list[str], capped: list[str]) -> tuple[s
             if _INTERPRETER_RE.match(_program(words)):
                 printed_runs = not inert and (depth > 0 or not _output_stays(shell, next(_split(unit))[0]))
                 # Given a script file, the body is that script's input, which it may run line by line.
-                fed = any(_SCRIPT_ARG_RE.search(w) for w in words[1:])
+                fed = _runs_a_program_file(words)
                 if found := check_code(body, not inert or fed, printed_runs):
                     return found
                 continue
