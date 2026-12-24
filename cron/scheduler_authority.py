@@ -73,6 +73,19 @@ def _lift_pause(job_id, pause):
             pass
 
 
+def _file_pause_notice(job_id, execution_id, pause):
+    """One Inbox notice for a pause no receipt has lifted: filed on the paused fire's run session,
+    else (no session) sent to the job's creating chat. False leaves a later tick to try again."""
+    from cron.jobs import get_job
+    from cron.scheduler import _deliver_result
+    job = get_job(job_id) if isinstance(pause, dict) else None
+    if job is None or (job.get('paused_at'), job.get('paused_reason')) != (pause['paused_at'], pause['reason']):
+        return False
+    return _deliver_result(dict(job, deliver='inbox', wrap_response=False, execution_id=execution_id), (
+        f'⚠ The scheduler paused "{job.get("name") or job_id}" by itself: it could not verify its last run. '
+        f'It stays paused. Check that run, then: hermes cron resume {job_id}')) is None
+
+
 def run_canonical_job(job, *, extra_prompt=None, cancel_event=None, execution_id=None):
     from gateway.session_cron import owner_for_home, operation
     from hermes_cli.gateway_client import connect_gateway
@@ -256,6 +269,10 @@ def reconcile_pending(*, allow_connect=True):
                 if state['status'] == 'unknown' and not record.get('pause_recorded'):
                     reason = 'Canonical cron unknown; no automatic re-execution'
                     record['pause_recorded'] = _pause_identity(pause_job(params['job_id'], reason=reason))
+                    atomic_json_write(journal, record, mode=0o600, fsync_dir=True)
+                if not record.get('pause_notified') and _file_pause_notice(
+                        params['job_id'], params['request_id'], record.get('pause_recorded')):
+                    record['pause_notified'] = True
                     atomic_json_write(journal, record, mode=0o600, fsync_dir=True)
                 continue
             success, output, answer, error = state['result']
