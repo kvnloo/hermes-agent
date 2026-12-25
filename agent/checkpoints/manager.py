@@ -60,7 +60,7 @@ import tempfile
 import time
 from pathlib import Path, PurePosixPath
 from agent.checkpoints.candidates import count_candidates
-from agent.checkpoints.outcomes import GIT_TIMED_OUT, Take, safe_restore_report, unreadable_objects
+from agent.checkpoints.outcomes import GIT_TIMED_OUT, Take, oversize_gap, safe_restore_report, unreadable_objects
 from hermes_constants import get_hermes_home
 from hermes_cli._subprocess_compat import selected_git_env, windows_hide_flags
 from hermes_platform.resolver.git import resolve_usable_git
@@ -1524,7 +1524,10 @@ class CheckpointManager:
             oversized=_dir_file_count(abs_dir, fresh=True) > _MAX_FILES,
             prune=False,
         )
-        gap = _undo_gap(store, abs_dir, undo, clean_tip)
+        # A ledger plan is exempt: it only reverts bytes Hermes wrote.
+        gap = _undo_gap(store, abs_dir, undo, clean_tip) or (restore_paths is None and oversize_gap(
+            _run_git, store, abs_dir, undo, commit_hash,
+            [file_path or ".", *_exclude_store_args(store.parent, abs_dir)[1:]], self._exceeds_size_cap))
         if gap:
             return {"success": False, "error": f"{_NOT_SNAPSHOTTED}: {gap}"}
 

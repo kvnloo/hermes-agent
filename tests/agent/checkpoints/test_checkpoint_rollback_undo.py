@@ -433,3 +433,54 @@ def test_rollback_waits_for_a_session_mid_snapshot_instead_of_refusing(mgr, work
 
     assert held.is_set()
     assert result["success"], result
+
+
+OVER_CAP = b"unsaved rows\n" + b"x" * (1024 * 1024)
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"safe": True}, {"file_path": "data.csv"}], ids=["full", "safe", "file"])
+def test_file_grown_past_the_size_cap_is_not_overwritten(work_dir, kwargs):
+    # The cap leaves data.csv out of the undo snapshot, while the older checkpoint still holds a small one.
+    mgr = CheckpointManager(enabled=True, max_snapshots=50, max_file_size_mb=1)
+    (work_dir / "data.csv").write_bytes(b"small\n")
+    older = _checkpoint(mgr, work_dir, "older")
+    (work_dir / "main.py").write_bytes(b"v2\n")
+    (work_dir / "data.csv").write_bytes(OVER_CAP)
+    before = _snapshot(work_dir)
+
+    result = mgr.restore(str(work_dir), older, **kwargs)
+
+    assert _snapshot(work_dir) == before, "the only copy of data.csv was overwritten"
+    assert not result["success"] and "data.csv" in result["error"], result
+
+
+@pytest.mark.parametrize("kwargs", RESTORES)
+def test_oversize_file_the_rollback_does_not_touch_never_blocks_it(work_dir, kwargs):
+    mgr = CheckpointManager(enabled=True, max_snapshots=50, max_file_size_mb=1)
+    (work_dir / "data.csv").write_bytes(b"small\n")
+    if "file_path" not in kwargs:
+        (work_dir / "data.csv").unlink()  # over the cap from the start: in no checkpoint
+    older = _checkpoint(mgr, work_dir, "older")
+    (work_dir / "main.py").write_bytes(b"v2\n")
+    (work_dir / "data.csv").write_bytes(OVER_CAP)
+
+    result = mgr.restore(str(work_dir), older, **kwargs)
+
+    assert result["success"], result
+    assert (work_dir / "main.py").read_bytes() == b"v1\n"
+    assert (work_dir / "data.csv").read_bytes() == OVER_CAP
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"safe": True}, {"file_path": "data"}], ids=["full", "safe", "file"])
+def test_directory_with_an_oversize_file_is_not_replaced_by_the_checkpoints_file(work_dir, kwargs):
+    mgr = CheckpointManager(enabled=True, max_snapshots=50, max_file_size_mb=1)
+    (work_dir / "data").write_bytes(b"small\n")
+    older = _checkpoint(mgr, work_dir, "older")
+    (work_dir / "data").unlink()
+    (work_dir / "data").mkdir()
+    (work_dir / "data" / "big.csv").write_bytes(OVER_CAP)
+
+    result = mgr.restore(str(work_dir), older, **kwargs)
+
+    assert (work_dir / "data" / "big.csv").is_file(), "the only copy of data/big.csv was deleted"
+    assert not result["success"] and "data/big.csv" in result["error"], result

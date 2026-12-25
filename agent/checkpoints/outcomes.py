@@ -56,6 +56,24 @@ def unreadable_objects(run_git: Callable, store: Path, cwd: str, revs: list[str]
     return None
 
 
+def oversize_gap(run_git: Callable, store: Path, cwd: str, undo: Take, target: str, pathspec: list[str],
+                 exceeds_cap: Callable[[Path], bool]) -> Optional[str]:
+    """Why checking out ``target`` would lose a file the size cap kept out of ``undo``, or None."""
+    ok, added, err = run_git(["diff-tree", "-r", "-z", "--name-only", "--diff-filter=A", str(undo.commit), target,
+                              "--", *pathspec], store, cwd)
+    if not ok:
+        return f"could not compare the snapshot with the checkpoint: {err}"
+    lost: list[str] = []
+    for path in (Path(cwd) / rel for rel in added.split("\0") if rel):
+        # The checkpoint's file replaces a directory now at its path, contents included.
+        inside = path.rglob("*") if path.is_dir() and not path.is_symlink() else [path]
+        lost += [p.relative_to(cwd).as_posix() for p in inside if exceeds_cap(p)]
+    if not lost:
+        return None
+    return ("the snapshot has no copy of files over checkpoints.max_file_size_mb: "
+            f"{', '.join(lost)} (move them aside and retry)")
+
+
 def safe_restore_report(restored: list[str], skipped: list[str], kept_oversize: list[str],
                         failed_deletes: list[str]) -> dict:
     """A safe restore's file lists. Only what was acted on counts as restored: a kept oversize path
