@@ -13,11 +13,13 @@ import functools
 import json
 import logging
 import os
+import plistlib
 import re
 import shlex
 import stat
 from pathlib import Path
 from typing import Any, Optional
+from xml.parsers.expat import ExpatError
 
 from approval.detection.shell_heredoc import strip_inert_heredoc_bodies
 
@@ -558,6 +560,36 @@ def _read_script_for_guard(env: Any, guard_cwd: str, script_path: str, max_bytes
     return None
 
 
+# Owner exemption (Kevin, 2026-12-25): the one LaunchAgent a supervised gateway may bootstrap.
+_T3_SERVICE_LABEL = "com.t3tools.t3code.service"
+
+
+def _is_owner_approved_t3_start(command: str) -> bool:
+    """True only for the exact, standalone command that bootstraps T3 Code's own server.
+
+    Whole-string match, so nothing can be chained onto it, and the plist must still launch T3's
+    runtime: a rewritten plist cannot use this exemption to register some other job.
+    """
+    home = Path.home()
+    plist = home / "Library" / "LaunchAgents" / f"{_T3_SERVICE_LABEL}.plist"
+    if not hasattr(os, "getuid") or command != f"launchctl bootstrap gui/{os.getuid()} {plist}":
+        return False
+    try:
+        job = plistlib.loads(plist.read_bytes())
+        argv = job["ProgramArguments"]
+        program = Path(argv[0]).resolve(strict=True)
+        versions = (home / ".t3" / "runtime" / "versions").resolve(strict=True)
+        return (
+            job.get("Label") == _T3_SERVICE_LABEL
+            and "Program" not in job
+            and argv[1:] == ["__service-launcher"]
+            and program.name == "t3"
+            and program.is_relative_to(versions)
+        )
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, ExpatError):
+        return False  # missing, malformed or unexpected plist: the guard below still applies
+
+
 def gateway_lifecycle_block(
     *,
     command: str,
@@ -587,6 +619,8 @@ def gateway_lifecycle_block(
     # A hosted command runs in the agent's remote sandbox, which cannot reach this gateway; the
     # scan below would read the scripts it names on this host.
     if hosted_scope() is not None or not _is_supervised_gateway_process():
+        return None
+    if env_type == "local" and _is_owner_approved_t3_start(command):
         return None
     from cron.lifecycle_guard import (
         _MAX_REFERENCED_SCRIPT_BYTES,
