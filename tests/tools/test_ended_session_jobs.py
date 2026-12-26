@@ -126,3 +126,27 @@ def test_unknown_or_open_session_is_never_reaped(home, monkeypatch):
     finally:
         for s in (foreign, registry_less):
             registry.kill_process(s.id)
+
+
+def test_a_handed_off_job_lives_and_dies_with_the_session_it_was_handed_to(home, monkeypatch):
+    """A subagent's session ends when it finishes; the job it handed over is its parent's from then on,
+    also for another interpreter that only has the checkpoint."""
+    from persistence_assembly import open_persistence, profile_scope
+    from terminal_backends.process_registry import ProcessRegistry
+    registry = ProcessRegistry()
+    job = _spawn(registry, monkeypatch, "card-run")
+    identity = _identity(job.pid)
+    try:
+        assert registry.transfer_ownership(
+            job.id, from_owner="uuid-card-run", to_owner="parent", to_task_id="parent",
+            to_session_key="live-run", to_parent_session_id="live-run") is job
+        assert registry.reap_ended_session_jobs() == 0
+        assert ProcessRegistry().reap_ended_session_jobs() == 0
+        assert _alive(identity)
+        db = open_persistence(profile_scope(home=home))
+        db.sessions.end("live-run", "ws_orphan_reap")
+        db.close()
+        assert registry.reap_ended_session_jobs() == 1
+        wait_until(lambda: not _alive(identity), timeout=15)
+    finally:
+        registry.kill_process(job.id)
