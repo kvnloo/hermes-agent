@@ -813,7 +813,7 @@ class GatewayGoalsMixin:
         profile's store is scanned under its own runtime scope (same shape as ``_handoff_watcher``),
         and each hit is fired against that profile's adapters."""
         from gateway.run import _async_profile_runtime_scope, _resolve_handoff_watch_scopes
-        from gateway.run_idle_gates import profile_has_active_loop
+        from gateway.run_idle_gates import profile_has_active_loop, profile_has_parked_goal
         await asyncio.sleep(5)  # let platforms finish connecting
         warned_no_route: set = set()
 
@@ -836,6 +836,8 @@ class GatewayGoalsMixin:
             now = time.time()
             for sid, state in active_loops:
                 await self._loop_wakeup_fire_one(sid, state, now, warned_no_route, profile_name)
+            from gateway.run_goal_wake import wake_lifted_goals
+            await wake_lifted_goals(self, profile_name)
 
         while self._running:
             try:
@@ -845,7 +847,7 @@ class GatewayGoalsMixin:
                     # Idle gate (run_idle_gates): skip the scope entry when the profile's store holds
                     # no active loop. The root scan (None) is unscoped and stays cheap.
                     if profile_home is not None and not await self._run_in_executor_with_context(
-                            profile_has_active_loop, profile_home):
+                            lambda home=profile_home: profile_has_active_loop(home) or profile_has_parked_goal(home)):
                         continue
                     async with _scope(profile_home):
                         await _scan_one_store(profile_name)

@@ -157,10 +157,10 @@ def _profile_start_busy(runner) -> str | None:
 
 def _store_gates_busy(homes) -> str | None:
     from gateway.run_idle_gates import (
-        profile_has_active_heartbeat, profile_has_active_loop, profile_has_pending_handoff)
+        profile_has_active_heartbeat, profile_has_active_loop, profile_has_due_goal_wait, profile_has_pending_handoff)
     for home in homes:
         for label, gate in (("heartbeat", profile_has_active_heartbeat), ("loop", profile_has_active_loop),
-                            ("handoff", profile_has_pending_handoff)):
+                            ("handoff", profile_has_pending_handoff), ("goal wait", profile_has_due_goal_wait)):
             if gate(home):
                 return f"active {label} in {home}"
     return None

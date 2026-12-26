@@ -1146,6 +1146,33 @@ def _identity(state: GoalState) -> tuple:
             state.waiting_since, state.waiting_on_pid, state.waiting_on_session, state.waiting_until)
 
 
+def list_parked_goals(db: Any = None) -> list[tuple[str, GoalState]]:
+    """``[(session_id, GoalState), ...]`` for every active goal with a wait barrier set; ``[]`` on a DB
+    error when *db* is not given (an explicit store propagates it, so an idle gate fails closed)."""
+    explicit = db is not None
+    db = db if explicit else _get_session_db()
+    if db is None:
+        return []
+    prefix = _meta_key("")
+    try:
+        entries = db.state_meta.list_prefix(prefix)
+    except Exception:
+        if explicit:
+            raise
+        logger.debug("goal listing failed", exc_info=True)
+        return []
+    out: list[tuple[str, GoalState]] = []
+    for entry in entries:
+        try:
+            state = GoalState.from_json(entry.value) if entry.value else None
+        except (ValueError, TypeError, KeyError):
+            continue
+        if state is not None and state.status == "active" and (
+                state.waiting_on_pid is not None or state.waiting_on_session is not None or state.waiting_until):
+            out.append((entry.key[len(prefix):], state))
+    return out
+
+
 class GoalManager:
     """Per-session goal state + continuation decisions.
 

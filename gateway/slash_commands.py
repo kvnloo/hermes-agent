@@ -547,6 +547,8 @@ class GatewaySlashCommandsMixin(
             {session_key, run_key}, (getattr(session_entry, "session_id", None),
                                      getattr(self._running_agents.get(run_key), "session_id", None)))
         await self._hm_stop_owner_turn(session_key, arrival=getattr(event, '_relay_arrival', None))
+        from gateway.run_goal_wake import drop_wait_on_stop
+        drop_wait_on_stop(getattr(session_entry, "session_id", None))  # nor may a parked goal wake itself
 
         async def _stop(key: str, invalidation_reason: str) -> None:
             await self._interrupt_and_clear_session(

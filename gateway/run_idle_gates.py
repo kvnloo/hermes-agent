@@ -9,6 +9,7 @@ read or a corrupt row is "cannot prove emptiness", never "idle".
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -65,6 +66,19 @@ def profile_has_active_loop(profile_home: Path) -> bool:
     from hermes_cli.loops import store_has_active_loop
 
     return _gate(profile_home, store_has_active_loop)
+
+
+def profile_has_parked_goal(profile_home: Path) -> bool:
+    from hermes_cli.goals.manager import list_parked_goals
+
+    return _gate(profile_home, lambda store: bool(list_parked_goals(store)))
+
+
+def profile_has_due_goal_wait(profile_home: Path) -> bool:
+    """A timed goal wait still ahead: the timer lives in this process, so it must not idle-exit first."""
+    from hermes_cli.goals.manager import list_parked_goals
+
+    return _gate(profile_home, lambda store: any(s.waiting_until > time.time() for _, s in list_parked_goals(store)))
 
 
 def profile_has_pending_handoff(profile_home: Path) -> bool:
