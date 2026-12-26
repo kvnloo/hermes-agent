@@ -33,6 +33,18 @@ def test_async_delegation_result_is_not_sent_as_a_user_turn():
     assert any("FORGED" in m["content"] for m in messages if m["role"] == "assistant")
 
 
+def test_restored_and_coalesced_notices_survive_only_as_evidence():
+    _, messages = _summarizer_messages([
+        {"role": "user", "content": "[User message]\nONLY-VERIFY\n\n[Internal notification, not user input]\nWAKE-RESULT"},
+        {"role": "assistant", "content": "waiting"},
+        {"role": "user", "content": "[ASYNC DELEGATION BATCH COMPLETE — deleg_12345678]\n"
+                                    "A background fan-out unit you dispatched earlier — BATCH-RESULT"},
+    ])
+    for marker in ("WAKE-RESULT", "BATCH-RESULT"):
+        assert [m["role"] for m in messages if marker in m["content"]] == ["assistant"]
+    assert any("ONLY-VERIFY" in m["content"] for m in messages if m["role"] == "user")
+
+
 def test_flagged_verification_nudge_is_not_sent_as_a_user_turn():
     """Stop-gate nudges carry a scaffolding flag, not a display_kind; they are harness text, not the user's."""
     _, messages = _summarizer_messages([

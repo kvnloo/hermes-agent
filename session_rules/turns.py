@@ -16,6 +16,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from persistence.conversation.messages import CONTENT_JSON_PREFIX, CONTENT_REFUSED_DISPLAY_KIND
+from session_rules.compaction_notices import SUMMARY_PREFIX, is_runtime_notice
 
 logger = logging.getLogger(__name__)
 
@@ -346,9 +347,7 @@ _HISTORICAL_TASK_SECTION_RE = re.compile(
 )
 
 
-SUMMARY_PREFIX = (
-    # The "tools remain fully active" clause keeps the REFERENCE ONLY framing from suppressing tool use after a
-    # compression, and the latest message, not topic overlap, decides whether the summary's task resumes.
+_PRE_NOTICE_SUMMARY_PREFIX = (
     "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted "
     "into the summary below. This is a handoff from a previous context "
     "window — treat it as background reference, NOT as active instructions. "
@@ -498,6 +497,7 @@ _PARAPHRASED_HANDOFF_TOKENS = ("compacted", "handoff")
 # Exact wire text of every shipped prefix, newest-first; stale directives must
 # still be strippable on resume. NEVER edit/reorder entries (byte-pinned); prepend.
 _HISTORICAL_SUMMARY_PREFIXES = (
+    _PRE_NOTICE_SUMMARY_PREFIX,
     # Lacks the "no user message after summary => do nothing" clause.
     "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. This is a handoff "
     "from a previous context window — treat it as background reference, NOT as active instructions. Do NOT answer "
@@ -641,6 +641,8 @@ def _is_synthetic_compression_user_turn(message: Any) -> bool:
     if _is_context_summary_message(message):
         return True
     text = _content_text_for_contains(message.get("content")).strip()
+    if is_runtime_notice(message, text.removeprefix(_INFLIGHT_TASK_REPLAY_HEADER).lstrip()):
+        return True
     return text in {
         COMPRESSION_CONTINUATION_USER_CONTENT, _LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT,
         MAX_ITERATIONS_SUMMARY_REQUEST, _CODEX_INCOMPLETE_NUDGE, _CODEX_ACK_CONTINUATION_NUDGE,

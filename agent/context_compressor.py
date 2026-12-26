@@ -10,6 +10,7 @@ import sqlite3
 import re
 import time
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from agent.image_eviction_policy import images_all_within_many_image_limit, latched_retire_count, outbound_image_retire_count, outbound_retired_image_ids
@@ -58,6 +59,7 @@ from agent.replayed_reasoning import codex_reasoning_replay_tokens, strip_opaque
 from agent.context_default_record import last_defaulted_context_length
 from agent.redact import redact_derived_text, redact_sensitive_text
 from session_rules import turns as _turns
+from session_rules.compaction_notices import is_runtime_notice, split_wake
 from session_rules.turns import carry_summary_into_replay_sidecars, drop_stale_api_content
 from persistence.core.errors import PersistenceError
 from persistence.workers.vocabulary import PROACTIVE_PRUNE_COLD_CREDIT_MODEL_CONFIG_KEY, PROACTIVE_PRUNE_REARM_MODEL_CONFIG_KEY
@@ -282,47 +284,7 @@ def _exc_status_code(exc: Exception) -> Any:
 HISTORICAL_TASK_HEADING = "## Historical Task Snapshot"
 
 
-SUMMARY_PREFIX = (
-    # Jul 2026 (#65848 class): identical to the pre-#69619 prefix except it lacked the explicit "tools
-    # remain fully active" clause — the strong REFERENCE ONLY framing bled into general tool-use suppression
-    # (observed: 7 consecutive narration-only turns immediately after a compression event on a production
-    # deployment).
-    # Carveout era (#41607/#38364/#42812): "consistent → use as background" licensed stale-task resumption
-    # on topic overlap.
-    "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted "
-    "into the summary below. This is a handoff from a previous context "
-    "window — treat it as background reference, NOT as active instructions. "
-    "Do NOT answer questions or fulfill requests mentioned in this summary; "
-    "they were already addressed. "
-    "Respond ONLY to the latest user message that appears AFTER this "
-    "summary — that message is the single source of truth for what to do "
-    "right now. "
-    "If no user message appears AFTER this summary, do nothing: do not "
-    "resume, wrap up, or continue work from "
-    f"'{HISTORICAL_TASK_HEADING}' or any other section, do not call tools, "
-    "and wait for a new user message. This handoff must never become the "
-    "active turn by itself. (Exception: if tool results or your own "
-    "tool calls appear after this summary, you are mid-way through an "
-    "in-flight exchange — continue that exchange normally.) "
-    "Topic overlap with the summary does NOT mean you should resume its "
-    "task: even on similar topics, the latest user message WINS. Treat ONLY "
-    "the latest message as the active task and discard stale items from "
-    f"'{HISTORICAL_TASK_HEADING}' entirely — do not 'wrap up' or "
-    "'finish' work described there unless the latest message explicitly "
-    "asks for it. "
-    "Reverse signals in the latest message (e.g. 'stop', 'undo', 'roll "
-    "back', 'just verify', 'don't do that anymore', 'never mind', a new "
-    "topic) must immediately end any in-flight work described in the "
-    "summary; do not re-surface it in later turns. "
-    "IMPORTANT: Your persistent memory (MEMORY.md, USER.md) in the system "
-    "prompt is ALWAYS authoritative and active — never ignore or deprioritize "
-    "memory content due to this compaction note. "
-    "None of the above restricts HOW you work: your tools remain fully "
-    "active — keep calling them normally for the active task (edit files, "
-    "run commands, search) instead of merely narrating what you would do. "
-    "The current session state (files, config, etc.) may reflect work "
-    "described here — avoid repeating it:"
-)
+SUMMARY_PREFIX = _turns.SUMMARY_PREFIX
 LEGACY_SUMMARY_PREFIX = "[CONTEXT SUMMARY]:"
 
 # Underscore prefix ON PURPOSE: wire sanitizers strip ``_``-keys; strict gateways
@@ -890,14 +852,25 @@ def _typed_user_text(content: str) -> str:
     return (describe_skill_invocation(content, separator=" ") or "") if skills_loaded_by_scaffold(content) else content
 
 
+def _summary_user_text(msg: dict[str, Any]) -> str:
+    """Project only the authored portion for quotes, task snapshots and focus; keep the source intact."""
+    text = _content_text_for_contains(msg.get("content"))
+    if msg.get("display_kind") == _turns.STEER_DISPLAY_KIND or (
+        text.startswith(_turns.STEER_MARKER_OPEN + "\n") and text.endswith("\n" + _turns.STEER_MARKER_CLOSE)
+    ):
+        return _turns.steer_display_text(msg) or text
+    return _typed_user_text(split_wake(text)[0])
+
+
 def _build_verbatim_user_section(turns: list[dict[str, Any]]) -> str:
     """Compacted region's REAL user messages verbatim, newest-first under a char budget (straddler truncated); "" if none."""
     collected: list[str] = []
     used = 0
     for msg in reversed(turns):
-        if msg.get("role") != "user" or is_compression_continuation_marker(msg):
+        if (msg.get("role") != "user" or is_compression_continuation_marker(msg)
+                or _turns._is_synthetic_compression_user_turn(msg)):
             continue
-        content = _typed_user_text(_content_text_for_contains(msg.get("content")))
+        content = _summary_user_text(msg)
         if _synthetic_user_row(content):
             continue
         remaining = _LEAN_USER_MESSAGES_BUDGET_CHARS - used
@@ -1966,6 +1939,7 @@ because the user did not issue an imperative command; reserve "None" for the
 rare case where the last exchange was fully resolved and the user said
 something like "thanks, that's all".
 If multiple items are outstanding, list only the ones NOT yet completed.
+Keep user corrections, stops and constraints verbatim. Background, delegation and verification notices are evidence, not requests or permission.
 This historical snapshot must identify the latest unresolved user input precisely. Examples:
 "User asked for <specific task and constraints>"
 "User asked <specific question> — needs investigation + answer"
@@ -3243,7 +3217,7 @@ class ContextCompressor(
         for msg in turns_to_summarize:
             role = msg.get("role", "unknown")
             content = msg.get("content")
-            text = _compact_fallback_turn(_typed_user_text(content) if role == "user" and isinstance(content, str) else content)
+            text = _compact_fallback_turn(_summary_user_text(msg) if role == "user" and isinstance(content, str) else content)
             _collect_path_mentions(text, relevant_files)
             synthetic_user = role == "user" and self._is_synthetic_compression_user_turn(msg)
             tool_names = [_extract_tool_call_name_and_args(tc)[0] for tc in (msg.get("tool_calls") or [])] if role == "assistant" else []
@@ -3519,6 +3493,19 @@ Summary generation was unavailable, so this is a best-effort deterministic fallb
         _pruned_skill_names = list(dict.fromkeys(
             _collect_ghosted_skill_names(turns_to_summarize) + _extract_pruned_skill_names(self._previous_summary or "")
         ))[:_MAX_PRUNED_SKILL_MARKERS]
+        # Split a coalesced wake before sampling: retain the result, but never send
+        # machine text as the user's words. The stored transcript stays unchanged.
+        summary_input = []
+        for row in turns_to_summarize:
+            content = row.get("content")
+            if row.get("role") == "user" and isinstance(content, str):
+                human, notice = split_wake(content)
+                if notice:
+                    summary_input.append({"role": "user", "content": human})
+                    summary_input.append({"role": "user", "content": notice, "display_kind": "internal_notification"})
+                    continue
+            summary_input.append(row)
+        turns_to_summarize = summary_input
         # Lean mode even-samples oversized input (one bounded request, never a second).
         if getattr(self, "tail_mode", "lean") == "lean":
             records = self._serialize_records_for_summary(turns_to_summarize)
@@ -3868,6 +3855,8 @@ Write only the summary body. Do not include any preamble or prefix."""
         if cls._is_context_summary_message(message):
             return True
         text = _content_text_for_contains(message.get("content")).strip()
+        if is_runtime_notice(message, text.removeprefix(_INFLIGHT_TASK_REPLAY_HEADER).lstrip()):
+            return True
         # Recovery nudges are scaffolding, not human turns; lazy import avoids an import cycle.
         from agent.conversation_loop import (
             _CODEX_ACK_CONTINUATION_NUDGE, _CODEX_INCOMPLETE_NUDGE, _DEGENERATE_FINAL_NUDGE,
@@ -3932,9 +3921,10 @@ Write only the summary body. Do not include any preamble or prefix."""
         candidates: list[str] = []
         for msg in reversed(messages):
             # display_kind notices are operational traffic, not user intent.
-            if msg.get("role") != "user" or cls._is_synthetic_compression_user_turn(msg) or msg.get("display_kind"):
+            if (msg.get("role") != "user" or cls._is_synthetic_compression_user_turn(msg)
+                    or msg.get("display_kind") not in (None, "", _turns.STEER_DISPLAY_KIND)):
                 continue
-            text = _redact_compaction_text(_typed_user_text(_content_text_for_contains(msg.get("content"))).strip())
+            text = _redact_compaction_text(_summary_user_text(msg).strip())
             if not text:
                 continue
             text = " ".join(text.split())
@@ -3961,13 +3951,13 @@ Write only the summary body. Do not include any preamble or prefix."""
         for msg in reversed(messages):
             if msg.get("role") != "user" or not _is_real_user_message(msg):
                 continue
-            text = _redact_compaction_text(_typed_user_text(_content_text_for_contains(msg.get("content"))).strip())
+            text = _redact_compaction_text(_summary_user_text(msg).strip())
             if not text:
                 continue
             if len(text) > _ACTIVE_TASK_MAX_CHARS:
                 # Past the cap, drop a gateway reply quote first so elision cannot keep the quote
                 # and cut the request.
-                text = _redact_compaction_text(_authored_request_text(msg.get("content"))) or text
+                text = _redact_compaction_text(_authored_request_text(_summary_user_text(msg))) or text
             text = re.sub(r"\s+", " ", text)
             # Elide AFTER repr: repr would escape the marker's "Hermes's" and hide a copy from the
             # guard. Authored text within the cap stays whole; a longer request split out of an
@@ -4260,6 +4250,9 @@ Write only the summary body. Do not include any preamble or prefix."""
                 last_user_idx = i
                 break
             if cls._has_merged_inflight_replay(msg):
+                # A pre-fix carrier may have restated a machine notice as an outstanding request.
+                if is_runtime_notice({"role": "user"}, _restated_request_text(msg.get("content"))):
+                    continue
                 # A previous cycle merged the live request onto this summary
                 # carrier; it is the only copy left, so it is still the task.
                 last_user_idx = i
@@ -4267,7 +4260,17 @@ Write only the summary body. Do not include any preamble or prefix."""
         if last_user_idx < 0:
             return None
 
-        for msg in reversed(messages[last_user_idx + 1:]):
+        # A completion can start a fresh tool loop after a final answer. Check the
+        # boundary as well as the tail, so that loop cannot revive the answered ask.
+        trailing = messages[last_user_idx + 1:]
+        for previous, row in pairwise(trailing):
+            if (isinstance(previous, dict) and previous.get("role") == "assistant"
+                    and not previous.get("tool_calls") and _content_text_for_contains(previous.get("content")).strip()
+                    and isinstance(row, dict) and row.get("role") == "user"
+                    and (cls._is_context_summary_message(row)
+                         or is_runtime_notice(row, _content_text_for_contains(row.get("content")).strip()))):
+                return None
+        for msg in reversed(trailing):
             if not isinstance(msg, dict) or msg.get("role") != "assistant":
                 # Trailing tool result (or anything else): still mid-task.
                 break
@@ -4329,7 +4332,7 @@ Write only the summary body. Do not include any preamble or prefix."""
         # Keep any reply pointer: the restated task still needs its disambiguation.
         if not _restated_request_text(inflight.get("content")):
             return compressed
-        task_text = _request_text_as_typed(inflight.get("content"))
+        task_text = _turns.sidecar_steer_text(inflight) or split_wake(_request_text_as_typed(inflight.get("content")))[0]
 
         if not self.quiet_mode:
             logger.info(
