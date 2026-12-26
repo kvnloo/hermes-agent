@@ -16,6 +16,7 @@ from tools import approval_context as _ctx
 from utils import unlink_files_older_than
 from tools.approval_detection import (
     _MALFORMED_EXEC_DESCRIPTION, _PARSER_LIMIT_DESCRIPTION, _deny_command_variants)
+from tools.shell_local_functions import local_function_call_offsets
 
 logger = logging.getLogger("tools.approval")
 
@@ -34,7 +35,7 @@ def _match_user_deny_rule(command: str) -> str | None:
     globs = [p.strip() for p in deny_patterns if isinstance(p, str) and p.strip()]
     if not globs:
         return None
-    for command_variant in _deny_command_variants(command):
+    for command_variant in _deny_command_variants(command, local_function_call_offsets(command)):
         candidate = command_variant.lower().strip()
         for pattern in globs:
             if fnmatch.fnmatchcase(candidate, pattern.lower()):

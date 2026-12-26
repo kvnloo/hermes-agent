@@ -253,3 +253,54 @@ class TestDenyOrdering:
         deny_config(["git push --force*"])
         result = mod.check_dangerous_command("ls -la", "local")
         assert result["approved"] is True
+
+
+_OPEN_FN = 'open(){ echo "# $1"; adb shell input tap $2 $3; sleep 9; dump; }'
+
+
+@pytest.mark.parametrize("command", [
+    f"S=x; dump(){{ adb shell uiautomator dump; }}\n{_OPEN_FN}\nadb shell input keyevent BACK; open ir2 164 865",
+    "open(){ echo $1; }; open a; true && open b | cat",
+    "x=1\nopen () {\n  echo $1\n}\nopen a",
+])
+def test_deny_ignores_calls_to_a_function_the_script_defined(deny_config, command):
+    deny_config(["open [!-]*"])
+    assert mod._match_user_deny_rule(command) is None
+
+
+@pytest.mark.parametrize("command", [
+    "open file",
+    "open(){ :; }; /usr/bin/open x",
+    "open(){ :; }; command open x",
+    "open(){ :; }; env open x",
+    "open(){ :; }; sh -c 'open x'",
+    'open(){ :; }; bash -c "open x"',
+    "open x; open(){ :; }",
+    "open(){ :; }; unset -f open; open x",
+    "open(){ :; }; u=unset; $u -f open; open x",
+    'open(){ command open "$@"; }; open x',
+    'open(){ command "$FUNCNAME" "$@"; }; open x',
+    'open(){ /usr/bin/open "$@"; }; open x',
+    'open(){ xargs open "$@"; }; open x',
+    "h(){ find . -exec /usr/bin/op''en {} +; }; open(){ h; }; open x",
+    "(open(){ :; }); open x",
+    "echo $(open(){ :; }); open x",
+    "echo 'open(){ :; }'; open x",
+    'echo "a; open(){ :; }"; open x',
+    "# open(){ :; }\nopen x",
+    "cat <<EOF\nopen(){ :; }\nEOF\nopen x",
+    "false && open(){ :; }; open x",
+    "true ||\nopen(){ :; }; open x",
+    "if false; then :; open(){ :; }; fi; open x",
+    "f(){ :; open(){ :; }; }; open x",
+    "{ :; open(){ :; }; } | cat; open x",
+    "open(){ :; } | cat; open x",
+    "open(){ :; } & open x",
+    "open(){ :; }; eval 'unset -f open'; open x",
+    "open(){ :; }; source ./env.sh; open x",
+    "echo $(echo # )\n:; open(){ :; }\n); open x",
+    "echo $'\\''; :; open(){ :; }; echo '\nopen x",
+])
+def test_deny_still_blocks_when_the_call_may_be_the_real_command(deny_config, command):
+    deny_config(["open [!-]*", "/usr/bin/open [!-]*"])
+    assert mod._match_user_deny_rule(command) is not None

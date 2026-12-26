@@ -1635,7 +1635,7 @@ def _env_split_payload(tokens: list[str]) -> str | None:
     return None
 
 
-def _deny_command_variants(command: str):
+def _deny_command_variants(command: str, local_calls: frozenset[int] = frozenset()):
     """Add executable projections without reparsing normalized argument data.
 
     Whole-input matching is retained for existing globs. New projections parse
@@ -1650,6 +1650,8 @@ def _deny_command_variants(command: str):
             continue
         seen.add(source)
         for start, end, word in _iter_shell_command_word_spans(source):
+            if source == command and start in local_calls:  # ``sh -c`` payloads see no functions
+                continue
             segment = _shell_command_segment(source, start)
             executable = _deobfuscate_shell_word_for_detection(word)
             tail = segment[end - start:]
