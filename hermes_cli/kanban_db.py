@@ -6729,7 +6729,7 @@ class DispatchResult:
     deferred_by_gate: list[tuple[str, str]] = field(default_factory=list)
     """Tasks deferred this tick by the ``spawn_gate`` policy callback
     (``kanban_pre_spawn`` plugin hook at the gateway layer). Each entry is
-    ``(task_id, reason)``. NOT a failure — the task stays ``ready`` and is
+    ``(task_id, reason)``. NOT a failure — the task stays in its lane and is
     re-evaluated on the next tick, once the gate's policy (budget window,
     maintenance freeze, priority ordering, …) lets it through."""
     crashed: list[str] = field(default_factory=list)
@@ -8230,14 +8230,14 @@ def _dispatch_once_locked(
     board. When omitted, the current-board resolution chain is used.
 
     ``spawn_gate`` is an optional policy callback consulted per candidate
-    ready task BEFORE it is claimed: ``spawn_gate(task_row_dict) ->
+    ready or review task BEFORE it is claimed: ``spawn_gate(task_row_dict) ->
     Optional[dict]``. The dict passed to the gate carries exactly the
     columns of the candidate SELECT below (id, title, assignee, priority,
     status, tenant, created_by, created_at, workspace_kind, workspace_path,
     branch_name, project_id) — the public ``kanban_pre_spawn`` payload;
     keep the three in sync (SELECT, this docstring, plugins.VALID_HOOKS).
     Returning ``{"action": "defer", "reason": "..."}`` leaves the task in
-    ``ready`` for a later tick (recorded in
+    its current lane for a later tick (recorded in
     ``DispatchResult.deferred_by_gate``); any other return proceeds. The
     gate is fail-open: exceptions are swallowed and the task spawns. This
     is the dependency-injection seam for the ``kanban_pre_spawn`` plugin
@@ -8289,16 +8289,33 @@ def _dispatch_once_locked(
             ).fetchone()[0]
         )
 
-    # Column list = the public ``kanban_pre_spawn`` payload (see the
-    # ``spawn_gate`` docstring above). Widen deliberately, never implicitly:
-    # plugins receive ``dict(row)`` of exactly these fields.
-    ready_rows = conn.execute(
-        "SELECT id, title, assignee, priority, status, tenant, "
-        "created_by, created_at, workspace_kind, workspace_path, "
-        "branch_name, project_id FROM tasks "
-        "WHERE status = 'ready' AND claim_lock IS NULL "
-        "ORDER BY priority DESC, created_at ASC"
-    ).fetchall()
+    def candidates(status: str) -> list[sqlite3.Row]:
+        # Both lanes expose the same public payload, only when a gate needs it.
+        columns = "id, assignee"
+        if spawn_gate is not None:
+            columns = (
+                "id, title, assignee, priority, status, tenant, created_by, "
+                "created_at, workspace_kind, workspace_path, branch_name, project_id"
+            )
+        return conn.execute(
+            f"SELECT {columns} FROM tasks WHERE status = ? AND claim_lock IS NULL "
+            "ORDER BY priority DESC, created_at ASC", (status,),
+        ).fetchall()
+
+    def deferred(row: sqlite3.Row) -> bool:
+        if spawn_gate is None:
+            return False
+        try:
+            verdict = spawn_gate(dict(row))
+        except Exception:
+            # A broken policy must never stall the board.
+            return False
+        if not isinstance(verdict, dict) or verdict.get("action") != "defer":
+            return False
+        result.deferred_by_gate.append((row["id"], str(verdict.get("reason") or "")))
+        return True
+
+    ready_rows = candidates("ready")
     # Honour kanban.max_in_progress: if the board already has enough running
     # tasks, skip spawning this tick so slow workers (local LLMs,
     # resource-constrained hosts) can finish what they have before more tasks
@@ -8353,18 +8370,8 @@ def _dispatch_once_locked(
     for row in ready_rows:
         if max_spawn is not None and running_count + spawned >= max_spawn:
             break
-        if spawn_gate is not None:
-            try:
-                _gate_verdict = spawn_gate(dict(row))
-            except Exception:
-                # Fail-open: a broken policy gate must never stall the board.
-                _gate_verdict = None
-            if (isinstance(_gate_verdict, dict)
-                    and _gate_verdict.get("action") == "defer"):
-                result.deferred_by_gate.append(
-                    (row["id"], str(_gate_verdict.get("reason") or ""))
-                )
-                continue
+        if deferred(row):
+            continue
         row_assignee = row["assignee"]
         if not row_assignee:
             # Honour kanban.default_assignee: when the dispatcher hits an
@@ -8548,14 +8555,11 @@ def _dispatch_once_locked(
     # Same concurrency model as ready dispatch: review spawns count
     # against max_spawn alongside ready tasks, so the total number of
     # running workers stays bounded.
-    review_rows = conn.execute(
-        "SELECT id, assignee FROM tasks "
-        "WHERE status = 'review' AND claim_lock IS NULL "
-        "ORDER BY priority DESC, created_at ASC"
-    ).fetchall()
-    for row in review_rows:
+    for row in candidates("review"):
         if max_spawn is not None and running_count + spawned >= max_spawn:
             break
+        if deferred(row):
+            continue
         if not row["assignee"]:
             result.skipped_unassigned.append(row["id"])
             continue

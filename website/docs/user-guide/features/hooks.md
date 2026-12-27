@@ -406,7 +406,7 @@ def register(ctx):
 | [`transform_tool_result`](#transform_tool_result) | After any tool returns, before the result is handed back to the model | `str` to replace the result, `None` to leave unchanged |
 | [`transform_terminal_output`](#transform_terminal_output) | Inside the `terminal` tool, before truncation/ANSI-strip/redact | `str` to replace the raw output, `None` to leave unchanged |
 | [`transform_llm_output`](#transform_llm_output) | After the tool-calling loop completes, before the final response is delivered | `str` to replace the response text, `None`/empty to leave unchanged |
-| [`kanban_pre_spawn`](#kanban_pre_spawn) | Kanban dispatcher tick, once per candidate ready task before it is claimed | `{"action": "defer", "reason": str}` to postpone the spawn to a later tick |
+| [`kanban_pre_spawn`](#kanban_pre_spawn) | Once per ready or review candidate before claim | `{"action": "defer", "reason": str}` to postpone the spawn to a later tick |
 
 ---
 
@@ -1296,7 +1296,7 @@ The hook is guarded on a non-empty, non-interrupted response — it will not fir
 
 ### `kanban_pre_spawn`
 
-Fires on every kanban dispatcher tick, **once per candidate ready task, before the task is claimed**. Lets a plugin veto individual spawns with dynamic policy — provider budget windows (defer ready work while a subscription quota window is exhausted), maintenance freezes, cost-aware pacing — complementing the static `kanban.max_in_progress` cap. All dispatcher entry points consult it: the gateway-embedded dispatcher, `hermes kanban dispatch`, and the dashboard's dispatch nudge.
+Fires **before the dispatcher claims a ready or review task**. Use `task["status"]` to distinguish the two lanes. For example, a plugin can pause builds and reviews when disk space is low while still letting cleanup run. The gateway, `hermes kanban dispatch`, and the dashboard's dispatch nudge all consult the hook.
 
 **Callback signature:**
 
@@ -1310,10 +1310,10 @@ def my_callback(
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `task` | `dict` | The candidate ready task. Contains exactly: `id`, `title`, `assignee`, `priority`, `status`, `tenant`, `created_by`, `created_at`, `workspace_kind`, `workspace_path`, `branch_name`, `project_id`. |
+| `task` | `dict` | The candidate task. Contains exactly: `id`, `title`, `assignee`, `priority`, `status`, `tenant`, `created_by`, `created_at`, `workspace_kind`, `workspace_path`, `branch_name`, `project_id`. |
 | `board` | `str \| None` | Board slug for this tick, or `None` when the tick used current-board resolution. |
 
-**Return value:** `{"action": "defer", "reason": "..."}` to leave the task in `ready` for a later tick — it is recorded in `DispatchResult.deferred_by_gate` as `(task_id, reason)` and re-evaluated on the next tick. `{"action": "allow"}` or `None` proceeds with the normal claim + spawn. First deferring plugin wins.
+**Return value:** `{"action": "defer", "reason": "..."}` leaves the task in `ready` or `review` without using a spawn slot. The dispatcher records `(task_id, reason)` in `DispatchResult.deferred_by_gate` and re-evaluates the task on the next tick. `{"action": "allow"}` or `None` proceeds with the normal claim + spawn. First deferring plugin wins.
 
 **Fail-open by design:** a crashing callback (or a failure invoking the hook machinery itself) is logged and treated as "allow" — a broken policy plugin can never stall the board. Deferral is **not** a failure: it does not touch the task's failure counters or trigger the auto-block circuit breaker.
 

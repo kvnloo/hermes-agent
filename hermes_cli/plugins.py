@@ -171,13 +171,11 @@ VALID_HOOKS: Set[str] = {
     #   {"action": "allow"}  /  None             -> normal dispatch
     # Kwargs: event: MessageEvent, gateway: GatewayRunner, session_store.
     "pre_gateway_dispatch",
-    # Kanban dispatcher spawn gate. Fired once per candidate ready task on
-    # each dispatcher tick, BEFORE the task is claimed. Plugins may return
-    # a dict to defer the spawn:
-    #   {"action": "defer", "reason": "..."}  -> leave the task ready this
-    #                                            tick (re-evaluated next tick)
+    # Kanban dispatcher spawn gate. Fired once per ready or review candidate
+    # before claim. A deferral leaves the task in its original lane.
+    #   {"action": "defer", "reason": "..."}  -> re-evaluate next tick
     #   {"action": "allow"}  /  None           -> normal claim + spawn
-    # Kwargs: task (candidate ready-row dict with exactly: id, title,
+    # Kwargs: task (candidate row dict with exactly: id, title,
     # assignee, priority, status, tenant, created_by, created_at,
     # workspace_kind, workspace_path, branch_name, project_id — keep in
     # sync with the dispatcher SELECT in kanban_db._dispatch_once_locked),
@@ -2136,6 +2134,8 @@ def make_kanban_spawn_gate(
         from hermes_cli.lifecycle import has_hook as _has_hook
         from hermes_cli.lifecycle import invoke_hook as _invoke_hook
 
+        # Built-in CLI commands skip plugin discovery during argument parsing.
+        discover_plugins()
         if not _has_hook("kanban_pre_spawn"):
             return None
     except Exception:

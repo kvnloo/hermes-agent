@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import json
 import os
 import sqlite3
 import subprocess
@@ -1583,6 +1584,56 @@ def test_bare_connect_does_not_close_on_context_exit(tmp_path):
     # Still usable after with-block exit (the leak).
     conn.execute("SELECT 1").fetchone()
     conn.close()  # explicit close to avoid leaking THIS test
+
+
+def test_fresh_cli_dispatch_respects_spawn_gate(kanban_home):
+    """A manual dispatch should leave room for cleanup without a warm gateway."""
+    plugin = kanban_home / "plugins" / "space-check"
+    plugin.mkdir(parents=True)
+    (kanban_home / "config.yaml").write_text(
+        "plugins:\n  enabled: [space-check]\n", encoding="utf-8",
+    )
+    (plugin / "plugin.yaml").write_text(
+        "name: space-check\nversion: 1.0.0\ndescription: Reserve space for cleanup\n",
+        encoding="utf-8",
+    )
+    (plugin / "__init__.py").write_text(
+        "def check(task, **kwargs):\n"
+        "    if task['title'] != 'cleanup':\n"
+        "        return {'action': 'defer', 'reason': 'low disk'}\n"
+        "def register(ctx):\n"
+        "    ctx.register_hook('kanban_pre_spawn', check)\n",
+        encoding="utf-8",
+    )
+    with kb.connect_closing() as conn:
+        kb.create_task(conn, title="build", assignee="default", priority=3)
+        cleanup = kb.create_task(conn, title="cleanup", assignee="default")
+    run = subprocess.run(
+        [sys.executable, "-m", "hermes_cli.main", "kanban", "dispatch", "--dry-run", "--json"],
+        check=True, capture_output=True, timeout=30,
+    )
+    assert [t["task_id"] for t in json.loads(run.stdout)["spawned"]] == [cleanup]
+
+
+def test_deferred_review_keeps_its_lane_and_slot(kanban_home):
+    with kb.connect_closing() as conn:
+        held = kb.create_task(conn, title="budgeted", assignee="default", priority=3)
+        free = kb.create_task(conn, title="available", assignee="default")
+        conn.execute("UPDATE tasks SET status = 'review' WHERE id IN (?, ?)", (held, free))
+        conn.commit()
+
+        def gate(task):
+            if task["status"] == "review" and task["title"] == "budgeted":
+                return {"action": "defer", "reason": "quota"}
+
+        def review(task, workspace, *, board=None):
+            (Path(workspace) / "reviewed").write_text(task.id, encoding="utf-8")
+
+        kb.dispatch_once(conn, spawn_gate=gate, max_spawn=1, spawn_fn=review)
+        assert (kb.workspaces_root() / free / "reviewed").read_text(encoding="utf-8") == free
+        assert kb.get_task(conn, held).status == "review"
+        assert kb.get_task(conn, free).status == "running"
+        assert not (kb.workspaces_root() / held).exists()
 
 
 def test_dispatch_spawn_gate_defers_and_spawns(kanban_home, all_assignees_spawnable):
