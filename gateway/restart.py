@@ -77,11 +77,25 @@ SYSTEMD_TIMEOUT_STOP_SEC_FLOOR = 60.0
 # SIGKILLs at N seconds, mid-SQLite-write on a busy restart, which is the
 # unclean-exit half of the state.db corruption class.
 LAUNCHD_GUI_EXIT_TIMEOUT_CLAMP_S = 60
-LAUNCHD_STOP_CLEANUP_RESERVE_S = 10.0
 # How far before launchd's SIGKILL the thread watchdog must fire so its
 # stack dump + os._exit actually land. The dump is normally sub-second; the
 # margin covers a slow disk, not a stderr pipe nobody reads (that blocks it).
 LAUNCHD_WATCHDOG_DUMP_MARGIN_S = 2.0
+# Post-drain stop budget under launchd's clamped ExitTimeOut (60s -> 58s leash):
+# interrupt unwind (5s) + authority settle window (15s) + post-settle teardown
+# (ACP end, API stop, agent finalize, adapter disconnects, final tool kill,
+# executor quiesce, SessionDB close, status flush = 15s) = 35s inside the leash,
+# plus the 2s dump margin = 37s below ExitTimeOut (23s max drain on a 60s clamp).
+LAUNCHD_STOP_SETTLE_RESERVE_S = 15.0
+LAUNCHD_STOP_TAIL_RESERVE_S = 15.0
+LAUNCHD_STOP_POST_DRAIN_RESERVE_S = (
+    DEFAULT_GATEWAY_POST_INTERRUPT_GRACE_TIMEOUT
+    + LAUNCHD_STOP_SETTLE_RESERVE_S
+    + LAUNCHD_STOP_TAIL_RESERVE_S
+)
+LAUNCHD_STOP_CLEANUP_RESERVE_S = (
+    LAUNCHD_WATCHDOG_DUMP_MARGIN_S + LAUNCHD_STOP_POST_DRAIN_RESERVE_S
+)
 
 _LAUNCHD_EXIT_TIMEOUT_RE = re.compile(r"^\s*exit timeout\s*=\s*(\d+)\s*$", re.MULTILINE)
 
@@ -204,6 +218,41 @@ def effective_stop_drain_timeout(runner: object) -> float:
     if not getattr(runner, "_stop_requested_by_signal", False):
         return drain
     return resolve_launchd_capped_drain(drain, getattr(runner, "_launchd_exit_timeout_s", None))
+
+
+def _is_launchd_signal_stop(runner: object) -> bool:
+    """True when ``runner`` is in a signal-driven stop bounded by a live launchd ExitTimeOut."""
+    return (
+        bool(getattr(runner, "_stop_requested_by_signal", False))
+        and _seconds(getattr(runner, "_launchd_exit_timeout_s", None)) > 0.0
+    )
+
+
+def effective_stop_cron_cleanup_reserve(runner: object) -> float:
+    """Post-drain reserve held back from the cron drain ceiling for ``runner``.
+
+    Under a launchd signal-driven stop the watchdog leash cannot exceed
+    ``ExitTimeOut - LAUNCHD_WATCHDOG_DUMP_MARGIN_S``, so cron drain must leave
+    room for interrupt unwind, authority settle, and post-settle teardown.
+    Non-launchd and in-band stops keep ``CRON_DRAIN_CLEANUP_RESERVE_S``.
+    """
+    if _is_launchd_signal_stop(runner):
+        return LAUNCHD_STOP_POST_DRAIN_RESERVE_S
+    return CRON_DRAIN_CLEANUP_RESERVE_S
+
+
+def effective_stop_tail_reserve(runner: object, default: float) -> float:
+    """Post-settle teardown reserve held back from authority settlement for ``runner``.
+
+    Under a launchd signal-driven stop, keep at least ``LAUNCHD_STOP_TAIL_RESERVE_S``
+    before the watchdog leash so a hung authority turn cannot starve adapter teardown,
+    final tool cleanup, executor quiesce, SessionDB close, and terminal status flush.
+    Non-launchd and in-band stops keep ``default``.
+    """
+    base = _seconds(default)
+    if _is_launchd_signal_stop(runner):
+        return max(base, LAUNCHD_STOP_TAIL_RESERVE_S)
+    return base
 
 
 def effective_stop_watchdog_delay(runner: object, watchdog_delay: float) -> float:

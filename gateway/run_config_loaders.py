@@ -20,6 +20,7 @@ from gateway.restart import (
     DEFAULT_GATEWAY_RESTART_AFTER_TURN_TIMEOUT, DEFAULT_GATEWAY_RESTART_DRAIN_TIMEOUT,
     DEFAULT_GATEWAY_SIGNAL_INTERRUPT_GRACE_TIMEOUT, parse_cron_drain_timeout,
     parse_restart_after_turn_timeout, parse_restart_drain_timeout,
+    LAUNCHD_STOP_SETTLE_RESERVE_S, LAUNCHD_STOP_TAIL_RESERVE_S, LAUNCHD_WATCHDOG_DUMP_MARGIN_S,
     launchd_service_label, parse_signal_interrupt_grace_timeout, read_launchd_exit_timeout_s,
     resolve_launchd_capped_drain,
 )
@@ -588,15 +589,17 @@ class GatewayConfigLoadersMixin:
         return value
 
     @staticmethod
-    def _load_launchd_exit_timeout(drain_timeout: float) -> Optional[float]:
+    def _load_launchd_exit_timeout(
+        drain_timeout: float, cron_drain_timeout: float = 0.0,
+    ) -> Optional[float]:
         """Read the live launchd ``ExitTimeOut`` this job runs under, if any.
 
         launchd is the one supervisor the gateway cannot size from config: the per-user (gui)
         domain clamps ``ExitTimeOut`` (measured 60s on macOS 26), and any signal-driven stop that
         drains past it is SIGKILLed mid-teardown — the unclean-exit half of the state.db
         corruption class. Returns ``None`` (fail-open, drain unchanged) when not launchd-owned or
-        when ``launchctl print`` is unavailable. Logs a WARNING when the configured drain exceeds
-        the live budget so the misconfiguration is visible at boot, not at the next SIGKILL.
+        when ``launchctl print`` is unavailable. Logs the derived stop budget once at boot and
+        warns when ``restart_drain_timeout`` or ``cron_drain_timeout`` exceeds the drain cap.
         """
         label = launchd_service_label()
         if label is None:
@@ -605,18 +608,27 @@ class GatewayConfigLoadersMixin:
         exit_timeout = read_launchd_exit_timeout_s(label)
         if exit_timeout is None:
             return None
-        effective = resolve_launchd_capped_drain(drain_timeout, exit_timeout)
-        if effective < drain_timeout:
+        drain_cap = resolve_launchd_capped_drain(exit_timeout, exit_timeout)
+        watchdog_s = max(exit_timeout - LAUNCHD_WATCHDOG_DUMP_MARGIN_S, 0.0)
+        capped = []
+        if resolve_launchd_capped_drain(drain_timeout, exit_timeout) < drain_timeout:
+            capped.append(f"restart_drain_timeout={drain_timeout:.0f}s")
+        if resolve_launchd_capped_drain(cron_drain_timeout, exit_timeout) < cron_drain_timeout:
+            capped.append(f"cron_drain_timeout={cron_drain_timeout:.0f}s")
+        if capped:
             logger.warning(
-                "restart_drain_timeout=%.0fs exceeds the live launchd exit timeout (%.0fs) for %s; "
-                "signal-driven stops will drain at most %.0fs so teardown finishes before launchd "
-                "SIGKILLs (launchd clamps ExitTimeOut in the per-user domain).",
-                drain_timeout, exit_timeout, label, effective,
+                "%s exceeds the live launchd stop budget (exit timeout %.0fs, watchdog %.0fs) for %s; "
+                "signal-driven stops cap drain at %.0fs (reserving %.0fs interrupt + %.0fs settle + "
+                "%.0fs teardown; launchd clamps ExitTimeOut in the per-user domain).",
+                ", ".join(capped), exit_timeout, watchdog_s, label, drain_cap,
+                DEFAULT_GATEWAY_POST_INTERRUPT_GRACE_TIMEOUT,
+                LAUNCHD_STOP_SETTLE_RESERVE_S, LAUNCHD_STOP_TAIL_RESERVE_S,
             )
         else:
             logger.info(
-                "launchd exit timeout for %s is %.0fs (drain %.0fs fits)",
-                label, exit_timeout, drain_timeout,
+                "launchd exit timeout for %s is %.0fs (watchdog %.0fs; drain cap %.0fs fits "
+                "restart=%.0fs, cron=%.0fs)",
+                label, exit_timeout, watchdog_s, drain_cap, drain_timeout, cron_drain_timeout,
             )
         return exit_timeout
 
