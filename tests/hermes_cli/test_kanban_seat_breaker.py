@@ -170,3 +170,47 @@ def test_after_reset_dispatch_admits_exactly_one_probe(env):
         _run(conn, spawned)
         assert len(spawned) == 1                  # one probe, 86 others held
         assert _run(conn, spawned).seat_held and len(spawned) == 1
+
+
+CODEX = {"model_override": "gpt-x", "provider_override": "openai-codex"}
+
+
+def test_codex_card_neither_trips_nor_waits_on_a_claude_lane(env):
+    with kbc.connect() as conn:
+        codex = kb.create_task(conn, title="codex", assignee="tek", **CODEX)
+        spawned: list[str] = []
+        _run(conn, spawned)
+        assert spawned == [codex]
+        kbd._record_worker_exit(_PID[0], kb.KANBAN_RATE_LIMIT_EXIT_CODE << 8)
+        conn.execute("UPDATE tasks SET worker_pid=? WHERE id=?", (_PID[0], codex))
+        conn.commit()
+        kbd.detect_crashed_workers(conn)
+        assert kb.get_task(conn, codex).status == "ready"
+        assert sb.snapshot()["lanes"] == {}
+        # a real Claude wall still trips, and the held lane does not hold the codex card
+        claude = kb.create_task(conn, title="claude", assignee="tek")
+        _wall(conn, claude, 70002)
+        assert sb.snapshot()["lanes"]["claude4"]["state"] == "open"
+        spawned.clear()
+        res = _run(conn, spawned)
+        assert spawned == [codex]
+        assert [t for t, _ in res.seat_held] == [claude]
+
+
+def test_exit_is_charged_to_the_provider_the_run_was_admitted_on(env):
+    with kbc.connect() as conn:  # the card was re-pinned while its run was live
+        tid = kb.create_task(conn, title="repinned", assignee="tek", **CODEX)
+        sb.check("tek", "a")  # admitted on the Claude seat
+        sb.on_rate_limited("a", "tek", task=kb.get_task(conn, tid))
+    assert "claude4" in sb.snapshot()["lanes"]
+
+
+def test_profile_provider_counts_when_the_card_names_none(env):
+    profile = env / ".hermes" / "profiles" / "judge"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("model:\n  provider: openai-codex\n  default: gpt-x\n")
+    with kbc.connect() as conn:
+        tid = kb.create_task(conn, title="j", assignee="judge")
+        assert sb.run_provider(kb.get_task(conn, tid)) == "openai-codex"
+        _wall(conn, tid, 70003)
+        assert sb.snapshot()["lanes"] == {}

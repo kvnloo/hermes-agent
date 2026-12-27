@@ -1305,7 +1305,7 @@ def _reclaim_dead_workers(conn: sqlite3.Connection, board: Optional[str] = None)
                     (dead.error_text[:500], row["id"]),
                 )
             if dead.rate_limited:
-                _seat_breaker.on_rate_limited(row["id"], row["assignee"])
+                _seat_breaker.on_rate_limited(row["id"], row["assignee"], task=_kb.get_task(conn, row["id"]))
                 sweep.rate_limited.append(row["id"])
             else:
                 sweep.crashed.append(row["id"])
@@ -2125,7 +2125,7 @@ def _dispatch_lane_task(
         return False
 
     # R7 per-seat breaker: a tripped seat admits no new worker (one probe after its reset).
-    seat = _seat_breaker.check(assignee, task_id)
+    seat = _seat_breaker.check(assignee, task_id, task=_kb.get_task(conn, task_id))
     if seat.action == "hold":
         result.seat_held.append((task_id, seat.reason))
         return False

@@ -22,6 +22,9 @@ never stop the dispatcher. ``HERMES_KANBAN_SEAT_BREAKER=0`` disables it.
 
 Seat selection stays with routing.json: the lane of a card is the first unexpired entry of
 ``claude_seats.profiles[<assignee>]`` (else ``["*"]``), minus ``workers.never``. Nothing is hard-coded.
+
+Only a run that bills a Claude seat takes part: a card on another provider (its ``--provider``, else the
+profile's) neither trips nor waits on a lane. A provider that cannot be read counts as a Claude seat.
 """
 from __future__ import annotations
 
@@ -60,6 +63,36 @@ def state_path() -> Path:
         return Path(override).expanduser()
     from hermes_cli import kanban_db as _kb
     return _kb.kanban_home() / "kanban" / "seat_breaker.json"
+
+
+# ------------------------------------------------------------------ provider
+
+def run_provider(task: Any) -> str:
+    """Provider the card's next run bills, resolved in ``kanban_launch_policy`` order: the card's
+    ``--provider``; else the profile's ``kanban.worker_provider`` (only without a card ``--model``);
+    else its ``model.provider``. "" when it cannot be read."""
+    try:
+        if task.provider_override:
+            return str(task.provider_override)
+        from hermes_cli import kanban_db_dispatch as dispatch
+        from hermes_cli.config_effective import load_user_config_effective
+        from hermes_cli.kanban_worker_preflight import worker_pin
+        from hermes_cli.profiles import normalize_profile_name, resolve_profile_env
+
+        home = resolve_profile_env(normalize_profile_name(task.assignee))
+        with dispatch._worker_profile_scope(home):
+            config = load_user_config_effective(Path(home) / "config.yaml", fail_closed=True)
+            pin = {} if task.model_override else worker_pin(config)
+        model = config.get("model")
+        return str(pin.get("provider") or (model.get("provider") if isinstance(model, dict) else "") or "")
+    except (Exception, SystemExit) as exc:  # health: allow BLE001 -- SystemExit is a config backend outage; fails to "a seat"
+        _log.debug("seat breaker could not read the provider: %s", exc)
+        return ""
+
+
+def _bills_claude_seat(provider: str) -> bool:
+    name = provider.strip().lower()
+    return name in ("", "auto", "anthropic") or name.startswith("claude")
 
 
 # ------------------------------------------------------------------ routing.json
@@ -243,7 +276,7 @@ def _usable(state: dict, lane: str, now: float) -> bool:
     return row is None
 
 
-def check(assignee: str, task_id: str, now: Optional[float] = None) -> Decision:
+def check(assignee: str, task_id: str, now: Optional[float] = None, task: Any = None) -> Decision:
     """Admission decision for one ready card. Reserves the probe slot / in-flight record when it admits."""
     if not enabled():
         return Decision("allow")
@@ -252,6 +285,10 @@ def check(assignee: str, task_id: str, now: Optional[float] = None) -> Decision:
         policy = _policy()
         lane = lane_for(assignee, now, policy)
         if lane is None:
+            return Decision("allow")
+        if task is not None and not _bills_claude_seat(run_provider(task)):
+            with _locked() as state:  # remembered: this run's exit must not trip a lane
+                state["inflight"][task_id] = {"lane": None, "probe": False, "at": now}
             return Decision("allow")
         with _locked() as state:
             row = state["lanes"].get(lane)
@@ -302,8 +339,9 @@ def spawn_env(task_id: str) -> dict:
         return {}
 
 
-def on_rate_limited(task_id: str, assignee: str, now: Optional[float] = None) -> None:
-    """A worker exited with the quota-wall code: trip (or re-trip) the lane it was billing."""
+def on_rate_limited(task_id: str, assignee: str, now: Optional[float] = None, task: Any = None) -> None:
+    """A worker exited with the quota-wall code: trip (or re-trip) the lane it was billing. The
+    admission record says which; ``task``'s provider is read only for a run that has none."""
     if not enabled():
         return
     try:
@@ -311,7 +349,11 @@ def on_rate_limited(task_id: str, assignee: str, now: Optional[float] = None) ->
         policy = _policy()
         with _locked() as state:
             inf = state["inflight"].pop(task_id, None)
-            lane = (inf or {}).get("lane") or lane_for(assignee or "", now, policy)
+            if inf is not None:
+                lane = inf.get("lane")
+            else:
+                seat = task is None or _bills_claude_seat(run_provider(task))
+                lane = lane_for(assignee or "", now, policy) if seat else None
             if lane is None:
                 return
             row = state["lanes"].get(lane)
