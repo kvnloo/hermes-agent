@@ -14,6 +14,7 @@ import shlex
 import shutil
 import sqlite3
 import stat
+import struct
 import sys
 import tempfile
 import time
@@ -1107,9 +1108,10 @@ def _count_cron_jobs(path: Path) -> Optional[int]:
 def _write_zip_member(zf: zipfile.ZipFile, path: Path, arcname: str) -> None:
     """Write one archive member, clamping a timestamp outside ZIP's 1980..2107 range.
 
-    ``ZipFile.write`` refuses such mtimes (restored browser profiles, epoch-0 checkouts) with
-    ValueError, which would fail a whole backup over a metadata quirk. The bytes are what the
-    backup exists for, so the member is archived with the nearest valid date instead.
+    ``ZipFile.write`` refuses pre-1980 mtimes (restored browser profiles, epoch-0 checkouts) with
+    ValueError and post-2107 mtimes with ``struct.error`` when packing the DOS date header, which
+    would fail a whole backup over a metadata quirk. The bytes are what the backup exists for, so
+    the member is archived with the nearest valid date instead.
     """
     try:
         zf.write(path, arcname=arcname)
@@ -1117,16 +1119,14 @@ def _write_zip_member(zf: zipfile.ZipFile, path: Path, arcname: str) -> None:
     except ValueError as exc:
         if "ZIP does not support timestamps" not in str(exc):
             raise
-    st = os.stat(path)
-    mtime = time.localtime(st.st_mtime)
-    if mtime.tm_year < 1980:
-        date_time = (1980, 1, 1, 0, 0, 0)
-    elif mtime.tm_year > 2107:
-        date_time = (2107, 12, 31, 23, 59, 58)
-    else:
-        date_time = mtime[:6]
-    info = zipfile.ZipInfo(arcname, date_time=date_time)
+    except struct.error:
+        if time.localtime(os.stat(path).st_mtime).tm_year <= 2107:
+            raise
+    info = zipfile.ZipInfo.from_file(path, arcname, strict_timestamps=False)
     info.compress_type = zf.compression
-    info.external_attr = (st.st_mode & 0xFFFF) << 16
+    if sys.version_info >= (3, 13):
+        info.compress_level = zf.compresslevel
+    else:
+        info._compresslevel = zf.compresslevel
     with path.open("rb") as src, zf.open(info, "w") as dst:
         shutil.copyfileobj(src, dst)

@@ -67,3 +67,54 @@ def test_automatic_backup_ignores_file_gone_between_walk_and_read(tmp_path, monk
     with zipfile.ZipFile(archive) as zf:
         assert "rotating.txt" not in zf.namelist()
         assert zf.read("config.yaml") == b"model: test\n"
+
+
+def test_post2107_timestamp_clamped_and_archived(tmp_path, monkeypatch):
+    """A post-2107 mtime raises struct.error in ZipFile.write (not ValueError) and must clamp to 2107."""
+    hermes_home = tmp_path / ".hermes"
+    hermes_home.mkdir()
+    (hermes_home / "config.yaml").write_text("model: test\n")
+
+    future_file = hermes_home / "future.txt"
+    future_file.write_text("future data")
+    # 2128-06-11 UTC: overflows DOS 7-bit year field (1980..2107).
+    os.utime(future_file, (5_000_000_000, 5_000_000_000))
+
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    out_zip = tmp_path / "out.zip"
+    from hermes_cli.backup import run_backup
+
+    assert run_backup(Namespace(output=str(out_zip))) is True
+    with zipfile.ZipFile(out_zip, "r") as zf:
+        assert "future.txt" in zf.namelist()
+        info = zf.getinfo("future.txt")
+        assert tuple(info.date_time[:3]) == (2107, 12, 31)
+        assert info.file_size == len(b"future data")
+        assert zf.read("future.txt") == b"future data"
+
+    auto_zip = tmp_path / "automatic.zip"
+    assert _write_full_zip_backup(auto_zip, hermes_home) == auto_zip
+    assert not (tmp_path / "automatic.incomplete.zip").exists()
+    with zipfile.ZipFile(auto_zip, "r") as zf:
+        assert tuple(zf.getinfo("future.txt").date_time[:3]) == (2107, 12, 31)
+        assert zf.read("future.txt") == b"future data"
+
+
+def test_unrelated_struct_error_on_normal_mtime_still_propagates(tmp_path, monkeypatch):
+    """Only a post-2107 timestamp triggers the struct.error clamp fallback."""
+    import struct
+    from hermes_cli.backup_restore import _write_zip_member
+
+    normal = tmp_path / "normal.txt"
+    normal.write_bytes(b"ok")
+
+    def boom(self, filename, arcname=None, *a, **kw):
+        raise struct.error("unrelated pack failure")
+
+    monkeypatch.setattr(zipfile.ZipFile, "write", boom)
+    with zipfile.ZipFile(tmp_path / "out.zip", "w") as zf:
+        import pytest
+        with pytest.raises(struct.error, match="unrelated pack failure"):
+            _write_zip_member(zf, normal, "normal.txt")
