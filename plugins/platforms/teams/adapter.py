@@ -997,18 +997,25 @@ class TeamsAdapter(BasePlatformAdapter):
             logger.error("[teams] send_exec_approval failed: %s", (shown := describe_proxy_error(e, env_proxy_for_redaction(*_TEAMS_SDK_URLS))) or e, exc_info=not shown)
             return SendResult(success=False, error=shown or str(e), retryable=True)
 
-    async def _post_reply_chain(self, chat_id: str, root_id: str, content: str) -> Optional[str]:
+    async def _post_reply_chain(
+        self, chat_id: str, root_id: str, content: str, *, service_url: Optional[str] = None
+    ) -> Optional[str]:
         """Send a personal chat reply to the top-level message in the Teams chat."""
         import aiohttp
 
-        raw = self._extra.get("service_url") or _get_scoped_secret("TEAMS_SERVICE_URL", "") or _DEFAULT_TEAMS_SERVICE_URL
-        service_url = _validate_teams_service_url(raw)
-        if not service_url:
+        raw = (
+            service_url
+            or self._extra.get("service_url")
+            or _get_scoped_secret("TEAMS_SERVICE_URL", "")
+            or _DEFAULT_TEAMS_SERVICE_URL
+        )
+        validated_url = _validate_teams_service_url(raw)
+        if not validated_url:
             raise ValueError("Invalid Teams service URL")
         token = await self._get_botframework_token()
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), trust_env=gateway_trust_env()) as session:
             async with session.post(
-                f"{service_url}v3/conversations/{chat_id}/replyChains/{root_id}",
+                f"{validated_url}v3/conversations/{chat_id}/replyChains/{root_id}",
                 json={"type": "message", "text": content, "textFormat": "markdown"},
                 headers={"Authorization": f"Bearer {token}"}, allow_redirects=False,
             ) as response:
@@ -1028,7 +1035,11 @@ class TeamsAdapter(BasePlatformAdapter):
                     chain_chat_id = self._thread_reply_chains.get(chat_id)
                     try:
                         if chain_chat_id:
-                            last_message_id = await self._post_reply_chain(chain_chat_id, reply_to, chunk)
+                            conv_ref = self._conv_refs.get(chat_id)
+                            last_message_id = await self._post_reply_chain(
+                                chain_chat_id, reply_to, chunk,
+                                service_url=getattr(conv_ref, "service_url", None),
+                            )
                             if last_message_id:
                                 self._sent_ids.append(last_message_id)
                             continue

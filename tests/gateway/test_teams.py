@@ -1711,3 +1711,41 @@ async def test_teams_thread_placement_and_history(monkeypatch, caplog):
     assert "Teams replyChains failed, falling back to flat send: 400" in caplog.text
     adapter._app.send.assert_awaited_with("a:opaque", "answer")
     assert adapter._app.send.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_teams_personal_reply_chain_uses_cached_service_url(monkeypatch):
+    from gateway.platforms.base import _reply_anchor_for_event
+
+    adapter = TeamsAdapter(_make_config(client_id=_APP_ID, tenant_id=_TENANT, require_mention=False))
+    adapter._app = SimpleNamespace(id=_APP_ID, reply=AsyncMock(), send=AsyncMock(return_value=SimpleNamespace(id="flat-1")))
+    adapter.handle_message = AsyncMock()
+    adapter._get_botframework_token = AsyncMock(return_value="test-token")
+    session = _FakeAiohttpSession([_FakeAiohttpResponse(201, {"id": "12"})])
+    _install_fake_aiohttp(monkeypatch, session)
+
+    async def receive(mid, root, service_url):
+        fields = {"chat": {"id": "19:chat"}, "replyChain": {"id": root}}
+        activity = SimpleNamespace(
+            id=mid, channel_data=SimpleNamespace(model_dump=lambda **kwargs: fields),
+            text="hello", from_=SimpleNamespace(id="user"),
+            conversation=SimpleNamespace(id="a:opaque", conversation_type="personal"),
+        )
+        await adapter._on_message(SimpleNamespace(
+            activity=activity, conversation_ref=SimpleNamespace(service_url=service_url)))
+        return adapter.handle_message.await_args.args[0]
+
+    regional = await receive("11", "10", "https://smba.trafficmanager.net/emea")
+    result = await adapter.send(regional.source.chat_id, "answer", reply_to=_reply_anchor_for_event(regional))
+    assert result.message_id == "12"
+    assert [url for url, _ in session.calls] == [
+        "https://smba.trafficmanager.net/emea/v3/conversations/19:chat/replyChains/10"
+    ]
+
+    adapter._get_botframework_token.reset_mock()
+    untrusted = await receive("12", "10", "https://evil.example/emea/")
+    fallback = await adapter.send(untrusted.source.chat_id, "answer", reply_to=_reply_anchor_for_event(untrusted))
+    assert fallback.success and fallback.message_id == "flat-1"
+    adapter._get_botframework_token.assert_not_awaited()
+    assert len(session.calls) == 1
+    adapter._app.send.assert_awaited_once_with("a:opaque", "answer")
