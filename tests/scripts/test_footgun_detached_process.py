@@ -46,3 +46,35 @@ def test_detached_process_is_flagged(linter, tmp_path, source):
 ])
 def test_hidden_console_flags_comments_and_marked_lines_pass(linter, tmp_path, source):
     assert _hits(linter, tmp_path, source) == []
+
+
+@pytest.mark.parametrize("source", [
+    'flags = subprocess.DETACHED_PROCESS if sys.platform == "win32" else 0',
+    "flags = subprocess.DETACHED_PROCESS if IS_WINDOWS else 0",
+    'subprocess.Popen(cmd, creationflags=0x00000008 if sys.platform == "win32" else 0)',
+    'kwargs["creationflags"] = 0x00000008 | 0x00000200',
+    'kwargs["creationflags"] |= 0x00000008',
+    "creationflags |= 0x8",
+    "kwargs = {'creationflags': 0x00000008}",
+    "subprocess.Popen(cmd, creationflags=0X00000008)",
+    'subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | 0x8)',
+    'subprocess.Popen(["echo", "avoid DETACHED_PROCESS"], creationflags=0x8)',
+    'msg = "avoid DETACHED_PROCESS"; flags = subprocess.DETACHED_PROCESS',
+])
+def test_windows_guarded_and_dict_spellings_are_flagged(linter, tmp_path, source):
+    assert _hits(linter, tmp_path, source) == [1]
+
+
+@pytest.mark.parametrize("source", [
+    'raise ValueError("DETACHED_PROCESS is forbidden")',
+    'assert not flags & 0x8, "DETACHED_PROCESS must not be in windows_detach_flags()"',
+    'msg = "never use \'DETACHED_PROCESS\' here"',
+    "msg = 'never use \"DETACHED_PROCESS\" here'",
+    'msg = "avoid creationflags=0x8 in subprocess calls"',
+    'msg = "avoid creationflags=0x8"; mask = 0x8',
+    "assert creationflags == 0x8",
+    'kwargs = {"creationflags": 0x08000000, "other": 0x8}',
+    "subprocess.Popen(cmd, creationflags=0x08000000, mode=0x8)",
+])
+def test_prose_strings_mentioning_detached_process_pass(linter, tmp_path, source):
+    assert _hits(linter, tmp_path, source) == []

@@ -143,6 +143,9 @@ class Footgun:
     # Literal substrings of which at least one must appear for `pattern` to match.
     needles: tuple[str, ...] = ()
     needles_lower: bool = False
+    # GUARD_HINTS exempts POSIX-only APIs behind platform checks; rules for Windows-only
+    # pitfalls (like DETACHED_PROCESS) must still fire on `if sys.platform == "win32"` / `IS_WINDOWS`.
+    honor_guard_hints: bool = True
 
 
 FOOTGUNS: list[Footgun] = [
@@ -245,7 +248,9 @@ FOOTGUNS: list[Footgun] = [
     ),
     Footgun(
         name="DETACHED_PROCESS creation flag",
-        pattern=re.compile(r"\bDETACHED_PROCESS\b|creationflags\s*=.*\b0x0*8\b(?!\w)"),
+        pattern=re.compile(
+            r"""\bDETACHED_PROCESS\b|\bcreationflags(?P<op>['"]\s*\]\s*\|?=(?!=)|['"]\s*:|\s*[:|]?=(?!=))"""
+        ),
         message=(
             "A DETACHED_PROCESS child has no console, so every console program it starts "
             "(git, cmd, python, powershell, ...) allocates its own and opens a visible window; "
@@ -257,7 +262,9 @@ FOOTGUNS: list[Footgun] = [
             "or hermes_cli._subprocess_compat.windows_detach_flags() / popen_detached() for a child "
             "that must outlive this process."
         ),
+        post_filter=lambda m, _line: _is_detached_process_code(m),
         needles=("DETACHED_PROCESS", "creationflags"),
+        honor_guard_hints=False,
     ),
     Footgun(
         name="bare os.killpg",
@@ -669,18 +676,12 @@ def _call_closes_on_line(line: str, open_paren_end: int) -> bool:
     return False
 
 
-def _looks_like_string_literal(line: str, match: re.Match) -> bool:
-    """Heuristic: is the ``text=True`` match inside a string literal?
-
-    Catches the common case of docstrings/comments that mention ``text=True``
-    as prose. Walks the line tracking single/double quote state and returns
-    True if the match start index falls inside a quoted region.
-    """
-    start = match.start()
+def _pos_in_string_literal(line: str, pos: int) -> bool:
+    """True when index ``pos`` in ``line`` falls inside a single- or double-quoted string."""
     in_s = False
     in_d = False
     i = 0
-    while i < start and i < len(line):
+    while i < pos and i < len(line):
         c = line[i]
         if c == "\\" and (in_s or in_d) and i + 1 < len(line):
             i += 2
@@ -691,6 +692,86 @@ def _looks_like_string_literal(line: str, match: re.Match) -> bool:
             in_d = not in_d
         i += 1
     return in_s or in_d
+
+
+def _looks_like_string_literal(line: str, match: re.Match) -> bool:
+    """Heuristic: is the ``text=True`` match inside a string literal?
+
+    Catches the common case of docstrings/comments that mention ``text=True``
+    as prose. Walks the line tracking single/double quote state and returns
+    True if the match start index falls inside a quoted region.
+    """
+    return _pos_in_string_literal(line, match.start())
+
+
+_DETACHED_PROCESS_HEX_RE = re.compile(r"\b0[xX]0*8\b")
+
+
+def _detached_process_rhs_slice(code: str, start: int) -> str:
+    """Return the value expression starting at ``start`` up to a top-level delimiter."""
+    in_s = False
+    in_d = False
+    depth = 0
+    i = start
+    while i < len(code):
+        c = code[i]
+        if c == "\\" and (in_s or in_d) and i + 1 < len(code):
+            i += 2
+            continue
+        if c == "'" and not in_d:
+            in_s = not in_s
+        elif c == '"' and not in_s:
+            in_d = not in_d
+        elif not in_s and not in_d:
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif c in ",;" and depth == 0:
+                break
+        i += 1
+    return code[start:i]
+
+
+def _is_detached_process_code(match: re.Match) -> bool:
+    """True when a DETACHED_PROCESS / creationflags=0x8 match is code rather than prose.
+
+    Bare ``DETACHED_PROCESS`` and exact string-constant lookups such as
+    ``getattr(subprocess, "DETACHED_PROCESS", 0)`` match; multi-word prose strings
+    (error messages, assertion text), opposite-quoted inner strings, and quoted
+    ``creationflags=0x8`` examples do not.
+    """
+    code = match.string
+    op = match.group("op")
+    if op is None:
+        start, end = match.start(), match.end()
+        if not _pos_in_string_literal(code, start):
+            return True
+        return (
+            start > 0
+            and end < len(code)
+            and code[start - 1] in ("'", '"')
+            and code[end] == code[start - 1]
+            and not _pos_in_string_literal(code, start - 1)
+        )
+    if _pos_in_string_literal(code, match.end("op") - 1):
+        return False
+    if op[0] in ("'", '"'):
+        if (
+            match.start() == 0
+            or code[match.start() - 1] != op[0]
+            or _pos_in_string_literal(code, match.start() - 1)
+        ):
+            return False
+    elif _pos_in_string_literal(code, match.start()):
+        return False
+    rhs = _detached_process_rhs_slice(code, match.end("op"))
+    return any(
+        not _pos_in_string_literal(rhs, m.start())
+        for m in _DETACHED_PROCESS_HEX_RE.finditer(rhs)
+    )
 
 
 # Mode-extraction for file-opening calls, so the encoding-direction rules
@@ -816,17 +897,22 @@ def scan_file(path: Path, footguns: list[Footgun], *, text: str | None = None) -
         for fg in active_footguns:
             if not _has_needle(fg, code, code_lower):
                 continue
-            match = fg.pattern.search(code)
-            if not match:
+            if fg.honor_guard_hints and any(hint in line for hint in GUARD_HINTS):
                 continue
-            if fg.post_filter is not None:
+            matched = False
+            for match in fg.pattern.finditer(code):
+                if fg.post_filter is None:
+                    matched = True
+                    break
                 try:
-                    if not fg.post_filter(match, line):
-                        continue
+                    if fg.post_filter(match, line):
+                        matched = True
+                        break
                 except (IndexError, AttributeError):
                     # Post-filter assumed a named group that isn't there — skip.
                     continue
-            matches.append((i, line.rstrip(), fg))
+            if matched:
+                matches.append((i, line.rstrip(), fg))
     return matches
 
 
@@ -875,11 +961,6 @@ def _code_lines(text: str) -> list[tuple[int, str, str]]:
                     break
 
         if SUPPRESS_MARKER.search(line):
-            continue
-        # Skip if the line has an obvious guard — e.g. hasattr/getattr/
-        # shutil.which or a platform check. False negatives are acceptable;
-        # the inline suppression marker is the authoritative override.
-        if any(hint in line for hint in GUARD_HINTS):
             continue
         code = _strip_code(code_for_scan)
         if code.strip():
