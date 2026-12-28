@@ -445,6 +445,7 @@ def _published_offer_gates(home: str) -> list[tuple[str, dict[str, Any], bool]]:
 
 def _scan_skill_md(
     skill_md: Path, disabled: set, seen_names: set, commands: dict[str, dict[str, Any]], gates: _OfferGates,
+    *, allow_builtin_collision: bool = False,
 ) -> Optional[tuple[dict, str, str]]:
     """Register one SKILL.md in *commands* (no-op when filtered or colliding). Returns its unfiltered
     parse ``(frontmatter, name, description)`` (None for a skipped path) so callers may cache it."""
@@ -457,13 +458,17 @@ def _scan_skill_md(
         '',
     )
     parsed = (frontmatter, frontmatter.get('name', skill_md.parent.name), description)
-    _register_skill_command(skill_md, parsed, disabled, seen_names, commands, gates)
+    _register_skill_command(
+        skill_md, parsed, disabled, seen_names, commands, gates,
+        allow_builtin_collision=allow_builtin_collision,
+    )
     return parsed
 
 
 def _register_skill_command(
     skill_md: Path, parsed: Optional[tuple[dict, str, str]], disabled: set, seen_names: set,
     commands: dict[str, dict[str, Any]], gates: _OfferGates,
+    *, allow_builtin_collision: bool = False,
 ) -> None:
     """Apply the live offer-time filters to one parsed SKILL.md and register its command."""
     from tools.skills_tool import skill_matches_platform
@@ -481,7 +486,7 @@ def _register_skill_command(
         return
     # A collision with a core command (name or alias) skips auto-registration; the skill stays
     # loadable via /skill <name>. The same predicate feeds the /skills + palette notes.
-    if skill_command_collision_note(name) is not None:
+    if not allow_builtin_collision and skill_command_collision_note(name) is not None:
         logger.warning("Skill %r generates slash command '/%s' which collides with a core Hermes command; "
                        "skipping auto-registration. Use '/skill %s' instead.", name, cmd_name, name)
         return
@@ -961,11 +966,51 @@ def resolve_slash_key(command: str, table: Mapping[str, Any]) -> Optional[str]:
     return cmd_key if cmd_key in table else None
 
 
+def _resolve_colliding_skill_command(command: str) -> Optional[tuple[str, dict[str, Any]]]:
+    """Resolve an eligible installed skill whose bare slash slug collides with a built-in
+    or retired command (omitted from auto-registration so bare ``/<name>`` stays built-in)."""
+    if not command or not can_read_skills() or skill_command_collision_note(command) is None:
+        return None
+    commands: dict[str, dict[str, Any]] = {}
+    gates: _OfferGates = {}
+    try:
+        from tools.skills_tool import _get_disabled_skill_names, _skill_catalog
+        disabled = _get_disabled_skill_names()
+        seen_names: set = set()
+        for entry in _skill_catalog(include_hidden=True):
+            if entry["status"] != "unique":
+                continue
+            path = Path(entry["path"])
+            try:
+                _scan_skill_md(path, disabled, seen_names, commands, gates, allow_builtin_collision=True)
+            except Exception:
+                logger.debug("Skipping skill %s during explicit skill lookup", path, exc_info=True)
+    except Exception:
+        logger.debug("Explicit skill command lookup failed", exc_info=True)
+        return None
+    key = resolve_slash_key(command, commands)
+    return (key, commands[key]) if key is not None else None
+
+
+def resolve_explicit_skill_command(
+    command: str, *, interactive: bool = True,
+) -> Optional[tuple[str, dict[str, Any]]]:
+    """Resolve *command* for explicit skill invocation (``/skill <name>``), including
+    eligible skills whose bare slash slug collides with a built-in command."""
+    skills = get_interactive_skill_commands() if interactive else get_skill_commands()
+    key = resolve_slash_key(command, skills)
+    if key is not None:
+        return key, skills[key]
+    return _resolve_colliding_skill_command(command)
+
+
 def build_skill_invocation_message(
     cmd_key: str, user_instruction: str = "", task_id: str | None = None, runtime_note: str = "",
+    *, skill_commands: Optional[Mapping[str, dict[str, Any]]] = None,
 ) -> Optional[str]:
     """Build the user message for a skill slash command, or None if not found."""
-    skill_info = get_interactive_skill_commands().get(cmd_key)
+    commands = get_interactive_skill_commands() if skill_commands is None else skill_commands
+    skill_info = commands.get(cmd_key)
     loaded = _load_skill_payload(skill_info.get("skill_identifier") or skill_info["skill_dir"], task_id=task_id) if skill_info else None
     if not loaded:
         return None
@@ -1003,11 +1048,12 @@ def split_stacked_skill_commands(rest: str, *, interactive: bool = False) -> tup
 
 def build_stacked_skill_invocation_message(
     cmd_keys: list[str], user_instruction: str = "", task_id: str | None = None,
+    *, skill_commands: Optional[Mapping[str, dict[str, Any]]] = None,
 ) -> Optional[tuple[str, list[str], list[str]]]:
     """Build the user message for a stacked multi-skill slash invocation:
     ``(message, loaded_skill_names, missing_skill_names)``, or ``None`` when no skill loaded.
     Keys come from ``split_stacked_skill_commands``; native callers only ever pass filesystem keys."""
-    commands = get_interactive_skill_commands()
+    commands = get_interactive_skill_commands() if skill_commands is None else skill_commands
     keys = [k for k in cmd_keys if k]
     loaded_names, missing, _disabled, skill_blocks = _load_skill_blocks(
         keys,

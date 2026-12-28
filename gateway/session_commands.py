@@ -325,26 +325,46 @@ async def _run_runner_command(runner, live, name, arg, kind, shell):
         return t('cli.plugin.command_error', error=str(e) or type(e).__name__)
 
 
+def _resolve_skill_target(name, arg):
+    """Resolve ``/skill <name> [arg]`` or a direct skill directive against interactive skills plus
+    eligible installed skills whose bare slash slug collides with a built-in command."""
+    from agent.skill_commands import get_interactive_skill_commands, resolve_explicit_skill_command
+    skills = get_interactive_skill_commands()
+    if name.lower() == 'skill' and (stripped := arg.strip()):
+        target, rest = (stripped.split(None, 1) + [''])[:2]
+        target_name = target.lstrip('/')
+        if (resolved := resolve_explicit_skill_command(target_name, interactive=True)) is not None:
+            return resolved[0], {**skills, resolved[0]: resolved[1]}, target_name, rest
+        if (resolved := resolve_explicit_skill_command(name, interactive=True)) is not None:
+            return resolved[0], {**skills, resolved[0]: resolved[1]}, name, arg
+        return None, skills, target_name, rest
+    if (resolved := resolve_explicit_skill_command(name, interactive=True)) is not None:
+        return resolved[0], {**skills, resolved[0]: resolved[1]}, name, arg
+    return None, skills, name, arg
+
+
 def _skill_directive(name, arg, route):
     """A local session's ``/skill`` (its plugin skills included, as on main's interactive surfaces),
     stacked ``/skill-a /skill-b do X`` too: built here, so no client loads plugins to resolve one."""
     from agent.i18n import t
     from agent.skill_commands import (
         build_skill_invocation_message, build_stacked_skill_invocation_message,
-        get_interactive_skill_commands, resolve_slash_key, revoked_command_notice, split_stacked_skill_commands,
+        revoked_command_notice, split_stacked_skill_commands,
     )
     from session_rules.turns import describe_skill_invocation
-    skills = get_interactive_skill_commands()
-    key = resolve_slash_key(name, skills)
+    key, skills, lookup_name, instruction_arg = _resolve_skill_target(name, arg)
     if key is None:
-        if notice := revoked_command_notice(name):  # typed, or what a quick alias points at
+        if notice := revoked_command_notice(lookup_name):  # typed, or what a quick alias points at
             return {'type': 'exec', 'output': notice}
         raise AuthorityRefusal('unsupported_command')
-    extra, instruction = split_stacked_skill_commands(arg, interactive=True)
-    stacked = build_stacked_skill_invocation_message([key, *extra], instruction, task_id=route) if extra else None
-    message = stacked[0] if stacked else build_skill_invocation_message(key, arg, task_id=route)
+    extra, instruction = split_stacked_skill_commands(instruction_arg, interactive=True)
+    stacked = build_stacked_skill_invocation_message(
+        [key, *extra], instruction, task_id=route, skill_commands=skills,
+    ) if extra else None
+    message = (stacked[0] if stacked
+               else build_skill_invocation_message(key, instruction_arg, task_id=route, skill_commands=skills))
     if not message:
-        if notice := revoked_command_notice(name):
+        if notice := revoked_command_notice(lookup_name):
             return {'type': 'exec', 'output': notice}
         raise AuthorityRefusal('command_unavailable')
     missing = stacked[2] if stacked else []
@@ -532,18 +552,23 @@ def _read_command_write_form(canonical, arg, verdict):
 
 
 def _interactive_skill(name):
-    """The interactive skill key for *name*, else None. Unknown names stay unknown."""
-    from agent.skill_commands import get_interactive_skill_commands, resolve_slash_key
-    return resolve_slash_key(name, get_interactive_skill_commands())
+    """The interactive skill key for *name* (including explicit built-in-colliding skills), else None."""
+    from agent.skill_commands import resolve_explicit_skill_command
+    resolved = resolve_explicit_skill_command(name, interactive=True)
+    return resolved[0] if resolved is not None else None
 
 
-def _owning_chat_skill(home, name):
+def _owning_chat_skill(home, name, arg=''):
     """The owning chat's interactive skill key for *name*, else None: its profile's skills and the
     trusted project skills of the workspace its turns run in (that profile's terminal.cwd), as the
     chat itself resolves them. Filesystem work: run off the event loop, with the profile's scope
     entered and left on the same worker thread."""
     from gateway.run import _profile_runtime_scope
     with _profile_runtime_scope(home):
+        if name.lower() == 'skill' and (stripped := arg.strip()):
+            target = stripped.split(None, 1)[0].lstrip('/')
+            if (resolved := _interactive_skill(target)) is not None:
+                return resolved
         return _interactive_skill(name)
 
 
@@ -574,7 +599,7 @@ async def _admit_command_source(connection, ref, live, verdict, canonical, arg, 
     if verdict == 'refused' and not write_form and not chat_owned:
         _refuse_unsupported(connection, ref, verdict, canonical, arg, definition)
     if local is None and definition is None and runner_command is None:
-        skill = await asyncio.to_thread(_owning_chat_skill, Path(connection.authority.profile_id), canonical)
+        skill = await asyncio.to_thread(_owning_chat_skill, Path(connection.authority.profile_id), canonical, arg)
         if skill is None:
             raise AuthorityRefusal('unsupported_command')
         refuse_unless_local_command(connection.authority.runner, live.source, command=skill)
