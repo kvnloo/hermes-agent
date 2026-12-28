@@ -60,6 +60,69 @@ def test_quiet_turn_leaves_startup_receipt_for_next_chat(tmp_path, monkeypatch):
     assert turn(Platform.WHATSAPP) == 0
 
 
+def test_quiet_turn_leaves_plugin_dependency_warning_for_next_chat(tmp_path, monkeypatch):
+    import sys
+    from agent import agent_init_memory_provider
+    from agent.status_output import deliver_kept_startup_notices
+    from hermes_cli import plugins as plugins_mod
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    agent_init_memory_provider._warned_unavailable_providers.clear()
+    loaded = SimpleNamespace(
+        manifest=SimpleNamespace(key="lostdeps", name="lostdeps", source="user", python_dependencies=["missing-pkg>=1"]),
+        load_failed=True,
+        missing_dependencies=("missing-pkg>=1",),
+        dependencies_read_on=tuple(sys.path),
+    )
+    monkeypatch.setattr(plugins_mod, "get_plugin_manager", lambda: SimpleNamespace(ran=lambda: [loaded]))
+    config = {"display": {"platforms": {"email": {"suppress_warning_notifications": True}}}}
+
+    def turn(platform):
+        agent = Emitter()
+        agent.suppress_status_output = False
+        agent.platform = platform.value
+        agent._notification_platform = platform
+        agent._notification_config = config
+        seen = []
+        agent.notice_callback = lambda notice: seen.append(notice.text)
+        deliver_kept_startup_notices(agent)
+        return [text for text in seen if "lostdeps" in text]
+
+    assert turn(Platform.EMAIL) == []
+    assert len(turn(Platform.WHATSAPP)) == 1
+    assert turn(Platform.WHATSAPP) == []
+
+
+def test_quiet_turn_leaves_codex_native_compaction_offer_for_next_turn(tmp_path, monkeypatch):
+    from agent.status_output import deliver_kept_startup_notices
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    config = {"display": {"platforms": {"tui": {"suppress_warning_notifications": True}}}}
+
+    def turn(platform):
+        agent = Emitter()
+        agent.suppress_status_output = False
+        agent.platform = platform
+        agent._notification_platform = platform
+        agent._notification_config = config
+        agent.codex_responses_native_compaction = False
+        agent.compression_enabled = True
+        agent.compression_checkpoint_required = False
+        agent.api_mode = "codex_responses"
+        agent.provider = "openai-codex"
+        agent.base_url = "https://chatgpt.com/backend-api/codex"
+        seen = []
+        agent.notice_callback = lambda notice: seen.append(notice.text)
+        deliver_kept_startup_notices(agent)
+        return [text for text in seen if "compression.codex_responses_native auto" in text]
+
+    assert turn("tui") == []
+    assert not (tmp_path / ".codex_native_compaction_notice").exists()
+    assert len(turn("desktop")) == 1
+    assert (tmp_path / ".codex_native_compaction_notice").exists()
+    assert turn("desktop") == []
+
+
 @pytest.mark.parametrize("platform", [Platform.SLACK, Platform.TELEGRAM, Platform.LOCAL])
 @pytest.mark.parametrize("configured,enabled", [
     ("", True), ("display: null", True),

@@ -27,17 +27,16 @@ def deliver_kept_startup_notices(agent) -> None:
     from agent.side_question_lease import is_unattended_turn
     watched = not (getattr(agent, "suppress_status_output", False) or is_unattended_turn(agent)) and (
         (getattr(agent, "platform", None) or "cli") == "cli" or bool(getattr(agent, "notice_callback", None)))
+    # Claiming consumes one-shot startup notices and queues. A quiet turn must leave them for the
+    # next eligible viewer, even for success receipts that would bypass a warning-only sink.
+    can_present = watched and agent._warning_presentation_enabled()
     # Decided here, not at init: a gateway hygiene agent gets its platform and a background-review fork
     # its _persist_disabled after construction, so at init they look like the user's chat agent.
-    warn_dependency_blocked_plugins(say=(lambda message: agent._emit_startup_warning(message)) if watched else None)
-    if not watched:
+    warn_dependency_blocked_plugins(say=(lambda message: agent._emit_startup_warning(message)) if can_present else None)
+    if not can_present:
         return
     from agent.compaction.ui.display import offer_codex_native_compaction
     offer_codex_native_compaction(agent)
-    # Claiming consumes the profile's queue. A quiet turn must leave it for the next
-    # eligible viewer, even for success receipts that would bypass a warning-only sink.
-    if not agent._warning_presentation_enabled():
-        return
     from hermes_cli.left_core_migration import claim_kept_notices
     for message in claim_kept_notices():
         agent._emit_startup_warning(message)
