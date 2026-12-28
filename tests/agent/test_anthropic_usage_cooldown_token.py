@@ -35,7 +35,7 @@ def _entry(**overrides) -> PooledCredential:
 
 def _patch_rows(monkeypatch, rows, *, strategy="fill_first"):
     monkeypatch.setattr(allowance, "anthropic_usage_rows", lambda: rows)
-    monkeypatch.setattr("agent.credential_pool._load_config_safe", lambda: {})
+    monkeypatch.setattr("agent.credential_pool._load_config_safe", dict)
     monkeypatch.setattr("hermes_cli.runtime_provider.anthropic_catalog_route", lambda m: {"base_url": "https://api.anthropic.com", "api_key": None})
     monkeypatch.setattr("hermes_cli.runtime_provider_custom.owned_config_url_credential", lambda *a, **k: (None,))
     monkeypatch.setattr("hermes_cli.auth_oauth_grants.anthropic_heal_pending", lambda: False)
@@ -88,3 +88,62 @@ def test_refuses_model_cooldown_rotating_dead_or_foreign_rows(monkeypatch):
     monkeypatch.setattr(type(row), "runtime_base_url", property(lambda self: "https://custom-proxy.example.com/v1"))
     _patch_rows(monkeypatch, [row])
     assert allowance.anthropic_usage_token(refresh=True) is None
+
+
+def test_refuses_to_skip_higher_priority_api_key_foreign_or_spent_row(monkeypatch):
+    backup = _entry(id="row-2", priority=1, access_token="sk-ant-oat01-backup")
+
+    # Priority 0 is an exhausted API key: never jump to a lower-priority OAuth backup login.
+    api_primary = _entry(id="row-0", priority=0, auth_type="api_key", source="manual:api_key",
+                         access_token="sk-ant-api03-primary")
+    _patch_rows(monkeypatch, [api_primary, backup])
+    assert allowance.anthropic_usage_token(refresh=True) is None
+
+    # Priority 0 is an exhausted foreign-host OAuth row: never jump to a lower-priority native row.
+    foreign_primary = _entry(id="row-0", priority=0, base_url="https://custom-proxy.example.com/v1",
+                             access_token="sk-ant-oat01-foreign")
+    _patch_rows(monkeypatch, [foreign_primary, backup])
+    assert allowance.anthropic_usage_token(refresh=True) is None
+
+    # Priority 0 has a spent single-use rotation: never jump to a lower-priority row.
+    spent_primary = _entry(id="row-0", priority=0, access_token="sk-ant-oat01-spent")
+    _patch_rows(monkeypatch, [spent_primary, backup])
+    monkeypatch.setattr("agent.anthropic_credentials.entry_rotation_is_spent", lambda e: e.id == "row-0")
+    assert allowance.anthropic_usage_token(refresh=True) is None
+
+    # Control: a permanently DEAD primary row still yields to the next non-dead exhausted OAuth row.
+    dead_primary = _entry(id="row-0", priority=0, last_status="dead", access_token="sk-ant-oat01-dead")
+    _patch_rows(monkeypatch, [dead_primary, backup])
+    monkeypatch.setattr("agent.anthropic_credentials.entry_rotation_is_spent", lambda e: False)
+    assert allowance.anthropic_usage_token(refresh=True) == "sk-ant-oat01-backup"
+
+
+def test_exhausted_claude_code_row_validates_live_login_and_refreshes(monkeypatch):
+    row = _entry(source="claude_code", access_token="sk-ant-oat01-cc-old")
+    _patch_rows(monkeypatch, [row])
+
+    # Logged out of Claude Code: never return the stale pool copy.
+    monkeypatch.setattr("agent.anthropic_credentials.read_claude_code_credentials", lambda: None)
+    assert allowance.anthropic_usage_token(refresh=True) is None
+
+    # Switched Claude Code account: never return the stale pool copy.
+    monkeypatch.setattr("agent.anthropic_credentials.read_claude_code_credentials",
+                        lambda: {"accessToken": "sk-ant-oat01-cc-other"})
+    assert allowance.anthropic_usage_token(refresh=True) is None
+
+    # Matching Claude Code login: resolve through claude_token(creds, refresh=True) so expired tokens refresh.
+    seen_refresh = []
+    monkeypatch.setattr("agent.anthropic_credentials.read_claude_code_credentials",
+                        lambda: {"accessToken": "sk-ant-oat01-cc-old", "refreshToken": "rt"})
+    def fake_resolve(creds, *, refresh=False):
+        seen_refresh.append(refresh)
+        return "sk-ant-oat01-cc-refreshed"
+    monkeypatch.setattr("agent.anthropic_credentials._resolve_claude_code_token_from_credentials", fake_resolve)
+    assert allowance.anthropic_usage_token(refresh=True) == "sk-ant-oat01-cc-refreshed"
+    assert seen_refresh == [True]
+
+
+def test_expired_model_cooldown_does_not_block_exhausted_live_usage_read(monkeypatch):
+    row = _entry(model_cooldowns={"claude-sonnet-4-6": time.time() - 60})
+    _patch_rows(monkeypatch, [row])
+    assert allowance.anthropic_usage_token(refresh=True) == TOKEN
