@@ -11,9 +11,31 @@ import sys
 from functools import partial
 from typing import Any, List, Optional
 
+from tools.arg_coercion import _coerce_value, coerce_tool_args
+from tools.registry import registry
 from tools.user_device.routes import current_call
 
 logger = logging.getLogger("tools.terminal_tool")
+
+
+def _coerce_terminal_bg_args(args: dict) -> dict:
+    """Repair string-typed ``background`` / ``notify`` before judging uncoerced args."""
+    if registry.get_schema("terminal") is not None:
+        return coerce_tool_args("terminal", dict(args))
+    out = dict(args)
+    if isinstance(out.get("background"), str):
+        out["background"] = _coerce_value(out["background"], "boolean")
+    if isinstance(out.get("notify"), str):
+        out["notify"] = _coerce_value(out["notify"], ["boolean", "array"])
+    return out
+
+
+def terminal_runs_in_background(args: dict, *, coerce: bool = False) -> bool:
+    """True when a ``terminal`` call runs in the background, explicitly or inferred from ``notify``."""
+    if coerce:
+        args = _coerce_terminal_bg_args(args)
+    bg = args.get("background")
+    return bool(bg) if bg is not None else bool(args.get("notify"))
 
 # A silent background process (no notify_on_complete / watch_patterns) is right
 # only for servers/watchers; for bounded tasks the agent almost always wanted a

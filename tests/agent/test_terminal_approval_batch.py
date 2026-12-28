@@ -537,3 +537,30 @@ def test_a_pre_hook_refusal_after_a_preparation_timeout_reports_each_call_once(t
         approval.unregister_gateway_notify(key)
         cleanup_vm(key)
         clear_session_vars(tokens)
+
+
+def test_inferred_background_notify_keeps_trailing_amp_in_prepared_guard_key(monkeypatch):
+    """Prepared approval must key on the raw command when notify infers background=true, matching terminal_tool."""
+    from agent.terminal_approval_batch import _TerminalSlot
+    from tools import terminal_tool
+
+    batch = SimpleNamespace(cancelled=threading.Event(), task_id="bg-notify", agent=SimpleNamespace(
+        _interrupt_requested=False, session_id="bg-notify"))
+    monkeypatch.setattr(terminal_tool, "_get_env_config", lambda: {"env_type": "local"})
+    seen = []
+    monkeypatch.setattr(terminal_tool, "_check_all_guards", lambda *key: seen.append(key))
+    for index, args in enumerate((
+        {"command": "sleep 5 &", "notify": True},
+        {"command": "sleep 5 &", "background": None, "notify": True},
+        {"command": "sleep 5 &", "background": False},
+        {"command": "sleep 5 &"},
+    )):
+        slot = _TerminalSlot(batch, None, index)
+        slot.release.set()
+        slot.prepare(SimpleNamespace(call_id=str(index), args=args))
+    assert seen == [
+        ("sleep 5 &", "local", False),
+        ("sleep 5 &", "local", False),
+        ("sleep 5", "local", False),
+        ("sleep 5", "local", False),
+    ]

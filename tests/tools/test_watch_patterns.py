@@ -265,6 +265,40 @@ class TestTerminalToolSchema:
         assert captured["background"] is True
         assert captured["notify_on_complete"] is True
 
+    def test_notify_with_null_background_infers_background_and_device_summary(self, monkeypatch):
+        """Explicit background=None (JSON null) counts as omitted, not foreground."""
+        import tools.terminal_tool as tt
+        from tools.user_device.dispatch import _terminal_call
+
+        captured = {}
+
+        def fake_terminal_tool(**kwargs):
+            captured.update(kwargs)
+            return json.dumps({"output": "Background process started", "session_id": "proc_x"})
+
+        monkeypatch.setattr(tt, "terminal_tool", fake_terminal_tool)
+        args = {"command": "sleep 1", "background": None, "notify": True, "timeout": 60}
+        result = json.loads(tt._handle_terminal(args, task_id="t1"))
+        assert "error" not in result
+        assert captured["background"] is True
+        assert captured["notify_on_complete"] is True
+        assert tt._terminal_deadline_floor(args) is None
+        assert _terminal_call({"command": "sleep 1", "notify": True})[0] == "Start a background command: sleep 1"
+
+    def test_deadline_floor_coerces_string_notify_and_background(self):
+        """_terminal_deadline_floor runs before coerce_tool_args, so string flags must coerce first."""
+        import tools.terminal_tool as tt
+
+        assert tt._terminal_deadline_floor({"command": "pytest", "notify": "false", "timeout": 540}) == 540.0
+        assert tt._terminal_deadline_floor({"command": "pytest", "notify": "[]", "timeout": 540}) == 540.0
+        assert tt._terminal_deadline_floor({"command": "pytest", "background": "false", "timeout": 540}) == 540.0
+        assert tt._terminal_deadline_floor({"command": "pytest", "background": "false", "notify": "true", "timeout": 540}) == 540.0
+        assert tt._terminal_deadline_floor({"command": "pytest", "notify": "true", "timeout": 540}) is None
+        assert tt._terminal_deadline_floor({"command": "pytest", "notify": '["READY"]', "timeout": 540}) is None
+        # Direct uncoerced _handle_terminal calls still reject non-boolean string notify.
+        direct = json.loads(tt._handle_terminal({"command": "echo hi", "notify": "false"}, task_id="t1"))
+        assert "notify must be true/false" in direct.get("error", "")
+
     def test_notify_with_explicit_foreground_still_rejected(self):
         """An explicit background=false plus notify is a real conflict."""
         from tools.terminal_tool import _handle_terminal

@@ -1119,7 +1119,9 @@ from tools.terminal_tool_guards import (
     _foreground_background_guidance, _safe_command_preview, _validate_workdir,
     gateway_lifecycle_block, locked_skill_block, self_repo_block, trailing_amp_background_command,
 )
-from tools.terminal_tool_background import _YIELDED_NOTE, spawn_background_process, yield_to_background_handler
+from tools.terminal_tool_background import (
+    _YIELDED_NOTE, spawn_background_process, terminal_runs_in_background, yield_to_background_handler,
+)
 from tools.terminal_tool_result import (
     _cwd_fallback_note, _error_json, _stopped_before_start, finalize_foreground_result, yielded_output,
 )
@@ -1892,23 +1894,13 @@ def _handle_terminal(args, **kw):
             "command in 'command'. Use execute_code(code=...) for Python; "
             "for shell, retry as terminal(command=...)."
         )
-    # `notify` is the advertised interface (true → notify_on_complete,
-    # [...] → watch_patterns); the legacy args stay accepted, explicit
-    # `notify` wins. Notification INTENT on a foreground call is refused with
-    # the corrected call. A foreground `heartbeat` carries no intent: it has
-    # no execution meaning without a tracked process, and providers that
-    # materialize every schema property (or models copying a background call
-    # shape) send `heartbeat=60` on ordinary commands — refusing it produced
-    # identical-call retry loops (46 subagent sessions, 4 refusals each, 38 of
-    # which never ran a single command), so it is normalized away instead.
+    # `notify` is the advertised interface (true → notify_on_complete, [...] → watch_patterns);
+    # legacy args stay accepted, explicit `notify` wins. Omitted/null `background` with `notify`
+    # infers background=true; explicit background=false + notify stays refused. Foreground `heartbeat`
+    # carries no intent (providers/models copy it onto ordinary commands, causing retry loops), so
+    # it is normalized away instead.
     notify = args.get("notify")
-    # `notify` only has meaning for a tracked background process, so a call
-    # that sets it without naming `background` is asking for one: infer
-    # background instead of refusing a call shape models emit repeatedly in
-    # long sessions. An explicit background=false stays a conflict below.
-    background = args.get("background", False)
-    if "background" not in args and notify:
-        background = True
+    background = terminal_runs_in_background(args)
     notify_on_complete = args.get("notify_on_complete", False)
     watch_patterns = args.get("watch_patterns")
     heartbeat = args.get("heartbeat") or 0
@@ -1974,7 +1966,7 @@ def _terminal_deadline_floor(args: dict) -> float | None:
     call blocks for ``timeout or TERMINAL_TIMEOUT`` — which the schema tells the model to
     set high, promising "Returns INSTANTLY when command finishes".
     """
-    if args.get("background") or ("background" not in args and args.get("notify")):
+    if terminal_runs_in_background(args, coerce=True):
         return None
     requested = args.get("timeout")
     try:

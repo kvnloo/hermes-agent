@@ -124,7 +124,7 @@ def test_terminal_dispatch_heartbeat_implies_notify_and_foreground_runs_without_
     assert captured["notify_on_complete"] is False
 
     captured.clear()
-    fg_notify = json.loads(dispatch({"command": "sleep 1", "notify": True}))
+    fg_notify = json.loads(dispatch({"command": "sleep 1", "background": False, "notify": True}))
     assert fg_notify.get("error") and "background" in fg_notify["error"] and not captured
 
     bg = json.loads(dispatch({"command": "sleep 1", "background": True, "heartbeat": 120}))

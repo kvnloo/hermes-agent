@@ -127,3 +127,25 @@ def test_no_way_of_joining_a_red_check_to_a_harmless_command_reads_as_a_pass():
     # An earlier run replayed by action='continue' judged files someone else may have changed since.
     replayed = _transcript(GREEN) + [{"role": "user", "content": "one more thing"}]
     assert [r["current"] for r in build_receipts(replayed, since=len(replayed) - 1)["runs"]] == [False]
+
+def test_inferred_background_notify_does_not_clobber_foreground_receipt():
+    """An inferred-background terminal call (notify without background) is not a foreground check receipt."""
+    cmd = GREEN[1]["command"]
+    compacted = "[Old tool output cleared to save context space]"
+    # Compacted inferred-background runs of the same command must not clobber the passing foreground run.
+    for bg_args in (
+        {"command": cmd, "notify": True},
+        {"command": cmd, "background": None, "notify": True},
+        {"command": cmd, "notify": "true"},
+        {"command": cmd, "notify": '["READY"]'},
+    ):
+        runs = build_receipts(_transcript(GREEN, ("terminal", bg_args, compacted)))["runs"]
+        assert [(r["passed"], r["current"]) for r in runs] == [(True, True)], bg_args
+    # Pre-coercion falsy string notify/background still counts as a foreground check.
+    for fg_args in (
+        {"command": cmd, "notify": "false"},
+        {"command": cmd, "notify": "[]"},
+        {"command": cmd, "background": "false"},
+    ):
+        runs = build_receipts(_transcript(("terminal", fg_args, {"exit_code": 0, "output": "3 passed"})))["runs"]
+        assert [(r["passed"], r["current"]) for r in runs] == [(True, True)], fg_args
