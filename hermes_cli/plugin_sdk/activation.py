@@ -392,15 +392,17 @@ class Activation:
         if handle is None:
             raise ProviderRefused(f"Registration refused for provider {getattr(provider, 'name', provider)}")
 
-    def _bind_optional_provider(self, provider: "Provider") -> None:
+    def _bind_optional_provider(self, provider: "Provider") -> bool:
         """Skip a provider Hermes refuses; a broken declaration (``TypeError``) still fails the load."""
         from hermes_cli.plugin_host_wire import PluginHostUnsupported
 
         try:
             self.bind_provider(provider)
+            return True
         except (ProviderRefused, PluginHostUnsupported) as refusal:
             logging.getLogger(__name__).warning(
                 "Plugin %s loads without an optional provider: %s", self.ctx.plugin_id, refusal)
+            return False
 
     def bind(self, declaration: "Plugin") -> None:
         if declaration.model_factories:
@@ -439,15 +441,19 @@ class Activation:
             seen = {identity(provider) for provider in declaration.providers}
             for factory in (*declaration.provider_factories, *declaration.speech_factories):
                 provider = factory(self.services)
-                if (hand_over := getattr(self.ctx, "_hand_over", None)) is not None:
-                    hand_over(provider)
                 if factory in declaration.speech_factories and not isinstance(provider, (TTSProvider, TranscriptionProvider)):
                     raise TypeError("Expected a TTSProvider or TranscriptionProvider")
                 key = identity(provider)
                 if key in seen:
                     raise ValueError(f"Duplicate provider: {key[1]}")
                 seen.add(key)
-                (self._bind_optional_provider if id(factory) in optional else self.bind_provider)(provider)
+                if id(factory) in optional:
+                    registered = self._bind_optional_provider(provider)
+                else:
+                    self.bind_provider(provider)
+                    registered = True
+                if registered and (hand_over := getattr(self.ctx, "_hand_over", None)) is not None:
+                    hand_over(provider)
         for tool in declaration.tools:
             self.ctx.register_tool(
                 name=tool.name,

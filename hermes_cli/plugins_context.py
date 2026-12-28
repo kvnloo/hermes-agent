@@ -85,6 +85,7 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
         self._on_abandon: Callable[[], None] | None = None  # tells the plugin host, which runs a hosted load
         self._staged: list[PluginRegistration] = []  # this load's staged registrations, published if it succeeds
         self._handed_over: list[weakref.ref[Any]] = []
+        self._registered_platforms: dict[str, Any] = {}
 
     def _abandon_load(self) -> None:
         """Mark this load as timed out; every later ``register_*``/``subscribe``/``on_unload`` is ignored."""
@@ -100,6 +101,8 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
     def _handed_over_in_use(self) -> bool:
         """Whether Hermes still uses something this unloaded load handed over: a chat adapter until it is
         disconnected, which disabling the plugin does; a provider only while the plugin itself stays loaded."""
+        if self._load_abandoned:
+            return False
         held = [obj for ref in self._handed_over if (obj := ref()) is not None]
         closed = [getattr(obj, "transport_closed", None) for obj in held]  # None: not a chat adapter
         if False in closed:
@@ -114,6 +117,18 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
             return loaded is not None and loaded.enabled
         finally:
             lock.release()
+
+    def _retained_platform_entry(self, name: str) -> Any:
+        """Platform entry this load registered, while a connected adapter it built for *name* stays open."""
+        if self._load_abandoned or (entry := self._registered_platforms.get(name)) is None:
+            return None
+        from gateway.platforms.plugin import PluginAdapter
+
+        for ref in self._handed_over:
+            obj = ref()
+            if isinstance(obj, PluginAdapter) and not obj.transport_closed and obj.platform.value == name:
+                return entry
+        return None
 
     @property
     def plugin_id(self) -> str:
@@ -1081,6 +1096,7 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
         current = platform_registry.snapshot_registration(name, scope=scope)
         if current[0] is not entry or current[1] is not None:
             return None
+        self._registered_platforms[name] = entry
         self._manager._plugin_platform_names.add(name)
         handle = self._manager._track_scoped_registration(
             self.manifest, "platform", name, platform_registry, current, previous,

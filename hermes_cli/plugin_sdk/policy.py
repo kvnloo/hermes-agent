@@ -419,6 +419,8 @@ class HostPolicy:
         entry, _ = platform_registry.snapshot_registration(name, scope=manager.scope_key)
         if held is not None and held.plugin_key == ctx.plugin_id and entry is not None:
             return entry
+        if (held is None or held.plugin_key == ctx.plugin_id) and (retained := ctx._retained_platform_entry(name)) is not None:
+            return retained
         loaded = manager._plugins.get(ctx.plugin_id)
         if self.serves_dashboard and (loaded is None or loaded.deferred) and (
                 held.plugin_key == ctx.plugin_id if held is not None else self._names_platform_alone(name)):
