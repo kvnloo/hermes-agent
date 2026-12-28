@@ -17,13 +17,14 @@ import asyncio
 import contextlib
 import json
 import logging
+import sqlite3
 import time
 import uuid
 from functools import partial
 
 from gateway.session_history_mount import is_history_mount
 from gateway.session_persistence import authority_persistence
-from persistence.core.errors import AuthorityRefusal
+from persistence.core.errors import STORE_FAILURES, AuthorityRefusal, CorruptStoreError, StoreReplaced
 
 logger = logging.getLogger(__name__)
 
@@ -391,8 +392,15 @@ async def settle_viewer_close(authority, session_id):
     del authority.pending_closes[session_id]
     from gateway.session_acp_lifecycle import end_idle_viewer_session, reopen_if_reattached
     from gateway.session_runtime_workers import tracked_write
-    ended = await tracked_write(authority, partial(end_idle_viewer_session, authority, session_id, close.reason),
-                                then=partial(reopen_if_reattached, authority, session_id))
+    try:
+        ended = await tracked_write(authority, partial(end_idle_viewer_session, authority, session_id, close.reason),
+                                    then=partial(reopen_if_reattached, authority, session_id))
+    except (CorruptStoreError, StoreReplaced):
+        raise
+    except (OSError, sqlite3.OperationalError, *STORE_FAILURES):
+        if not live.subscribers and session_id not in authority.pending_closes:
+            authority.pending_closes[session_id] = close
+        raise
     if not ended:
         await _requeue_if_busy(authority, session_id, live, target, close)
         return

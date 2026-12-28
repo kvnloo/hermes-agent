@@ -1898,18 +1898,9 @@ class SessionAuthority:
             # The FIFO is moving again (or empty): the next pause is a new episode.
             live.pause_notified_at = None
             if row is None:
-                from gateway.session_acp_lifecycle import end_idle_acp_session
-                # A write (idle check + stamp in one txn): off-loop. Input scheduled meanwhile set
-                # ``rescan`` on this still-live drain, which must claim it rather than exit.
-                await tracked_write(self, partial(end_idle_acp_session, self, ref.session_id))
-                if live.rescan:
+                from gateway.session_acp_lifecycle import settle_idle_drain
+                if await settle_idle_drain(self, ref, live):
                     continue
-                from gateway.session_viewer_close import settle_viewer_close
-                await settle_viewer_close(self, ref.session_id)  # a close that arrived mid-turn
-                if live.rescan:
-                    continue
-                from gateway.session_prompt_suggestion import retire_or_offer_at_idle
-                retire_or_offer_at_idle(self, ref, live)
                 return
             if not await self._run_claimed(ref, live, row):
                 return

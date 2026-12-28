@@ -5,12 +5,18 @@ is only a viewer, so the owner stamps it when the last subscription goes or the 
 a writer, source='acp' rows stay open forever and the ended-session guard keeps prune/archive away.
 A later ``session/load`` + prompt reopens the row (``session_local_recovery.reopen_local_session``).
 """
+import asyncio
+from functools import partial
 import logging
+import sqlite3
 
 from gateway.session_persistence import authority_persistence
-from persistence.core.errors import AuthorityRefusal
+from persistence.core.errors import STORE_FAILURES, AuthorityRefusal, CorruptStoreError, StoreReplaced
 
 ACP_END_REASON = 'acp_disconnect'
+_IDLE_RETRY_MIN_S = 0.1
+_IDLE_RETRY_MAX_S = 2.0
+_IDLE_MAX_RETRIES = 3
 
 
 def end_idle_acp_session(authority, session_id):
@@ -74,3 +80,52 @@ def end_idle_acp_sessions(authority):
     receipts of every other surface are never parsed (``acp_session_ids``)."""
     ids = authority_persistence(authority).bindings.acp_session_ids()
     return sum(end_idle_acp_session(authority, sid) for sid in ids)
+
+
+async def settle_idle_drain(authority, ref, live):
+    """Run the drain's idle-exit housekeeping when the FIFO is empty.
+
+    Returns True when ``live.rescan`` was set while waiting (so ``_drain`` loops back to claim
+    newly admitted input), False when the drain may exit cleanly. Transient storage errors
+    (such as ``StoreContention`` while another thread holds the writer mutex) retry with bounded
+    backoff instead of killing the drain task and stranding input admitted during the wait.
+    """
+    from gateway.session_prompt_suggestion import retire_or_offer_at_idle
+    from gateway.session_runtime_workers import tracked_write
+    from gateway.session_viewer_close import settle_viewer_close
+
+    acp_done = False
+    attempts = 0
+    backoff = 0.0
+    while True:
+        if live.rescan:
+            return True
+        try:
+            if not acp_done:
+                await tracked_write(authority, partial(end_idle_acp_session, authority, ref.session_id))
+                acp_done = True
+            if live.rescan:
+                return True
+            await settle_viewer_close(authority, ref.session_id)
+            if live.rescan:
+                return True
+            retire_or_offer_at_idle(authority, ref, live)
+            return False
+        except (CorruptStoreError, StoreReplaced):
+            raise
+        except (OSError, sqlite3.OperationalError, *STORE_FAILURES) as exc:
+            if live.rescan:
+                return True
+            if authority._drain_stopping(ref, live):
+                return False
+            attempts += 1
+            if attempts > _IDLE_MAX_RETRIES:
+                logging.getLogger(__name__).warning(
+                    'Session %s idle exit skipped after transient storage errors (%r)',
+                    ref.session_id, exc)
+                return bool(live.rescan)
+            backoff = min(max(backoff * 2, _IDLE_RETRY_MIN_S), _IDLE_RETRY_MAX_S)
+            logging.getLogger(__name__).warning(
+                'Session %s idle exit deferred by storage (%r); retrying in %.1fs',
+                ref.session_id, exc, backoff)
+            await asyncio.sleep(backoff)
