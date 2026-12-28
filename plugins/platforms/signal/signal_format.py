@@ -65,7 +65,7 @@ def _fence_unfenced_tables(text: str) -> str:
     i, n = 0, len(lines)
     while i < n:
         # Same block rule as realign_markdown_tables(): header row, divider, contiguous pipe rows.
-        if "|" in lines[i] and i + 1 < n and is_table_divider(lines[i + 1]):
+        if "|" in lines[i] and i + 1 < n and is_table_divider(lines[i + 1], header=lines[i]):
             j = i + 2
             while j < n and "|" in lines[j] and lines[j].strip():
                 j += 1

@@ -276,3 +276,20 @@ def test_backtick_run_kept_in_a_longer_fence_does_not_pair_with_a_later_fence():
     assert text == f"{command}\nThen this:\nlater"
     spans = [m.split(":") for m in _find_style(styles, "MONOSPACE")]
     assert [text[int(s) : int(s) + int(n)] for s, n, _ in spans] == [command, "later"]
+
+
+def test_mismatched_pipe_and_divider_stays_prose_not_monospace():
+    """Only a divider matching the header column count establishes a Signal table."""
+    text, styles = _m2s("this | **that**\n| --- |")
+    assert text == "this | that\n| --- |"
+    assert _find_style(styles, "MONOSPACE") == []
+    assert len(_find_style(styles, "BOLD")) == 1
+
+    for non_table in ("| A | B |\n|---|---|---|\n| 1 | 2 |", "A|B|C\n---|---\nx|y|z"):
+        rendered, non_table_styles = _m2s(non_table)
+        assert rendered == non_table
+        assert _find_style(non_table_styles, "MONOSPACE") == []
+
+    for valid in ("| A |\n| --- |\n| Alice |", "| A | B |\n| :- | -: |\n| 1 | 22 |"):
+        _, valid_styles = _m2s(valid)
+        assert len(_find_style(valid_styles, "MONOSPACE")) == 1

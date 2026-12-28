@@ -185,12 +185,14 @@ def split_table_row(row: str) -> list[str]:
     return cells
 
 
-def is_table_divider(row: str) -> bool:
-    """True when ``row`` is a markdown table separator line."""
+def is_table_divider(row: str, *, header: str | None = None) -> bool:
+    """True when ``row`` is a markdown table separator line matching ``header`` when given."""
     cells = split_table_row(row)
     if len(cells) == 1 and not (row.strip().startswith("|") and row.strip().endswith("|")):
         return False  # A bare horizontal rule is not a table.
-    return all(_DIVIDER_CELL_RE.match(c) for c in cells)
+    if not all(_DIVIDER_CELL_RE.match(c) for c in cells):
+        return False
+    return header is None or len(split_table_row(header)) == len(cells)
 
 
 def looks_like_table_row(row: str) -> bool:
