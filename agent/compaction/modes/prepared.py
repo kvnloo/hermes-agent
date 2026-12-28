@@ -590,6 +590,11 @@ class PreparedCompaction:
             logger.info("prepared compaction: off for this agent (memory provider supplies compaction context)")
             _record("auto_disabled", reason="provider_context")
 
+    def has_unsaved_state(self) -> bool:
+        """True when a completed summary, running pass, or unspliced candidate needs release on close."""
+        with self._lock:
+            return self._entry is not None or self._pending is not None or self._taken is not None
+
     def has_running_pass(self) -> bool:
         """Fast read-only check before planning a window: True only while an active pass
         is running and no completed summary is ready to splice yet."""

@@ -200,44 +200,107 @@ class _BoundedCronSessionDB:
         for finish in pending:
             finish()
 
+    @property
+    def is_disabled(self) -> bool:
+        with self._latch.lock:
+            return self._latch.disabled
+
+    def run_bounded(self, target, *args, label: str, timeout_error: str, **kwargs):
+        """Run ``target(*args, **kwargs)`` under this proxy's cleanup timeout and shared latch."""
+        latch = self._latch
+        with latch.lock:
+            if latch.disabled:
+                raise RuntimeError("session finalization disabled after prior cleanup failure")
+            # Counted on the caller's thread, so a timeout before the worker starts still waits.
+            latch.in_flight += 1
+
+        result = {}
+
+        def _call():
+            try:
+                result["value"] = target(*args, **kwargs)
+            except BaseException as exc:
+                result["error"] = exc
+                raise
+            finally:
+                self._settle()
+
+        from cron import scheduler
+        ok = scheduler._run_cron_cleanup_with_timeout(_call, job_id=self._job_id, label=label)
+        if not ok:
+            error = result.get("error")
+            if error is not None:
+                raise error
+            # No error yet not complete == timeout: disable so later steps fail fast.
+            with latch.lock:
+                latch.disabled = True
+            raise TimeoutError(timeout_error)
+        return result.get("value")
+
     def __getattr__(self, name):
         target = getattr(self._session_db, name)
         if not callable(target):
             return target
 
         def _bounded(*args, **kwargs):
-            latch = self._latch
-            with latch.lock:
-                if latch.disabled:
-                    raise RuntimeError("session finalization disabled after prior cleanup failure")
-                # Counted on the caller's thread, so a timeout before the worker starts still waits.
-                latch.in_flight += 1
-
-            result = {}
-
-            def _call():
-                try:
-                    result["value"] = target(*args, **kwargs)
-                except BaseException as exc:
-                    result["error"] = exc
-                    raise
-                finally:
-                    self._settle()
-
-            from cron import scheduler
-            ok = scheduler._run_cron_cleanup_with_timeout(
-                _call, job_id=self._job_id, label=f"session finalization ({name})")
-            if not ok:
-                error = result.get("error")
-                if error is not None:
-                    raise error
-                # No error yet not complete == timeout: disable so later steps fail fast.
-                with latch.lock:
-                    latch.disabled = True
-                raise TimeoutError(f"session finalization method {name} timed out")
-            return result.get("value")
+            return self.run_bounded(
+                target, *args,
+                label=f"session finalization ({name})",
+                timeout_error=f"session finalization method {name} timed out",
+                **kwargs,
+            )
 
         return _bounded
+
+
+def _prepared_compaction_for(agent):
+    compressor = getattr(agent, "context_compressor", None)
+    prepared = getattr(compressor, "prepared_compaction", None)
+    if prepared is None:
+        return None
+    from agent.compaction.modes.prepared import PreparedCompaction
+    return prepared if isinstance(prepared, PreparedCompaction) else None
+
+
+def disarm_cron_agent_session_close(agent) -> None:
+    """Prevent a late ``agent.close()`` from touching a deferred or timed-out cron store.
+
+    Disarms both the redundant ``sessions.end`` (#94736) and any prepared-compaction write so
+    teardown never races an in-flight timed-out store operation or writes to a closed handle.
+    """
+    if agent is None:
+        return
+    agent._end_session_on_close = False
+    prepared = _prepared_compaction_for(agent)
+    if prepared is not None and prepared.has_unsaved_state():
+        prepared.discard("session finalization deferred", "agent_released")
+
+
+def _release_cron_prepared_compaction(agent, store, job_id: str, logger) -> None:
+    """Save any completed prepared summary and cancel any running pass BEFORE ``store.close()``.
+
+    ``run_job`` shares ``_session_db`` with ``AIAgent``; once ``store.close()`` runs, a later
+    ``agent.close()`` hits ``persistence handle used after close`` and drops the summary.
+    """
+    prepared = _prepared_compaction_for(agent)
+    if prepared is None or not prepared.has_unsaved_state():
+        return
+    from agent.compaction.modes.prepared import release_for_agent
+    try:
+        if isinstance(store, _BoundedCronSessionDB):
+            if store.is_disabled:
+                prepared.discard("session finalization timed out", "agent_released")
+                return
+            store.run_bounded(
+                release_for_agent, agent,
+                label="session finalization (prepared compaction)",
+                timeout_error="session finalization prepared compaction timed out",
+            )
+        else:
+            release_for_agent(agent)
+    except (Exception, KeyboardInterrupt) as e:
+        logger.debug("Job '%s': failed to release prepared compaction: %s", job_id, e, exc_info=True)
+        prepared.discard("prepared compaction release failed", "agent_released")
 
 
 def end_and_release_cron_session(sessions, store, agent, job_id, session_id, workdir) -> None:
@@ -276,6 +339,7 @@ def end_and_release_cron_session(sessions, store, agent, job_id, session_id, wor
             agent._end_session_on_close = False
     except (Exception, KeyboardInterrupt) as e:
         logger.debug("Job '%s': failed to end session: %s", job_id, e, exc_info=True)
+    _release_cron_prepared_compaction(agent, store, job_id, logger)
     try:
         store.close()
     except (Exception, KeyboardInterrupt) as e:

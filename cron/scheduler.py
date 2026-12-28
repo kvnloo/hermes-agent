@@ -542,7 +542,7 @@ from cron.executions import (
 from cron.scheduler_liveness import (
     ExecutionProgressStamper, _inactivity_watchdog_loop, raise_inactivity_timeout)
 from cron.scheduler_bookkeeping import (
-    _BoundedCronSessionDB, _classify_delivery_outcome, end_and_release_cron_session)
+    _BoundedCronSessionDB, _classify_delivery_outcome, disarm_cron_agent_session_close, end_and_release_cron_session)
 from cron.fire_claim_loss import adopt_worker_fire_claim, record_discarded_result
 from cron.cancellation import (CancelRequest, _CancelEventLike, _CombinedCancelEvent, cancel_reason,
                                clear_cancel, finish_lost_execution,
@@ -2082,8 +2082,7 @@ def _finalize_cron_session(session_db, agent, job_id: str, job_name: str, cron_s
     def _finish(sessions, store):
         end_and_release_cron_session(sessions, store, agent, job_id, _final_cron_session_id, workdir)
     if _session_db.defer_until_settled(lambda: _finish(getattr(session_db, "sessions", None), session_db)):
-        if agent is not None:
-            agent._end_session_on_close = False
+        disarm_cron_agent_session_close(agent)
         return
     _finish(_sessions, _session_db)
 
