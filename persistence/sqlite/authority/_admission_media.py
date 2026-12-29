@@ -47,10 +47,10 @@ def _held_media_paths(conn, media_root):
     return held
 
 
-def _history_mentions(conn, references, after_id=0):
-    """Candidate paths any transcript row (id > after_id) mentions raw or JSON-escaped, in ONE
-    messages pass. Rows are prefiltered in SQL on the literal text before each candidate's digest
-    directory, so only rows that could name a candidate reach Python's exact substring test."""
+_HISTORY_MENTIONS_SLICE = 500
+
+
+def _mention_matchers(references):
     # Matched by the content-addressed tail ``<sha256>/<name>`` with either separator, so every
     # spelling a note can carry (the host path, a sandbox backend's ``to_agent_visible_cache_path``)
     # counts as a mention.
@@ -60,6 +60,14 @@ def _history_mentions(conn, references, after_id=0):
         for tail in (reference['sha256'] + sep + Path(raw).name for sep in ('/', '\\')):
             needles[tail] = needles[json.dumps(tail)[1:-1]] = raw
     prefixes = sorted({reference['sha256'] for reference in references})
+    return prefixes, needles
+
+
+def _history_mentions(conn, references, after_id=0):
+    """Candidate paths any transcript row (id > after_id) mentions raw or JSON-escaped, in ONE
+    messages pass. Rows are prefiltered in SQL on the literal text before each candidate's digest
+    directory, so only rows that could name a candidate reach Python's exact substring test."""
+    prefixes, needles = _mention_matchers(references)
     # The digests are ONE bound JSON array, never one ``instr`` term each: the statement's size
     # must not grow with the candidate count (SQLite's expression-depth limit fails at ~1000 terms).
     query = ('WITH digests(value) AS MATERIALIZED (SELECT value FROM json_each(?)) SELECT content FROM messages '
@@ -71,16 +79,68 @@ def _history_mentions(conn, references, after_id=0):
     return mentioned
 
 
+_DEFAULT_HISTORY_MENTIONS = _history_mentions
+
+
+def _history_mentions_slice(conn, prefixes_json, needles, after_id, max_id, limit):
+    """Scan at most *limit* ``messages`` rows with ``after_id < id <= max_id``; returns ``(last_seen_id, mentioned)``."""
+    query = (
+        'WITH digests(value) AS MATERIALIZED (SELECT value FROM json_each(?)), '
+        'slice(id, content) AS MATERIALIZED ('
+        'SELECT id, content FROM messages WHERE id>? AND id<=? ORDER BY id LIMIT ?'
+        ') '
+        'SELECT 0, content FROM slice '
+        'WHERE content IS NOT NULL AND EXISTS (SELECT 1 FROM digests WHERE instr(content, digests.value)) '
+        'UNION ALL '
+        'SELECT 1, coalesce(max(id), 0) FROM slice'
+    )
+    mentioned = set()
+    next_cursor = 0
+    for tag, payload in conn.execute(query, (prefixes_json, after_id, max_id, limit)):
+        if tag == 1:
+            next_cursor = int(payload or 0)
+            continue
+        text = payload.decode('utf-8', 'replace') if isinstance(payload, bytes) else str(payload)
+        mentioned.update(raw for needle, raw in needles.items() if needle in text)
+    return next_cursor, mentioned
+
+
 def history_mentions(holder, references):
-    """``(watermark, mentioned)``: the highest ``messages.id`` and the mentioned paths, from one read snapshot."""
+    """``(watermark, mentioned)``: the highest ``messages.id`` and the mentioned paths.
+
+    In WAL mode, runs in one read snapshot on a pooled reader. In degraded non-WAL modes
+    (``journal_mode=delete``), where ``holder._read_ctx()`` holds the writer mutex, scans
+    ``messages`` up to ``watermark`` in id-bounded slices and releases ``_read_ctx()`` between
+    slices so concurrent writers and readers do not starve behind a full transcript scan.
+    """
+    if _history_mentions is not _DEFAULT_HISTORY_MENTIONS or getattr(holder, '_wal_active', True):
+        with holder._read_ctx() as conn:
+            conn.execute('BEGIN')  # one snapshot: the id watermark and the scan agree
+            try:
+                last_id = conn.execute('SELECT coalesce(max(id), 0) FROM messages').fetchone()[0]
+                seen = _history_mentions(conn, references)
+            finally:
+                if conn.in_transaction:
+                    conn.execute('ROLLBACK')
+        return last_id, seen
+
     with holder._read_ctx() as conn:
-        conn.execute('BEGIN')  # one snapshot: the id watermark and the scan agree
-        try:
-            last_id = conn.execute('SELECT coalesce(max(id), 0) FROM messages').fetchone()[0]
-            seen = _history_mentions(conn, references)
-        finally:
-            if conn.in_transaction:
-                conn.execute('ROLLBACK')
+        last_id = conn.execute('SELECT coalesce(max(id), 0) FROM messages').fetchone()[0]
+    prefixes, needles = _mention_matchers(references)
+    if last_id == 0 or not needles:
+        return last_id, set()
+    prefixes_json = json.dumps(prefixes)
+    all_paths = {reference['path'] for reference in references}
+    seen = set()
+    cursor = 0
+    limit = max(1, int(_HISTORY_MENTIONS_SLICE))
+    while cursor < last_id and len(seen) < len(all_paths):
+        with holder._read_ctx() as conn:
+            next_cursor, batch = _history_mentions_slice(conn, prefixes_json, needles, cursor, last_id, limit)
+        seen.update(batch)
+        if next_cursor <= cursor:
+            break
+        cursor = next_cursor
     return last_id, seen
 
 
