@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from concurrent.futures import Future
 from unittest.mock import patch
 
@@ -253,3 +254,156 @@ def test_detached_worker_teardown_saves_prepared_summary(tmp_path, monkeypatch, 
     fresh_db = storage_handle(tmp_path)
     saved = fresh_db.sessions.get_model_config_value(sid, pc.SAVED_SUMMARY_KEY)
     assert isinstance(saved, dict) and "PREPARED summary" in saved.get("summary", "")
+
+
+def test_deferred_finalization_disarms_before_registering_already_settled_callback(tmp_path, monkeypatch, caplog):
+    """HA1: if a prior timed-out write already settled before defer_until_settled runs,
+    the deferred finish must still see the agent disarmed and never run unbounded
+    patch_model_config on the timed-out store."""
+    sid = "cron-prep-ha1"
+    db = storage_handle(tmp_path)
+    title_entered = threading.Event()
+    release_title = threading.Event()
+    settled = threading.Event()
+    patch_calls = []
+
+    class _FastSettlingSessions:
+        def __init__(self, real_sessions):
+            self._real = real_sessions
+
+        def set_title(self, session_id, title):
+            title_entered.set()
+            release_title.wait(5.0)
+            return self._real.set_title(session_id, title)
+
+        def patch_model_config(self, session_id, patch_data):
+            patch_calls.append((threading.current_thread().name, session_id, patch_data))
+            return self._real.patch_model_config(session_id, patch_data)
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    class _FastSettlingHandle:
+        def __init__(self, real_db):
+            self._real = real_db
+            self.sessions = _FastSettlingSessions(real_db.sessions)
+            self.lineage = real_db.lineage
+
+        def close(self):
+            try:
+                return self._real.close()
+            finally:
+                settled.set()
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    wrapped = _FastSettlingHandle(db)
+    from cron.scheduler_bookkeeping import _BoundedCronSessionDB
+
+    orig_defer = _BoundedCronSessionDB.defer_until_settled
+
+    def _settle_then_defer(self, callback):
+        # Release the hung op and wait for it to finish so in_flight == 0 when defer_until_settled runs.
+        release_title.set()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            with self._latch.lock:
+                if self._latch.in_flight == 0:
+                    break
+            time.sleep(0.005)
+        ok = orig_defer(self, callback)
+        # Wait for the synchronous/spawned deferred finalize thread to run while disarm has not yet run on buggy code.
+        settled.wait(2.0)
+        return ok
+
+    try:
+        seed_session(db, sid, "cron")
+        msgs = _messages(30)[1:]
+        agent = _cron_agent(tmp_path, monkeypatch, wrapped, sid)
+        calls = []
+        _stub_summaries(agent, calls)
+        worker = pc.maybe_prepare(agent, msgs, origin="tool-batch")
+        assert worker is not None
+        worker.join(5.0)
+        assert calls == [True]
+
+        with caplog.at_level(logging.INFO), \
+             patch("cron.scheduler._cron_cleanup_timeout_seconds", return_value=0.02), \
+             patch.object(_BoundedCronSessionDB, "defer_until_settled", _settle_then_defer):
+            _finalize_cron_session(wrapped, agent, "job-ha1", "HA1 Job", sid)
+            assert title_entered.is_set()
+            assert settled.wait(5.0)
+            assert agent._end_session_on_close is False
+            _teardown_cron_agent(agent, "job-ha1")
+
+        assert patch_calls == []
+        assert _closed_handle_logs(caplog) == []
+    finally:
+        release_title.set()
+
+
+def test_finish_timeout_during_prepared_summary_persist_still_closes_store(tmp_path, monkeypatch, caplog):
+    """HA2: if patch_model_config inside _finish times out, _finalize_cron_session must
+    defer cleanup after _finish so the SQLite store handle is closed once the op unblocks."""
+    sid = "cron-prep-ha2"
+    db = storage_handle(tmp_path)
+    patch_entered = threading.Event()
+    release_patch = threading.Event()
+    closed = threading.Event()
+    close_count = 0
+
+    class _PatchHangingSessions:
+        def __init__(self, real_sessions):
+            self._real = real_sessions
+
+        def patch_model_config(self, session_id, patch_data):
+            patch_entered.set()
+            release_patch.wait(5.0)
+            return self._real.patch_model_config(session_id, patch_data)
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    class _PatchHangingHandle:
+        def __init__(self, real_db):
+            self._real = real_db
+            self.sessions = _PatchHangingSessions(real_db.sessions)
+            self.lineage = real_db.lineage
+
+        def close(self):
+            nonlocal close_count
+            close_count += 1
+            try:
+                return self._real.close()
+            finally:
+                closed.set()
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    wrapped = _PatchHangingHandle(db)
+    try:
+        seed_session(db, sid, "cron")
+        msgs = _messages(30)[1:]
+        agent = _cron_agent(tmp_path, monkeypatch, wrapped, sid)
+        calls = []
+        _stub_summaries(agent, calls)
+        worker = pc.maybe_prepare(agent, msgs, origin="tool-batch")
+        assert worker is not None
+        worker.join(5.0)
+        assert calls == [True]
+
+        with caplog.at_level(logging.INFO), \
+             patch("cron.scheduler._cron_cleanup_timeout_seconds", return_value=0.25):
+            _finalize_cron_session(wrapped, agent, "job-ha2", "HA2 Job", sid)
+            assert patch_entered.wait(2.0)
+            assert agent._end_session_on_close is False
+            _teardown_cron_agent(agent, "job-ha2")
+
+        release_patch.set()
+        assert closed.wait(5.0), "SQLite store handle leaked after _finish timeout"
+        assert close_count == 1
+        assert _closed_handle_logs(caplog) == []
+    finally:
+        release_patch.set()

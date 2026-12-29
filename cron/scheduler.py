@@ -2081,10 +2081,16 @@ def _finalize_cron_session(session_db, agent, job_id: str, job_name: str, cron_s
     # finish, never the agent's own close(): its agent_close end raced the outstanding write.
     def _finish(sessions, store):
         end_and_release_cron_session(sessions, store, agent, job_id, _final_cron_session_id, workdir)
-    if _session_db.defer_until_settled(lambda: _finish(getattr(session_db, "sessions", None), session_db)):
+    def _defer_finish() -> bool:
+        if not _session_db.is_disabled:
+            return False
         disarm_cron_agent_session_close(agent)
+        _session_db.defer_until_settled(lambda: _finish(getattr(session_db, "sessions", None), session_db))
+        return True
+    if _defer_finish():
         return
     _finish(_sessions, _session_db)
+    _defer_finish()
 
 
 def _normalize_newlines(text: str) -> str:
