@@ -138,3 +138,62 @@ def test_breakdown_lines_grid_toggle():
     without = render_context_breakdown_lines(_payload(), grid=False)
     assert any("·" in line for line in with_grid[:5])
     assert not any("·" in line for line in without[:2])
+
+
+def test_wire_only_api_content_splits_into_injected_context_without_double_counting():
+    """Wire-only api_content overhead reports under injected_context and reduces conversation."""
+    from agent.compaction.ui.display import stored_context_breakdown
+    from agent.model_metadata import estimate_messages_tokens_rough
+
+    injected_blob = "memory block " * 400
+    plain_history = [
+        {"role": "user", "content": "hello"},
+        {"role": "assistant", "content": "hi there"},
+    ]
+    injected_history = [
+        {"role": "user", "content": "hello", "api_content": f"{injected_blob}\n\nhello"},
+        {"role": "assistant", "content": "hi there"},
+    ]
+
+    agent, parts = _make_agent()
+    with patch("agent.system_prompt.build_system_prompt_parts", return_value=parts):
+        plain_data = compute_session_context_breakdown(agent, plain_history)
+        injected_data = compute_session_context_breakdown(agent, injected_history)
+
+    plain_cats = {item["id"]: item["tokens"] for item in plain_data["categories"]}
+    inj_cats = {item["id"]: item["tokens"] for item in injected_data["categories"]}
+
+    assert "injected_context" not in plain_cats
+    assert inj_cats["injected_context"] > 0
+    assert inj_cats["conversation"] == plain_cats["conversation"]
+    assert inj_cats["conversation"] + inj_cats["injected_context"] == estimate_messages_tokens_rough(injected_history)
+    # Exact conservation: total increases only by the injected wire delta, with zero double-counting.
+    assert injected_data["estimated_total"] - plain_data["estimated_total"] == inj_cats["injected_context"]
+
+    # Stored breakdown (offline / gateway status) splits the same way and renders the category.
+    stored = stored_context_breakdown("system", [], injected_history)
+    stored_cats = {item["id"]: item["tokens"] for item in stored["categories"]}
+    assert stored_cats["injected_context"] == inj_cats["injected_context"]
+    assert stored_cats["conversation"] == plain_cats["conversation"]
+    lines = render_context_breakdown_lines(injected_data, grid=True)
+    assert any("Injected context" in line for line in lines)
+    assert any("◫" in line for line in lines)
+    from agent.i18n import t
+    assert t("gateway.usage.breakdown_cat_injected_context") == "Injected context"
+
+
+def test_injected_context_omitted_when_sidecar_inactive_or_non_expanding():
+    """Inactive sidecars (list content, non-user/assistant roles, equal/shorter wire text) report no injected_context."""
+    from agent.compaction.ui.display import stored_context_breakdown
+
+    cases = [
+        [{"role": "user", "content": "hello", "api_content": "hello"}],
+        [{"role": "user", "content": "x" * 2000, "api_content": "short"}],
+        [{"role": "user", "content": [{"type": "text", "text": "hi"}], "api_content": "injected " * 200}],
+        [{"role": "tool", "content": "ok", "api_content": "injected " * 200}],
+        [{"role": "user", "content": "hello", "api_content": ""}],
+    ]
+    for messages in cases:
+        stored = stored_context_breakdown("system", [], messages)
+        ids = {item["id"] for item in stored["categories"]}
+        assert "injected_context" not in ids

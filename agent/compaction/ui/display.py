@@ -591,6 +591,7 @@ _CATEGORIES = {
     "mcp": ("var(--context-usage-mcp)", "▥"),
     "subagent_definitions": ("var(--context-usage-subagents)", "▦"),
     "memory": ("var(--context-usage-memory)", "▧"),
+    "injected_context": ("var(--context-usage-injected)", "◫"),
     "conversation": ("var(--context-usage-conversation)", "▨"),
 }
 
@@ -698,11 +699,40 @@ def context_usage_fields(compressor: Any) -> dict[str, Any]:
     return snapshot.usage_fields() if snapshot is not None else {}
 
 
+def _has_wire_sidecar(msg: Any) -> bool:
+    """True when ``estimate_messages_tokens_rough`` prices ``api_content`` over ``content``."""
+    return (
+        isinstance(msg, dict)
+        and msg.get("role") in ("user", "assistant")
+        and isinstance(msg.get("api_content"), str)
+        and bool(msg["api_content"])
+        and not isinstance(msg.get("content"), list)
+    )
+
+
+def _split_conversation_and_injected(messages: list[dict]) -> tuple[int, int]:
+    """Split wire message tokens into visible conversation vs. wire-only ``api_content`` overhead."""
+    from agent.model_metadata import estimate_messages_tokens_rough
+
+    wire_total = estimate_messages_tokens_rough(messages)
+    if not any(_has_wire_sidecar(m) for m in messages):
+        return wire_total, 0
+    injected = 0
+    for m in messages:
+        if not _has_wire_sidecar(m):
+            continue
+        plain = {k: v for k, v in m.items() if k != "api_content"}
+        delta = estimate_messages_tokens_rough([m]) - estimate_messages_tokens_rough([plain])
+        if delta > 0:
+            injected += delta
+    injected = min(injected, wire_total)
+    return wire_total - injected, injected
+
+
 def _categories(system_prompt: str, skills: str, tools: Sequence[dict], messages: list[dict],
                 *, replay: Optional[NativeReplayRoute], rules: str = "", memory: str = "") -> dict[str, Any]:
     """The category list in display order and its estimated total."""
     from agent.codex_responses_adapter import native_responses_replay_items
-    from agent.model_metadata import estimate_messages_tokens_rough
     from session_rules.checkpoints import has_compaction_checkpoint
     # A checkpoint on disk need not survive the current request's issuer and model checks.
     # Project only the estimate: a usage anchor must still match the original priced prefix.
@@ -711,6 +741,7 @@ def _categories(system_prompt: str, skills: str, tools: Sequence[dict], messages
         if items is not None and has_compaction_checkpoint(items):
             messages = items
     builtin_tools, mcp_tools, subagent_tools = _split_tools(tools)
+    conversation_tokens, injected_tokens = _split_conversation_and_injected(messages)
     tokens_by_id = {
         "system_prompt": _chars_to_tokens(system_prompt),
         "tool_definitions": _json_tokens(builtin_tools),
@@ -719,7 +750,8 @@ def _categories(system_prompt: str, skills: str, tools: Sequence[dict], messages
         "mcp": _json_tokens(mcp_tools),
         "subagent_definitions": _json_tokens(subagent_tools),
         "memory": _chars_to_tokens(memory),
-        "conversation": estimate_messages_tokens_rough(messages),
+        "injected_context": injected_tokens,
+        "conversation": conversation_tokens,
     }
     return {
         "categories": [
