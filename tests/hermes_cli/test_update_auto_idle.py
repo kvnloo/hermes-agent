@@ -49,3 +49,58 @@ def test_a_slot_skips_the_update_while_a_turn_is_still_running(context, monkeypa
 def test_a_slot_updates_once_the_gateway_goes_idle(context, monkeypatch):
     turn = {"active_agents": 1, "active_work": [{"kind": "chat", "session": "s"}]}
     assert _slot(context, monkeypatch, [turn, {"active_agents": 0, "active_work": []}]) == ["updater"]
+
+
+def test_a_wedged_cron_alone_does_not_hold_the_slot(context, monkeypatch):
+    # The control socket counts every running cron in active_agents, wedged ones included.
+    wedged = {"active_agents": 1, "active_work": [{"kind": "cron", "job_id": "j", "wedged": True}]}
+    assert _slot(context, monkeypatch, [wedged]) == ["updater"]
+
+
+def test_a_count_without_named_units_still_holds_the_slot(context, monkeypatch):
+    # gateway_state.json from an older gateway can carry a count and no units.
+    assert _slot(context, monkeypatch, [{"active_agents": 2, "active_work": []}]) == []
+    assert state.read_status(context)["busy"] == ["default: 2 active agent run(s)"]
+
+
+def test_a_failed_earlier_run_does_not_skip_the_idle_gate(context, monkeypatch):
+    # A refused or failed receipt sends the slot to the updater, but owes no recovery.
+    monkeypatch.setattr(auto, "recovery_needed", precheck.recovery_needed)
+    context.receipt_directory.mkdir(parents=True)
+    for name in ("latest.json", "latest-update.json"):
+        (context.receipt_directory / name).write_text(
+            '{"outcome": "refused", "finished_at": "x"}', encoding="utf-8"
+        )
+    turn = {"active_agents": 1, "active_work": [{"kind": "chat", "session": "s"}]}
+    assert _slot(context, monkeypatch, [turn]) == []
+    assert state.read_status(context)["status"] == "deferred_busy"
+
+
+def test_an_owed_restart_runs_the_updater_while_busy(context, monkeypatch):
+    monkeypatch.setattr(auto, "recovery_needed", precheck.recovery_needed)
+    (context.home / "serve_restart_pending").mkdir()
+    (context.home / "serve_restart_pending" / "owed").write_text("{}", encoding="utf-8")
+    turn = {"active_agents": 1, "active_work": [{"kind": "chat", "session": "s"}]}
+    assert _slot(context, monkeypatch, [turn]) == ["updater"]
+
+
+@pytest.mark.parametrize("budget", [".inf", ".nan", "-1"])
+def test_an_unbounded_or_negative_wait_is_refused(context, budget):
+    (context.home / "config.yaml").write_text(
+        f"updates:\n  auto:\n    idle_wait_minutes: {budget}\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="idle_wait_minutes"):
+        idle.idle_wait_minutes(context.home)
+
+
+def test_a_recovery_only_slot_is_not_gated(context, monkeypatch):
+    # No update to apply: the updater only settles the earlier run and moves no code.
+    monkeypatch.setattr(auto, "recovery_needed", precheck.recovery_needed)
+    monkeypatch.setattr(auto, "check_update", lambda *a: {"updateAvailable": False, "currentSha": "old"})
+    context.receipt_directory.mkdir(parents=True)
+    for name in ("latest.json", "latest-update.json"):
+        (context.receipt_directory / name).write_text(
+            '{"outcome": "failed", "finished_at": "x"}', encoding="utf-8"
+        )
+    turn = {"active_agents": 1, "active_work": [{"kind": "chat", "session": "s"}]}
+    assert _slot(context, monkeypatch, [turn]) == ["updater"]

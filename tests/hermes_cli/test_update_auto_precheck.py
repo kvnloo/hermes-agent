@@ -120,3 +120,28 @@ def test_dangling_pending_marker_is_not_absence(evidence):
     context, marker, *_ = evidence
     marker.symlink_to(context.home / "missing")
     assert precheck.recovery_needed(context, "current") is True
+
+
+def test_pm_sync_receipt_in_latest_json_does_not_trigger_recovery_when_latest_update_is_clean(evidence):
+    import json
+
+    context, *_ = evidence
+    context.receipt_directory.mkdir(parents=True, exist_ok=True)
+    clean_update = {
+        "kind": "update",
+        "outcome": "success",
+        "finished_at": "2027-01-01T00:00:00Z",
+        "exit_code": 0,
+        "post_update": {"sha": "current"},
+        "gateway_restart": {},
+        "fleet": [],
+    }
+    pm_sync = {
+        "kind": "pm_sync",
+        "outcome": "success",
+        "finished_at": "2027-01-01T01:00:00Z",
+        "exit_code": 0,
+    }
+    (context.receipt_directory / "latest-update.json").write_text(json.dumps(clean_update), encoding="utf-8")
+    (context.receipt_directory / "latest.json").write_text(json.dumps(pm_sync), encoding="utf-8")
+    assert precheck.recovery_needed(context, "current") is False

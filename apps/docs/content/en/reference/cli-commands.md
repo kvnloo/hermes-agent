@@ -2418,18 +2418,12 @@ After an update, when this agent still runs an old `hermes dashboard` / `hermes 
 
 Additional behavior:
 
-- **Installation-owned channel.** The saved record is `update.installs.<install-id>`
-  in the installation owner's root `config.yaml`, with `scope: installation`.
-  `--profile` does not select a different Hermes version or subscription. Before
-  consolidation, matching legacy profile records can supply the channel;
-  conflicting records stop with their paths and values. An explicit
-  `hermes update --set-channel CHANNEL` chooses the installation-wide value.
-  Legacy profile files are retained, and unrelated settings are preserved.
-  PM's committed data-root owner is authoritative. A checkout without PM
-  ownership records one data-root binding on its first explicit configuration
-  or auto-update operation, in Git metadata (or the platform-default Hermes
-  root's `installs/<install-id>/update-owner.json` for a non-Git source tree).
-  Later custom `HERMES_HOME` roots share that owner;
+- **Installation-owned auto-update state.** PM's committed data-root owner is
+  authoritative for auto-update state and channel lookups (root `config.yaml`
+  `update.installs.<install-id>`). A checkout without PM ownership records one
+  data-root binding on its first auto-update operation, in Git metadata (or the
+  platform-default Hermes root's `installs/<install-id>/update-owner.json` for
+  a non-Git source tree). Later custom `HERMES_HOME` roots share that owner;
   contradictory owner evidence stops with both paths instead of choosing one.
 - **Gateway restart.** After a successful update, Hermes attempts to restart the running gateways of every agent in the home being updated (its root and every `profiles/<name>` under it) automatically so they pick up the new code. Gateways and `hermes-gateway*` services that belong to a different `HERMES_HOME` on the same machine — another install, or a scratch home running `hermes update` — are named in the output and left alone. Use `hermes gateway restart` when you want to restart a gateway without applying an update.
 - **Restart-phase recovery.** If the in-process restart phase aborts while importing the freshly pulled tree, supervised agent gateways are retried through a clean Python process. Only restarts independently confirmed by systemd (`systemctl --user is-active`) are reported as verified; a relaunch that merely exited 0 is recorded as `relaunch_attempted` and the restart stays owed (a `gateway_restart` follow-up; the update itself still exits 0 because the code is in place). Manual gateways and serve/dashboard runtimes are never killed without a relaunch authority; they are recorded as skipped with a reason and remain in the incomplete-update report with the exact restart command.

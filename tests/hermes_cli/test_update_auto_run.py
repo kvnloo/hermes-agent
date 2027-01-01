@@ -105,11 +105,12 @@ def test_failed_spawn_leaves_durable_failure(context, monkeypatch):
     ("preview", "next", None, "next"), ("stable", None, "feature", "feature"),
 ])
 def test_plan_target_matches_apply_not_current_parked_branch(context, monkeypatch, channel, target_branch, explicit_branch, expected):
-    from hermes_cli import config, source_check, source_releases, update_installation
+    from hermes_cli import config, source_check, source_releases, update_channel
 
     monkeypatch.setattr(runner, "require_source_install", lambda c: None)
     monkeypatch.setattr(config, "require_readable_config_before_write", lambda p: {})
-    monkeypatch.setattr(update_installation, "resolve_install_channel", lambda *a, **kw: channel)
+    monkeypatch.setattr(update_channel, "read_channel_config", lambda home=None: {})
+    monkeypatch.setattr(update_channel, "resolve_update_channel", lambda *a, **kw: channel)
     monkeypatch.setattr(source_releases, "resolve_source_target", lambda *a: SimpleNamespace(branch=target_branch))
     calls = []
     monkeypatch.setattr(source_check, "check_for_updates", lambda **kw: calls.append(kw) or {
@@ -118,3 +119,29 @@ def test_plan_target_matches_apply_not_current_parked_branch(context, monkeypatc
     assert calls[0]["branch"] == expected
     assert calls[0]["channel"] == ("main" if explicit_branch else channel)
     assert calls[0]["force"] is True
+
+
+def test_plan_reads_root_channel_record_even_from_named_profile(tmp_path, monkeypatch):
+    from hermes_cli import source_check, source_releases
+    from hermes_cli.update_channel import install_id
+
+    home = tmp_path / "home"
+    work = home / "profiles" / "work"
+    work.mkdir(parents=True)
+    root = tmp_path / "checkout"
+    root.mkdir()
+    (home / "config.yaml").write_text(json.dumps({"update": {"installs": {
+        install_id(root): {"path": str(root), "channel": "preview"}}}}), encoding="utf-8")
+    (work / "config.yaml").write_text(json.dumps({"update": {"installs": {
+        install_id(root): {"path": str(root), "channel": "stable"}}}}), encoding="utf-8")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("HERMES_HOME", str(work))
+    monkeypatch.setattr(runner, "require_source_install", lambda c: None)
+    monkeypatch.setattr(source_releases, "resolve_source_target", lambda *a: SimpleNamespace(branch="next"))
+    calls = []
+    monkeypatch.setattr(source_check, "check_for_updates", lambda **kw: calls.append(kw) or {
+        "supported": True, "updateAvailable": False, "branch": kw["branch"]})
+    context = AutoUpdateContext(root, work, home / "logs" / "update_receipts")
+    runner.check_update(context, SimpleNamespace(branch=None, channel=None))
+    assert calls[0]["channel"] == "preview"
+    assert calls[0]["home"] == home

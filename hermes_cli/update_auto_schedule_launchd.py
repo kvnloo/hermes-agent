@@ -39,12 +39,13 @@ def _run(args: list[str]):
 
 def render(spec: SchedulerSpec) -> bytes:
     intervals = calendar_intervals(spec)
+    log_dir = spec.log_directory or (spec.home / "logs")
     return plistlib.dumps({
         "Label": _label(spec), "ProgramArguments": list(spec.command),
         "StartCalendarInterval": intervals[0] if len(intervals) == 1 else intervals,
         "EnvironmentVariables": {"HERMES_HOME": str(spec.home), "HOME": str(Path.home())},
-        "StandardOutPath": str(spec.log_directory / "update-auto.out.log"),
-        "StandardErrorPath": str(spec.log_directory / "update-auto.err.log"),
+        "StandardOutPath": str(log_dir / "update-auto.out.log"),
+        "StandardErrorPath": str(log_dir / "update-auto.err.log"),
         "RunAtLoad": False,
     }, sort_keys=True)
 
@@ -119,7 +120,7 @@ def enable(spec: SchedulerSpec) -> SchedulerHandle:
     rollback = lambda: _restore(path, snapshot, target, label, state)
     data = render(spec)
     try:
-        spec.log_directory.mkdir(parents=True, exist_ok=True)
+        (spec.log_directory or (spec.home / "logs")).mkdir(parents=True, exist_ok=True)
         _require_idle(_state(target, label))
         if state["loaded"]:
             require_success(_run(["bootout", f"{target}/{label}"]), "launchctl bootout", allow_missing=True)

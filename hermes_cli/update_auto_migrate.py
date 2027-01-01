@@ -18,7 +18,7 @@ import sys
 from hermes_cli import update_auto_schedule as scheduler
 from hermes_cli.update_auto_schedule_common import restore_file, snapshot_file
 from hermes_cli.update_auto_state import AutoUpdateContext, utc_now, write_status
-from hermes_cli.update_installation import profile_homes
+from hermes_cli.update_installation_owner import profile_homes
 from hermes_cli.update_lock import marker_mutex
 from utils import atomic_json_write
 
@@ -134,12 +134,13 @@ def migration_times(schedules: list[LegacySchedule]) -> tuple[str, list[str]]:
 
 def check_legacy_channels(context: AutoUpdateContext, schedules: list[LegacySchedule]) -> None:
     from hermes_cli.config import require_readable_config_before_write
-    from hermes_cli.update_channel import channel_record, resolve_update_channel
-    from hermes_cli.update_installation import read_install_channel_record
+    from hermes_cli.update_channel import channel_record, read_channel_config, resolve_update_channel
 
-    record = read_install_channel_record(context.install, home=context.home)
-    if record.get("scope") == "installation":
-        return  # An explicit installation-wide selection already supersedes old profile records.
+    if not schedules:
+        return
+    record = channel_record(read_channel_config(context.home), context.install)
+    if record.get("channel") is not None:
+        return  # An explicit root channel already supersedes ignored profile records.
     choices = [(item.home, resolve_update_channel(
         require_readable_config_before_write(item.home / "config.yaml"), context.install)) for item in schedules]
     for home in profile_homes(context.home):

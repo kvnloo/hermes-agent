@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import stat
 
 from hermes_constants import get_default_hermes_root, get_hermes_home
 from pm.environments import install_key, installed_home_root
@@ -76,3 +77,25 @@ def ensure_installation_home(project_root: Path, *, home: Path | None = None) ->
             atomic_json_write(path, {"schema": 1, "installationRoot": str(root), "dataRoot": str(selected)},
                               indent=2, mode=0o600, fsync_dir=True)
         return selected
+
+
+def profile_homes(home: Path) -> list[Path]:
+    """Strict, read-only roster under an explicit installation data root."""
+    from hermes_constants import named_profile_has_identity, named_profile_is_deleted
+    from hermes_cli.profiles import _PROFILE_ID_RE
+
+    profiles = home / "profiles"
+    try:
+        entries = sorted(profiles.iterdir())
+    except FileNotFoundError:
+        entries = []
+    homes = [home]
+    for entry in entries:
+        if entry.name == "default" or not _PROFILE_ID_RE.fullmatch(entry.name):
+            continue
+        if not stat.S_ISDIR(entry.stat().st_mode):
+            continue
+        list(entry.iterdir())  # An unreadable candidate is unknown, not an absent profile.
+        if named_profile_has_identity(entry) and not named_profile_is_deleted(entry):
+            homes.append(entry)
+    return homes

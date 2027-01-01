@@ -37,12 +37,12 @@ def require_source_install(context: AutoUpdateContext) -> None:
 def check_update(context: AutoUpdateContext, args) -> dict:
     from hermes_cli.source_check import check_for_updates
     from hermes_cli.source_releases import resolve_source_target
-    from hermes_cli.update_installation import resolve_install_channel
+    from hermes_cli.update_channel import read_channel_config, resolve_update_channel
 
     require_source_install(context)
     branch = getattr(args, "branch", None)
     channel = "main" if branch else (getattr(args, "channel", None) or
-                                     resolve_install_channel(context.install, home=context.home))
+                                     resolve_update_channel(read_channel_config(context.home), context.install))
     if not branch:
         target = resolve_source_target(channel, ["git"], context.install)
         branch = target.branch
@@ -131,7 +131,7 @@ def run_update(context: AutoUpdateContext, status: dict, args) -> int:
         if value:
             arguments.extend([f"--{option}", value])
     argv = command(context, arguments)
-    from tools.environments.local import build_subprocess_env
+    from terminal_backends.local import build_subprocess_env
 
     # The updater needs the caller's credentials (git, PM downloads), so secrets are kept.
     environment = build_subprocess_env(scrub_secrets=False, inherit_profile_home=False, extra={

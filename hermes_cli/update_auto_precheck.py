@@ -106,17 +106,32 @@ def recovery_needed(context: AutoUpdateContext, current_sha: str | None) -> bool
     if not isinstance(current_sha, str) or not current_sha:
         return True
     try:
-        paths, directories, pause = _paths_in_scope(context)
-        if any(_present(path) for path in paths):
+        if _obligation_markers_present(context):
             return True
-        if any(_nonempty_directory(path) for path in directories) or _pause_claim_present(pause):
-            return True
-        points = {context.receipt_directory / "latest.json",
-                  context.home / "logs" / "update_receipts" / "latest.json"}
-        for point in points:
+        dirs = {context.receipt_directory, context.home / "logs" / "update_receipts"}
+        for directory in dirs:
+            point = directory / "latest-update.json"
+            if not _present(point):
+                point = directory / "latest.json"
             receipt = _read_receipt(point)
             if receipt is not None and _receipt_needs_recovery(receipt, current_sha):
                 return True
     except (OSError, ValueError, TypeError):
         return True
     return False
+
+
+def _obligation_markers_present(context: AutoUpdateContext) -> bool:
+    paths, directories, pause = _paths_in_scope(context)
+    return (any(_present(path) for path in paths) or any(_nonempty_directory(path) for path in directories)
+            or _pause_claim_present(pause))
+
+
+def recovery_owed(context: AutoUpdateContext) -> bool:
+    """Affirmative evidence only: an earlier run left an obligation on disk. A failed, refused or
+    stale receipt, or evidence that can't be read, sends the slot to the updater but is not owed
+    recovery, so it doesn't skip the idle gate."""
+    try:
+        return _obligation_markers_present(context)
+    except (OSError, ValueError, TypeError):
+        return False

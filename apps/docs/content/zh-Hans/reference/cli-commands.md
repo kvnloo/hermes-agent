@@ -1291,12 +1291,10 @@ macOS 使用 GUI 会话的 LaunchAgent。Windows、Desktop 应用包、Docker、
 及由软件包管理器维护的安装不支持此源码调度器。
 
 同一源码安装只对应一个调度器、更新 channel、状态和操作锁，全部 profile 共用。
-channel 保存在安装所有者根目录的 `config.yaml` 的 `update.installs.<install-id>` 中，
-标记为 `scope: installation`。`--profile` 不选择另一个 Hermes 版本。
-旧 profile channel 一致时可合并；不一致时显示配置路径和值，并要求明确执行
-`hermes update --set-channel CHANNEL`。原 profile 配置保留不动。
-优先使用 PM 已确定的安装数据根目录。尚未确定所有者的 checkout，会在首次明确
-配置更新或自动更新时，在 Git 元数据中记录一个数据根目录绑定（非 Git 源码树使用
+channel 读取安装所有者根目录 `config.yaml` 中的 `update.installs.<install-id>` 配置，
+`--profile` 不选择另一个 Hermes 版本。
+优先使用 PM 已确定的安装数据根目录。尚未确定所有者的 checkout，会在首次
+自动更新操作时，在 Git 元数据中记录一个数据根目录绑定（非 Git 源码树使用
 平台默认 Hermes 根目录下的 `installs/<install-id>/update-owner.json`）。
 后续自定义 `HERMES_HOME` 共用该所有者；冲突时显示双方路径并停止。
 

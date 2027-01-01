@@ -318,3 +318,25 @@ def test_stale_old_timer_cannot_run_after_its_status_was_migrated(environment, m
     with pytest.raises(SystemExit):
         _run("run-scheduled")
     assert state.read_status(context)["enabled"]
+
+
+def test_enable_leaves_unchosen_channel_forward_only(environment):
+    from hermes_cli.update_channel import channel_record, default_channel, read_channel_config, rides_default_channel
+
+    context, _, _ = environment
+    before = (context.home / "config.yaml").read_text(encoding="utf-8-sig")
+    _run("enable", "--time", "04:00")
+    assert (context.home / "config.yaml").read_text(encoding="utf-8-sig") == before
+    record = channel_record(read_channel_config(context.home), context.install)
+    assert rides_default_channel(record, default_channel(context.install), context.install)
+
+
+def test_explicit_root_channel_supersedes_conflicting_legacy_profile_record(environment):
+    context, work, _ = environment
+    _legacy(environment, context.home)
+    _legacy(environment, work)
+    (work / "config.yaml").write_text(json.dumps({"update": {"installs": {
+        install_id(context.install): {"path": str(context.install), "channel": "stable"}}}}), encoding="utf-8")
+    set_install_channel("main", context.install)
+    _run("migrate")
+    assert state.read_status(context)["enabled"]

@@ -228,16 +228,14 @@ def format_banner_version_label() -> str:
 
     base = f"Hermes Agent v{get_version_info().derived_version} ({release_date_text()})"
     from hermes_cli.config_backend import ConfigBackendUnavailable, user_config_ignored
-    from hermes_cli.update_installation import resolve_install_channel
+    from hermes_cli.update_channel import read_channel_config, resolve_update_channel
 
     if user_config_ignored():
         return base  # this run reads no config.yaml (and refuses `hermes update`): no track to name
     try:
-        channel = resolve_install_channel(get_project_root())
-    except ConfigBackendUnavailable:
+        channel = resolve_update_channel(read_channel_config(), get_project_root())
+    except (Exception, ConfigBackendUnavailable):  # health: allow BLE001 -- display only: no label beats a false one (the outage is a SystemExit)
         return base
-    except Exception:  # health: allow BLE001 -- display only: surface unavailability instead of mislabeling as main
-        return f"{base} · update channel unavailable"
     if channel != "main":
         head = source_check._git_stdout(["rev-parse", "HEAD"], cwd=get_project_root())
         return f"{base} · {channel}" + (f" · local {head[:12]}" if head else "")

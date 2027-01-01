@@ -18,9 +18,9 @@ uses the checkout's Git metadata namespace, keyed by canonical installation path
 with a platform-default `installs/<id>/` metadata fallback for non-Git source trees,
 outside the ZIP payload. Profiles and custom homes
 cannot acquire a second subscription or scheduler identity for a bound checkout.
-`update_installation.py` owns channel consensus and comment-preserving migration
-to the root `update.installs.<id>` record. Manual updates, passive checks, and the
-automatic wrapper read that same subscription; transient overrides remain explicit.
+Automatic updates read the root-owned `update.installs.<id>` channel record
+from `update_channel.py` alongside manual updates and passive checks; transient
+overrides remain explicit.
 
 `update_auto_migrate.py` retires legacy profile timers while holding the new
 installation operation lock and every legacy home operation lock. Matching

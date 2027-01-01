@@ -6,8 +6,7 @@ from pathlib import Path
 import pytest
 
 from hermes_cli.update_auto_state import AutoUpdateContext
-from hermes_cli.update_channel import install_id, set_install_channel
-from hermes_cli.update_installation import resolve_install_channel
+from hermes_cli.update_channel import install_id
 from hermes_cli.update_installation_owner import ensure_installation_home, installation_home, owner_path
 
 
@@ -24,27 +23,49 @@ def layout(tmp_path, monkeypatch):
 def test_read_only_resolution_does_not_bind_an_unconfigured_checkout(layout):
     root, first, _ = layout
     assert installation_home(root) == first
-    assert resolve_install_channel(root) == "main"
     assert not owner_path(root).exists()
     assert not (root / ".hermes").exists()
 
 
 def test_explicit_configuration_binds_one_owner_for_unrelated_custom_homes(layout, monkeypatch):
     root, first, second = layout
-    set_install_channel("stable", root)
+    assert ensure_installation_home(root, home=first) == first
     monkeypatch.setenv("HERMES_HOME", str(second))
-    (second / "config.yaml").write_text("# unrelated configuration\nmodel: other\n")
+    (second / "config.yaml").write_text("# unrelated configuration\nmodel: other\n", encoding="utf-8")
     before = (second / "config.yaml").read_bytes()
     assert installation_home(root) == first
-    assert resolve_install_channel(root) == "stable"
-    set_install_channel("canary", root)
-    assert resolve_install_channel(root, home=first) == "canary"
     assert (second / "config.yaml").read_bytes() == before
     a = AutoUpdateContext(root, first, first / "logs")
     b = AutoUpdateContext(root, second, second / "logs")
     assert a == b
     assert a.home == first
     assert a.status_path == b.status_path
+
+
+@pytest.mark.platforms("posix")
+def test_installation_aliases_and_pm_owner_share_scheduler_identity(layout, monkeypatch):
+    from pm.environments import installed_home_root, owning_home_root
+
+    _, first, _ = layout
+    root = first / "hermes-agent"
+    root.mkdir()
+    state = first / "installs" / install_id(root)
+    state.mkdir(parents=True)
+    (state / "facts.json").write_text("{}", encoding="utf-8")
+    alias = root.parent / "checkout-link"
+    alias.symlink_to(root, target_is_directory=True)
+    external = first.parent / "external-profile"
+    external.mkdir()
+    named = first / "profiles" / "linked"
+    named.parent.mkdir(parents=True)
+    named.symlink_to(external, target_is_directory=True)
+    monkeypatch.setenv("HERMES_HOME", str(named))
+    assert owning_home_root(root) is None
+    assert installed_home_root(root) == first
+    direct = AutoUpdateContext(root, first, first / "logs" / "update_receipts")
+    linked = AutoUpdateContext(alias, named, first / "logs" / "update_receipts")
+    assert direct == linked
+    assert linked.home == first
 
 
 def test_two_configuration_attempts_never_create_two_owners(layout):

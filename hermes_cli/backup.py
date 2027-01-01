@@ -349,8 +349,7 @@ def _iter_backup_files(hermes_root: Path, out_path: Path, skipped_dirs: Optional
     shared by ``hermes backup`` and the pre-update path so they can never drift.
     """
     sweep_backup_folders(hermes_root, out_path.parent, _PRE_UPDATE_BACKUPS_DIR)
-    for dirpath, dirnames, filenames in os.walk(
-            hermes_root, followlinks=False, **({"onerror": _raise_walk_error} if strict else {})):
+    for dirpath, dirnames, filenames in os.walk(hermes_root, followlinks=False, onerror=_raise_walk_error if strict else None):
         rel_dir = Path(dirpath).relative_to(hermes_root)
         is_root = rel_dir == Path(".")
         kept = [
@@ -1083,7 +1082,8 @@ def _create_prefixed_full_backup(
         logger.warning("Could not create %s backup dir %s: %s", what, backup_dir, exc)
         return None
     out_path = backup_dir / f"{prefix}{datetime.now().strftime('%Y-%m-%d-%H%M%S')}.zip"
-    if _write_full_zip_backup(out_path, hermes_root, **({"strict": True} if strict else {})) is None:
+    written = _write_full_zip_backup(out_path, hermes_root, strict=True) if strict else _write_full_zip_backup(out_path, hermes_root)
+    if written is None:
         # Incomplete runs publish straight to ``*.incomplete.zip`` (all-failed runs are discarded);
         # cap those salvages at one without letting them rotate complete backups out.
         _prune_incomplete_zips(backup_dir, prefix, prune_what)

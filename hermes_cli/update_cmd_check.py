@@ -247,18 +247,14 @@ def select_apply_target(args, branch: str, request: dict, *, git_cmd, stop) -> t
 
     from hermes_cli.release_channels import retrying_reads
     from hermes_cli.source_releases import resolve_source_target
-    from hermes_cli.update_channel import rides_default_channel
-    from hermes_cli.update_installation import prepare_install_channel_record, read_install_channel_record
+    from hermes_cli.update_channel import channel_record, read_channel_config, rides_default_channel
     from hermes_cli.update_cmd_common import _record_stop
 
     if getattr(args, "branch", None):
         return f"origin/{branch}", None, False, None
     root = _uc()._m().PROJECT_ROOT
     selected = _uc()._update_run_channel(args)
-    # The installation-owned record (shared by every profile); a persisted run consolidates
-    # unambiguous legacy profile records first.
-    original = deepcopy(read_install_channel_record(root) if getattr(args, "channel", None)
-                        else prepare_install_channel_record(root, transient=None))
+    original = deepcopy(channel_record(read_channel_config(Path(request["home"])), root))
     print(f"→ Update channel: {selected}")
     try:
         with retrying_reads():

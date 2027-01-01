@@ -21,7 +21,7 @@ from hermes_cli.config import require_readable_config_before_write
 from hermes_cli.config_defaults import DEFAULT_CONFIG
 from hermes_cli.gateway_lifecycle_guards import live_work
 from hermes_cli.update_cmd_drain_report import describe_active_work_unit
-from hermes_cli.update_installation import profile_homes
+from hermes_cli.update_installation_owner import profile_homes
 _POLL_S = 15.0
 
 
@@ -36,7 +36,7 @@ def idle_wait_minutes(home: Path) -> float:
     """``updates.auto.idle_wait_minutes`` from the installation data root's config (default 30)."""
     auto = ((require_readable_config_before_write(home / "config.yaml").get("updates") or {}).get("auto") or {})
     value = auto.get("idle_wait_minutes", DEFAULT_CONFIG["updates"]["auto"]["idle_wait_minutes"])
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < float("inf"):
         raise ValueError(f"updates.auto.idle_wait_minutes must be a number >= 0, got {value!r}")
     return float(value)
 
@@ -47,12 +47,13 @@ def busy_units(home: Path) -> list[str]:
     for candidate in profile_homes(home):
         label = "default" if candidate == home else candidate.name
         work = live_work(candidate) or {}
-        units = [u for u in work.get("active_work") or [] if isinstance(u, dict)]
+        named = [u for u in work.get("active_work") or [] if isinstance(u, dict)]
         # A wedged cron run never finishes, so it must not hold the slot. A restart-safe one does
         # count (unlike for a restart): its worker still imports from the checkout being moved.
-        units = [u for u in units if not (u.get("kind") == "cron" and u.get("wedged"))]
+        units = [u for u in named if not (u.get("kind") == "cron" and u.get("wedged"))]
         lines += [f"{label}: {describe_active_work_unit(u, candidate)}" for u in units]
-        if not units and int(work.get("active_agents") or 0) > 0:
+        # The bare count includes wedged crons; use it only when no unit was named (old gateways).
+        if not named and int(work.get("active_agents") or 0) > 0:
             lines.append(f"{label}: {work['active_agents']} active agent run(s)")
     return lines
 

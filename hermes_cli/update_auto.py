@@ -13,7 +13,7 @@ from contextlib import nullcontext
 from hermes_cli import update_auto_schedule as scheduler
 from hermes_cli.update_auto_run import check_update, command, reconcile_run, require_source_install, run_update
 from hermes_cli.update_auto_idle import idle_wait_minutes, wait_for_idle
-from hermes_cli.update_auto_precheck import recovery_needed
+from hermes_cli.update_auto_precheck import recovery_needed, recovery_owed
 from hermes_cli.update_auto_state import (
     AutoUpdateContext, append_log, operation_lock, read_status, utc_now, write_status,
 )
@@ -38,7 +38,10 @@ def _configured_spec(context: AutoUpdateContext, status: dict) -> scheduler.Sche
         raise ValueError("Invalid persisted scheduler mode or planSchedule")
     if status.get("status") == "recovery_required":
         raise ValueError("Scheduler recovery is required; inspect the saved recovery receipt")
-    spec = _spec(context, status.get("schedule"), status["planSchedule"])
+    schedule = status.get("schedule")
+    if not isinstance(schedule, str) or not schedule:
+        raise ValueError("Invalid persisted scheduler schedule")
+    spec = _spec(context, schedule, status["planSchedule"])
     actual = scheduler.paths(spec)
     if status.get("schedulerType") != actual["backend"] or status.get("schedulerPath") != str(actual["path"]):
         raise ValueError("Persisted scheduler does not match this installation")
@@ -60,7 +63,6 @@ def _save_scheduler(context: AutoUpdateContext, status: dict, handle, fields: di
 
 def _enable(context: AutoUpdateContext, status: dict, args) -> int:
     from hermes_cli.update_auto_schedule_common import snapshot_file
-    from hermes_cli.update_installation import migrate_install_channel
 
     require_source_install(context)
     if status["enabled"]:
@@ -71,22 +73,15 @@ def _enable(context: AutoUpdateContext, status: dict, args) -> int:
     if not status["enabled"] and any(snapshot_file(path) is not None for key, path in scheduler.paths(spec).items()
                                      if key in {"path", "service_path"}):
         raise ValueError("An installation scheduler exists without its saved activation; inspect its owning data root before enabling")
-    channel = migrate_install_channel(context.install, home=context.home)
-    try:
-        if legacy:
-            replace_legacy_schedulers(context, status, legacy, spec)
-        else:
-            handle = scheduler.enable(spec)
-            _save_scheduler(context, status, handle, {
-                "enabled": True, "mode": "scheduled", "schedule": spec.schedule,
-                "planSchedule": list(spec.plan_times), "schedulerType": handle.scheduler_type,
-                "schedulerPath": str(handle.path), "error": None,
-            })
-    except (OSError, ValueError, RuntimeError) as exc:
-        receipt = channel.rollback()
-        if not receipt["ok"]:
-            raise scheduler.SchedulerRecoveryError(f"Channel migration could not be restored: {exc}", receipt) from exc
-        raise
+    if legacy:
+        replace_legacy_schedulers(context, status, legacy, spec)
+    else:
+        handle = scheduler.enable(spec)
+        _save_scheduler(context, status, handle, {
+            "enabled": True, "mode": "scheduled", "schedule": spec.schedule,
+            "planSchedule": list(spec.plan_times), "schedulerType": handle.scheduler_type,
+            "schedulerPath": str(handle.path), "error": None,
+        })
     print(f"Auto-update enabled at {spec.schedule} local time.")
     if spec.plan_times:
         print(f"Check-only plan time(s): {', '.join(spec.plan_times)}")
@@ -179,7 +174,7 @@ def _scheduled(context: AutoUpdateContext, status: dict, args) -> int:
     result = _scheduled_check(context, status, selected)
     recovery = recovery_needed(context, result.get("currentSha"))
     if result["updateAvailable"] or recovery:
-        if not recovery and _deferred_busy(context, status, result):
+        if result["updateAvailable"] and not recovery_owed(context) and _deferred_busy(context, status, result):
             return 0
         return _run(context, status, selected)
     checked_at = utc_now()

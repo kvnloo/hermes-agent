@@ -147,16 +147,16 @@ def test_profile_created_during_backups_requires_retry(homes, monkeypatch):
 
 
 def test_required_backup_must_be_durable_in_own_receipt(homes, monkeypatch):
-    from hermes_cli import runtime_state
+    from pm import receipt as pm_receipt
 
-    original = runtime_state._atomic_bytes
+    original = pm_receipt.write_receipt_bytes
 
     def denied(path, content):
         if "update_receipts" in Path(path).parts:
             raise OSError("receipt store full")
         return original(path, content)
 
-    monkeypatch.setattr(runtime_state, "_atomic_bytes", denied)
+    monkeypatch.setattr(pm_receipt, "write_receipt_bytes", denied)
     with pytest.raises(SystemExit) as exc:
         _run_pre_update_backup(_args())
     assert exc.value.code == 11
