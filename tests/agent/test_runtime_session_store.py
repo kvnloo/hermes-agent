@@ -164,19 +164,27 @@ def test_worker_turn_wait_callbacks_remain_local(tmp_path):
         store.close()
 
 
-def test_first_attempt_owner_unavailable_is_retried(tmp_path):
+def test_first_attempt_owner_unavailable_is_retried(tmp_path, monkeypatch):
     """A WorkerOwnerUnavailable on the very FIRST send attempt (discovery never confirmed the
     owner ready, so nothing was sent yet) must be retried, same as a redial after a receipt
     timeout -- it is strictly safer, since no bytes are in flight to double-apply. Before this
     fix, ``_send_entry`` only entered its retry window once ``slowest`` was already set by a
     prior WorkerReceiptTimeout, so a bare first-attempt WorkerOwnerUnavailable raised immediately
     with zero retries (the owner_unavailable crash class a receipt-timeout-only fix didn't cover)."""
+    from types import SimpleNamespace
+    import agent.runtime_session_store as session_store
+
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(session_store, 'time', SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=lambda s: setattr(clock, 'now', clock.now + s)))
     attempts = []
+
     def flaky(method, **params):
         attempts.append(params)
         if len(attempts) == 1:
             raise WorkerOwnerUnavailable('owner_unavailable')
         return {'count': 1, 'annotations': []}
+
     store = RuntimeSessionStore(flaky, {'session_id': 's'}, tmp_path / 'private')
     try:
         store.queue_token_counts('s', input_tokens=1)

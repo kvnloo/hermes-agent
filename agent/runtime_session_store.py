@@ -661,14 +661,14 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
         another attempt as long as the slowest unanswered one; otherwise the failure stands (and
         sticks). That is a forecast, not a deadline: an attempt in flight is never cut short, so one
         slower than every earlier one can finish past the window, holding the store lock the
-        turn-lease renewal needs until it does. A redial that fails with a refused, reset or missing
-        socket, a timeout, a closed connection or a discovery that finds no ready owner (discovery
-        reports its own permission and trust failures that way too) is treated as a stall and
-        retried after a short pause while the window allows -- including on the very FIRST attempt,
-        before any receipt timeout: a discovery failure there means nothing was ever sent, so a
-        fresh dial on redrive is strictly safer than a post-receipt-timeout resend (no bytes in
-        flight to double-apply). An owner refusal, a PermissionError or TLS error raised by the
-        redial itself, and any other error are final.
+        turn-lease renewal needs until it does. A first-attempt ``WorkerOwnerUnavailable`` (discovery
+        or pre-send dial found no ready owner, so nothing was sent) opens the same recovery window
+        after a short pause. Once the recovery window is open (after a receipt timeout or a first-attempt
+        discovery miss), a redial that fails with a refused, reset or missing socket, a timeout, a
+        closed connection or a discovery that finds no ready owner (discovery reports its own permission
+        and trust failures that way too) is treated as the same stall and retried while the window
+        allows. An owner refusal, a PermissionError or TLS error raised by the redial itself, and any
+        other error are final.
         """
         started, slowest = time.monotonic(), None  # slowest: the longest attempt the owner left unanswered
         replay_end = None  # this entry's one absolute deadline, fixed once (never renewed per replay)
@@ -692,9 +692,9 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
                             slowest = None
                             continue
                         replay_end = started + RECEIPT_RECOVERY_S  # no flight wait: the usual window
-                elif self._owner_unreachable(exc):
+                elif isinstance(exc, WorkerOwnerUnavailable):
                     slowest = slowest if slowest is not None else 0.0
-                else:
+                elif slowest is None or not self._owner_unreachable(exc):
                     raise
                 if replay_end is None:
                     replay_end = started + RECEIPT_RECOVERY_S

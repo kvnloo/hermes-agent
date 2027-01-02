@@ -127,3 +127,106 @@ def test_resends_stop_at_the_window_or_the_owners_answer(tmp_path, monkeypatch, 
             store.append_messages_batch('s', [{'role': 'user', 'content': 'later'}])  # still sticky
     finally:
         store._outbox_owner.close()
+
+
+@pytest.mark.parametrize('exc_cls', [
+    session_store.WorkerOwnerUnavailable,
+    session_store.WorkerOwnerStarting,
+    session_store.WorkerOwnerUnreachable,
+], ids=['unavailable', 'starting', 'unreachable'])
+def test_first_attempt_owner_unavailable_recovers_inside_window(tmp_path, monkeypatch, exc_cls):
+    """A pre-send discovery/dial failure on the very first attempt retries inside RECEIPT_RECOVERY_S."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(session_store, 'time', SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=lambda s: setattr(clock, 'now', clock.now + s)))
+    attempts = []
+
+    def rpc(method, **params):
+        attempts.append(params['sequence'])
+        if len(attempts) <= 2:
+            raise exc_cls('owner_unavailable')
+        return {'count': 1, 'annotations': [{}]}
+
+    store = RuntimeSessionStore(rpc, SCOPE, tmp_path / 'private')
+    try:
+        assert store.append_messages_batch('s', [{'role': 'user', 'content': 'hi'}]) == 1
+        assert attempts == [1, 1, 1]
+        assert store.failure is None
+        assert clock.now - 1000.0 == 2.0
+    finally:
+        store.close()
+
+
+def test_first_attempt_owner_unavailable_exhausts_window_and_latches(tmp_path, monkeypatch):
+    """Persistent attempt-0 WorkerOwnerUnavailable stops at RECEIPT_RECOVERY_S and latches sticky failure."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(session_store, 'time', SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=lambda s: setattr(clock, 'now', clock.now + s)))
+    attempts = []
+
+    def rpc(method, **params):
+        attempts.append(params['sequence'])
+        raise _owner_unavailable()
+
+    store = RuntimeSessionStore(rpc, SCOPE, tmp_path / 'private')
+    try:
+        with pytest.raises(session_store.WorkerOwnerUnavailable):
+            store.append_messages_batch('s', [{'role': 'user', 'content': 'hi'}])
+        assert len(attempts) == int(session_store.RECEIPT_RECOVERY_S)
+        assert clock.now - 1000.0 == session_store.RECEIPT_RECOVERY_S
+        assert store.failure == 'owner_unavailable'
+    finally:
+        store._outbox_owner.close()
+
+
+def test_first_attempt_owner_refusal_is_not_retried(tmp_path, monkeypatch):
+    """An explicit JSON-RPC owner refusal on attempt 0 still stops immediately with zero retries."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(session_store, 'time', SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=lambda s: setattr(clock, 'now', clock.now + s)))
+    attempts = []
+
+    def rpc(method, **params):
+        attempts.append(params['sequence'])
+        raise WorkerPersistenceError('owner_unavailable')
+
+    store = RuntimeSessionStore(rpc, SCOPE, tmp_path / 'private')
+    try:
+        with pytest.raises(WorkerPersistenceError, match='owner_unavailable'):
+            store.append_messages_batch('s', [{'role': 'user', 'content': 'hi'}])
+        assert attempts == [1]
+        assert clock.now == 1000.0
+    finally:
+        store._outbox_owner.close()
+
+
+def test_live_worker_rpc_recovers_after_attempt_zero_discovery_stall(stalling_owner, tmp_path, monkeypatch):
+    """Real loopback WorkerRPC: gateway discovery reports starting/absent on the first two attempts,
+    then ready on the third; the write commits once and the store stays healthy."""
+    from hermes_cli import gateway_runtime
+
+    real_discover = gateway_runtime.discover_gateway_endpoint
+    probes = []
+
+    def flaky_discover(home, timeout):
+        probes.append(len(probes) + 1)
+        if len(probes) == 1:
+            return SimpleNamespace(state='starting', endpoint=None)
+        if len(probes) == 2:
+            return SimpleNamespace(state='absent', endpoint=None)
+        return real_discover(home, timeout)
+
+    stalling_owner.swallow = 0
+    monkeypatch.setattr(gateway_runtime, 'discover_gateway_endpoint', flaky_discover)
+    monkeypatch.setattr(session_store, '_RECOVERY_REDIAL_PAUSE_S', 0.01)
+
+    rpc = WorkerRPC(tmp_path)
+    store = RuntimeSessionStore(rpc, SCOPE, tmp_path / 'private')
+    try:
+        assert store.append_messages_batch('s', [{'role': 'user', 'content': 'hi'}]) == 1
+        assert store.failure is None
+        assert len(probes) == 3
+        assert stalling_owner.committed == [1]
+    finally:
+        store.close()
+        rpc.close()
