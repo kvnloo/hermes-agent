@@ -15,6 +15,7 @@ import functools
 import json
 import logging
 import re
+from agent.compaction.ui.wire_attribution import split_conversation_and_injected
 import sys
 import threading
 import time
@@ -489,6 +490,7 @@ _CATEGORIES = {
     "mcp": ("var(--context-usage-mcp)", "▥"),
     "subagent_definitions": ("var(--context-usage-subagents)", "▦"),
     "memory": ("var(--context-usage-memory)", "▧"),
+    "injected_context": ("var(--context-usage-injected)", "◫"),
     "conversation": ("var(--context-usage-conversation)", "▨"),
 }
 _FREE_GLYPH = "·"
@@ -595,17 +597,13 @@ def _replayed(messages: list[dict], replay: Optional[NativeReplayRoute]) -> list
 def _categories(system_prompt: str, skills: str, tools: Sequence[dict], messages: list[dict],
                 *, replay: Optional[NativeReplayRoute], rules: str = "", memory: str = "") -> dict[str, Any]:
     """The category list in display order and its estimated total."""
-    from agent.model_metadata import estimate_messages_tokens_rough
-
     schemas: dict[str, list[dict]] = {"tool_definitions": [], "mcp": [], "subagent_definitions": []}
     for tool in tools:
         schemas[_tool_category(tool)].append(tool)
     texts = {"system_prompt": system_prompt, "rules": rules, "skills": skills, "memory": memory}
-    tokens = {
-        **{category: _chars_to_tokens(text) for category, text in texts.items()},
-        **{category: _json_tokens(group) for category, group in schemas.items()},
-        "conversation": estimate_messages_tokens_rough(_replayed(messages, replay)),
-    }
+    conv, injected = split_conversation_and_injected(_replayed(messages, replay))
+    tokens = {**{c: _chars_to_tokens(txt) for c, txt in texts.items()}, **{c: _json_tokens(g) for c, g in schemas.items()},
+              "injected_context": injected, "conversation": conv}
     return {
         "categories": [
             {"color": color, "id": category, "label": t(f"gateway.context.category.{category}"), "tokens": tokens[category]}
