@@ -24,13 +24,23 @@ import re
 # Wrappers that run their argument tail and take only numeric/flag operands, so no option can
 # smuggle in a command string (unlike ``env -S`` / ``su -c`` / ``sudo -s``): ``timeout 600 python3``
 # still hands the heredoc to python3. A subset of lifecycle_guard's ``_TRANSPARENT_COMMAND_PREFIXES``.
+# Safe `env` options that only adjust environment variables with expansion-free literal values
+# (never `-S`/`--split-string`, never unquoted `$VAR`/glob values that could word-split into a
+# shell command, and never relative `./env` paths).
+_SAFE_ENV_OPTION = (
+    r"(?:-i|--ignore-environment|-0|--null"
+    r"|-u\s+[A-Za-z_][A-Za-z0-9_]*|--unset=[A-Za-z_][A-Za-z0-9_]*"
+    r"|[A-Za-z_][A-Za-z0-9_]*=(?:[A-Za-z0-9_./:@,+=-]*|''|\"\"))"
+)
+_ENV_SAFE_WRAPPER = r"(?:(?:/usr)?/bin/)?env(?:\s+" + _SAFE_ENV_OPTION + r")*(?:\s+--)?"
 _VALUE_ONLY_WRAPPERS = (
-    r"(?:(?:[A-Za-z0-9_./-]+/)?(?:"
+    r"(?:(?:" + _ENV_SAFE_WRAPPER
+    + r"|(?:[A-Za-z0-9_./-]+/)?(?:"
     r"timeout(?:\s+(?:-[sk]\s*[\w.]+|--(?:signal|kill-after)=[\w.]+|--?[a-z][-a-z]*))*"
     r"\s+\d+(?:\.\d+)?[smhd]?"
     r"|nice(?:\s+-n\s*-?\d+|\s+-\d+)?|nohup|stdbuf(?:\s+-[ioe]\s*[0-9LKMG]+)*"
-    r"|ionice(?:\s+-[cn]\s*\d+)*)\s+)*")
-_CONSUMER_PREFIX = (r"^\s*(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:env\s+)?" + _VALUE_ONLY_WRAPPERS
+    r"|ionice(?:\s+-[cn]\s*\d+)*))\s+)*")
+_CONSUMER_PREFIX = (r"^\s*(?:[A-Z_][A-Z0-9_]*=\S+\s+)*" + _VALUE_ONLY_WRAPPERS
                     + r"(?:[A-Za-z0-9_./-]+/)?")
 _INERT_HEREDOC_CONSUMER_RE = re.compile(
     _CONSUMER_PREFIX + r"(?:python(?:3(?:\.\d+)*)?|osascript|cat)(?=\s|$)", re.IGNORECASE)

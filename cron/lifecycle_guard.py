@@ -646,17 +646,54 @@ def _shlex_tokens(line: str, punctuation_chars: str = ";&|()") -> list[str]:
     return list(lexer)
 
 
+_FD_REDIRECT_PREFIX_RE = re.compile(r"^\d*[<>]$")
+_FD_REDIRECT_SPLIT_COMMANDS = (
+    _SHELL_EXECUTABLES | {".", "source", "eval", "xargs", "exec", "command", "builtin"}
+)
+
+
+def _is_non_shell_fd_redirect_amp(segment: list[str], token: str) -> bool:
+    """True when ``&`` continues an fd/combined redirection (``>&target``, ``2>&1``, ``<&3``) on
+    an already-named non-shell command, so the target stays part of the redirect rather than being
+    split into command position (#166180). Leading redirects (``>&/dev/zero bash x``) and
+    shell/exec runners (``bash >&/dev/zero x``) keep splitting conservatively."""
+    if token != "&" or len(segment) < 2 or not _FD_REDIRECT_PREFIX_RE.fullmatch(segment[-1]):
+        return False
+    prefix = segment[:-1]
+    offset = 0
+    while offset < len(prefix) and prefix[offset] in _PID_SCAN_SYNTAX_PREFIXES:
+        offset += 2 if prefix[offset] == "time" and prefix[offset + 1:offset + 2] == ["-p"] else 1
+    cmd_idx = _executed_command_index(prefix[offset:])
+    if cmd_idx is None:
+        return False
+    cmd_token = prefix[offset + cmd_idx]
+    return (
+        not _REDIRECT_OPERATOR_RE.match(cmd_token)
+        and _executable_name(cmd_token) not in _FD_REDIRECT_SPLIT_COMMANDS
+    )
+
+
 def _split_segments(tokens: list[str], *, keep_controls: bool = False) -> Iterator[list[str]]:
     """Yield non-empty runs of *tokens* between control-operator tokens; with *keep_controls* each
     control token is also yielded as its own segment so the line can be rebuilt in order."""
     segment: list[str] = []
+    merge_fd_target = False
     for token in tokens:
         if token and set(token) <= _CONTROL_CHARS:
+            merge_fd_target = False
+            if not keep_controls and _is_non_shell_fd_redirect_amp(segment, token):
+                segment[-1] += token
+                merge_fd_target = True
+                continue
             if segment:
                 yield segment
                 segment = []
             if keep_controls:
                 yield [token]
+            continue
+        if merge_fd_target:
+            segment[-1] += token
+            merge_fd_target = False
             continue
         segment.append(token)
     if segment:
