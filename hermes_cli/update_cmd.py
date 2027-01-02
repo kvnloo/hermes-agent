@@ -1101,7 +1101,7 @@ def _move_checkout_to(git_cmd, branch, merge_ref, target_sha, pre_pull_sha) -> N
 def _pull_updates(
     git_cmd, branch, auto_stash_ref, *, prompt_for_restore, gw_input_fn, discard_local_changes,
     keep_stash, target_ref=None, pre_sync_sha=None, rollback_branch=None, sync_upstream=False, assume_yes=False,
-    in_place_update=False, _windows_gateway_resume=None, expected_sha=None):
+    in_place_update=False, _windows_gateway_resume=None, expected_sha=None, stage_preflight=False):
     """Fast-forward onto ``origin/<branch>`` and settle the autostash. Divergence by shape:
     custom branch -> merge, same branch -> rescue ref then reset; a
     post-pull syntax error in a critical file rolls back. Exits on failure; returns the SHA HEAD had to move off."""
@@ -1176,7 +1176,8 @@ def _pull_updates(
             try:
                 _m()._sync_with_upstream_if_needed(
                     git_cmd, _m().PROJECT_ROOT, assume_yes=assume_yes, input_fn=gw_input_fn,
-                    checkout_move=_moves_for(_windows_gateway_resume))
+                    checkout_move=_moves_for(_windows_gateway_resume),
+                    **({"stage_preflight": True} if stage_preflight else {}))
             except UpstreamTargetBroken as broken:  # refused before its move: the update rolls back
                 _verify_head_after_pull(  # never reset an unexpected branch's ref onto pre
                     git_cmd, branch, movement_baseline, in_place_update=in_place_update,
@@ -1240,25 +1241,17 @@ def _switch_branch_at_commit_point(git_cmd, branch, target_ref, *, pre, stash):
     return _run_branch_switch_attempts(git_cmd, root, branch, local, local_target, pinned, pre=pre, stash=stash)
 
 
-def _refuse_before_commit_point(git_cmd, target_ref, _windows_gateway_resume) -> str | None:
+def _refuse_before_commit_point(git_cmd, target_ref, _windows_gateway_resume, *, stage_preflight: bool = False) -> str | None:
     """Preconditions that used to fail AFTER the swap: refuse with the install untouched; return checked SHA."""
     checked_sha = resolved if is_object_id(resolved := _resolved_commit(git_cmd, target_ref)) else None
     check_ref = checked_sha or target_ref
-    reason = _commit.preflight_refusal(git_cmd, _m().PROJECT_ROOT, check_ref, _UPDATE_CRITICAL_FILES)
-    if reason is None:
-        from hermes_cli.update_downgrade_guard import downgrade_refusal
-        reason = downgrade_refusal(git_cmd, _m().PROJECT_ROOT, check_ref)
-        if reason is not None:
-            _record_stop("downgrade_refused")
-    if reason is None:
-        from hermes_cli.update_state_compat import state_compat_refusal_for_git_ref, warn_dangling_profiles
-        if refused := state_compat_refusal_for_git_ref(git_cmd, _m().PROJECT_ROOT, check_ref):
-            stop_class, reason = refused
-            _record_stop(stop_class)
-        else:
-            warn_dangling_profiles()
+    stop_class, reason = _check.commit_point_refusal(
+        git_cmd, _m().PROJECT_ROOT, check_ref, _UPDATE_CRITICAL_FILES,
+        preflight_refusal=_commit.preflight_refusal, stage_preflight=stage_preflight)
     if reason is None:
         return checked_sha
+    if stop_class is not None:
+        _record_stop(stop_class)
     print(reason)
     print("  No update was applied; your install is unchanged.")
     _resume_paused_gateways_at_exit(_windows_gateway_resume, None)
@@ -1376,7 +1369,7 @@ def _apply_parked_branch_guard(
 
 def _prepare_checkout_for_update(
     git_cmd, branch, current_branch, *, is_fork, assume_yes, gateway_mode, gw_input_fn,
-    switch_branch, target_ref=None, _windows_gateway_resume, expected_sha=None):
+    switch_branch, target_ref=None, _windows_gateway_resume, expected_sha=None, stage_preflight=False):
     """Parked-branch guard, land on the target, stash, count new commits. Exits when the
     checkout is unsafe to move or the target is missing. ``commit_count`` is 0 when up to
     date, -1 when tips differ but the shallow count is unrecoverable."""
@@ -1471,7 +1464,8 @@ def _prepare_checkout_for_update(
         try:
             upstream_checked = _m()._sync_with_upstream_if_needed(
                 git_cmd, _m().PROJECT_ROOT, assume_yes=assume_yes, input_fn=gw_input_fn,
-                checkout_move=_moves_for(_windows_gateway_resume))
+                checkout_move=_moves_for(_windows_gateway_resume),
+                **({"stage_preflight": True} if stage_preflight else {}))
         except UpstreamTargetBroken as broken:
             from hermes_cli.update_cmd_git import _refuse_early_upstream_broken
             _refuse_early_upstream_broken(
@@ -1855,6 +1849,7 @@ def _cmd_update_impl(args, gateway_mode: bool):
     print()
 
     _pre_update_plan = _begin_update_receipt_and_plan(args)
+    _check.require_supported_stage_preflight(args)
 
     # Backup before any git/file mutation; the snapshot id (None if disabled/failed) feeds
     # the post-update cron-jobs safety net. A deliberate opt-out is recorded as a skip with its
@@ -1957,11 +1952,14 @@ def _cmd_update_impl(args, gateway_mode: bool):
             if held:
                 target_ref = held
                 held_message = f"✓ Holding at this build until a newer {channel} release ships."
-        checked_sha = _refuse_before_commit_point(git_cmd, target_ref, _windows_gateway_resume)
+        stage_preflight = bool(getattr(args, "stage_preflight", False))
+        checked_sha = _refuse_before_commit_point(
+            git_cmd, target_ref, _windows_gateway_resume, **({"stage_preflight": True} if stage_preflight else {}))
         _plan = _prepare_checkout_for_update(
             git_cmd, branch, current_branch, is_fork=is_fork, assume_yes=assume_yes, gateway_mode=gateway_mode,
             gw_input_fn=gw_input_fn, switch_branch=opts.switch_branch, target_ref=target_ref,
-            _windows_gateway_resume=_windows_gateway_resume, expected_sha=checked_sha)
+            _windows_gateway_resume=_windows_gateway_resume, expected_sha=checked_sha,
+            **({"stage_preflight": True} if stage_preflight else {}))
         commit_count = _plan.commit_count
 
         if commit_count == 0:
@@ -1988,7 +1986,8 @@ def _cmd_update_impl(args, gateway_mode: bool):
             pre_sync_sha=_plan.pre_sync_sha, rollback_branch=_plan.rollback_branch,
             sync_upstream=is_fork and branch == "main" and not release_sha, assume_yes=assume_yes,
             in_place_update=_plan.in_place_update, _windows_gateway_resume=_windows_gateway_resume,
-            expected_sha=completion_request.get("expected_sha") or checked_sha)
+            expected_sha=completion_request.get("expected_sha") or checked_sha,
+            **({"stage_preflight": True} if stage_preflight else {}))
         _apply_pulled_update(git_cmd, branch, movement_baseline, _plan,
                              _windows_gateway_resume=_windows_gateway_resume, completion_request=completion_request)
     except subprocess.CalledProcessError as e:

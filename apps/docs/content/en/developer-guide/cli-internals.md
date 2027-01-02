@@ -10,6 +10,8 @@ Companion to `hermes_cli/AGENTS.md` (the rules) — this page holds the longer e
 
 ## Update pipeline
 
+`update_candidate_preflight.py` implements opt-in staged candidate preflight (`--stage-preflight`) before the commit-point gateway pause: streaming `git archive` extraction, isolated `pm.operations.build_environment` when dependency manifests changed, and a secret-scrubbed disposable-home boot probe that never touches live locks, pollers, or `state.db`.
+
 User-facing behaviour (receipts, `--plan`, snapshot modes) is in
 [Updating](../getting-started/updating.md); `hermes_cli/AGENTS.md` carries the short form of the rules.
 

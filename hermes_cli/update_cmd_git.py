@@ -741,8 +741,8 @@ def _refuse_early_upstream_broken(
         stop_class=stop or "target_syntax_error")
 
 
-def _check_upstream_target_compat(git_cmd, cwd: Path, target: str) -> None:
-    """Raise ``UpstreamTargetBroken`` when *target* fails compat or merge-config verification."""
+def _check_upstream_target_compat(git_cmd, cwd: Path, target: str, *, stage_preflight: bool = False) -> None:
+    """Raise ``UpstreamTargetBroken`` when *target* fails compat, merge-config, or candidate preflight."""
     from hermes_cli.update_state_compat import STATE_COMPAT_UNVERIFIED_STOP, state_compat_refusal_for_git_ref
     label = f"upstream/main ({target[:12]})"
     if compat_refused := state_compat_refusal_for_git_ref(git_cmd, cwd, target):
@@ -750,10 +750,15 @@ def _check_upstream_target_compat(git_cmd, cwd: Path, target: str) -> None:
         raise UpstreamTargetBroken(target, label, compat_reason, stop_class=stop_class)
     if config_err := _unverifiable_merge_config(git_cmd, cwd, _git_stdout(git_cmd, ["branch", "--show-current"], cwd)):
         raise UpstreamTargetBroken(target, label, config_err, stop_class=STATE_COMPAT_UNVERIFIED_STOP)
+    if stage_preflight:
+        from hermes_cli.update_candidate_preflight import candidate_preflight_refusal
+        if refused := candidate_preflight_refusal(git_cmd, cwd, target, phase_label="before merging upstream"):
+            stop_class, preflight_reason = refused
+            raise UpstreamTargetBroken(target, label, preflight_reason, stop_class=stop_class)
 
 
 def _sync_with_upstream_if_needed(git_cmd: list[str], cwd: Path, *, assume_yes: bool = False, input_fn=None,
-                                  checkout_move=None) -> bool:
+                                  checkout_move=None, stage_preflight: bool = False) -> bool:
     """Offer to add ``upstream``, compare origin/main vs upstream/main, ff-pull when strictly behind, then push origin.
 
     Returns True only when origin/main was actually verified against upstream/main; False when the check never
@@ -814,7 +819,7 @@ def _sync_with_upstream_if_needed(git_cmd: list[str], cwd: Path, *, assume_yes: 
     if broken := _commit.target_syntax_error(git_cmd, cwd, target, _UPDATE_CRITICAL_FILES):
         raise UpstreamTargetBroken(target, *broken)
     assert target is not None  # guarded by upstream_ahead < 0 return above
-    _check_upstream_target_compat(git_cmd, cwd, target)
+    _check_upstream_target_compat(git_cmd, cwd, target, stage_preflight=stage_preflight)
     refused = _commit.arm_commit_point(git_cmd, cwd, _commit.debt_sha_for_move(pre, target), pre=pre,
                                        target=target, stash=None)
     try:
