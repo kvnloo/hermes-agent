@@ -7,9 +7,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -152,14 +154,43 @@ def _github_compare_behind(current_rev: str, target_rev: str, repository: str = 
     return ahead if isinstance(ahead, int) and not isinstance(ahead, bool) and ahead >= 0 else None
 
 
-def _request(url: str, accept: str = "application/vnd.github+json") -> str:
-    """GET an api.github.com resource with the credential ladder in hermes_cli.github_api.
+_ETAG_HINT: ContextVar[dict | None] = ContextVar("_ETAG_HINT", default=None)
+# Strict RFC 9110 §8.8.3 single entity-tag (strong or weak); rejects wildcard "*" and header injection.
+_SINGLE_ETAG_RE = re.compile(r'^(?:W/)?"[!#-~]{1,250}"\Z')
 
-    A token GitHub rejects drops this request to anonymous rather than failing the
-    check on a stale credential: 401, or a 403 that is not a spent rate limit (a
-    suspended or restricted account's token, still printed by ``gh auth token``, #134335).
-    A token that cannot form a header at all is not sent.
-    """
+
+def _sanitize_etag(value: object) -> Optional[str]:
+    """Return a validated RFC 9110 single entity-tag, or None if missing/malformed/wildcard."""
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    return cleaned if _SINGLE_ETAG_RE.fullmatch(cleaned) else None
+
+
+def _request_with_etag(url: str, accept: str, token: str | None, etag: str | None) -> tuple[str | None, str | None, bool]:
+    """GET *url* with optional ``If-None-Match``; return ``(body, response_etag, not_modified)``."""
+    safe_etag = _sanitize_etag(etag)
+    headers = {"Accept": accept, "User-Agent": "hermes-update-check"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if safe_etag:
+        headers["If-None-Match"] = safe_etag
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            body = response.read(2 * 1024 * 1024).decode("utf-8-sig").strip()
+            resp_etag = _sanitize_etag(response.headers.get("ETag") if response.headers is not None else None)
+            return body, resp_etag, False
+    except urllib.error.HTTPError as exc:
+        if safe_etag and exc.code == 304:
+            resp_etag = _sanitize_etag(exc.headers.get("ETag") if exc.headers is not None else None) or safe_etag
+            exc.close()
+            return None, resp_etag, True
+        raise
+
+
+def _with_github_auth_fallback(fetch):
+    """Run ``fetch(token)`` with the credential ladder, dropping rejected tokens to anonymous."""
     from hermes_cli.github_api import github_token
 
     token = github_token()
@@ -168,32 +199,50 @@ def _request(url: str, accept: str = "application/vnd.github+json") -> str:
         logger.debug("The configured token cannot be sent as a header; requesting anonymously")
         token = None
     try:
-        return _request_with(url, accept, token)
+        return fetch(token)
     except urllib.error.HTTPError as exc:
         spent = exc.headers is not None and exc.headers.get("x-ratelimit-remaining") == "0"
         if token is None or exc.code not in (401, 403) or spent:
-            exc.hermes_authenticated = token is not None  # which quota a 403/429 spent
+            exc.hermes_authenticated = token is not None  # ty: ignore[unresolved-attribute]  # which quota a 403/429 spent
             raise
+        exc.close()
         logger.debug("GitHub rejected the configured token; retrying anonymously")
     try:
-        return _request_with(url, accept, None)
+        return fetch(None)
     except urllib.error.HTTPError as exc:
-        exc.hermes_authenticated = False
+        exc.hermes_authenticated = False  # ty: ignore[unresolved-attribute]
         raise
+
+
+def _request_with(url: str, accept: str, token: str | None) -> str:
+    body, _, _ = _request_with_etag(url, accept, token, None)
+    return body or ""
+
+
+_DEFAULT_REQUEST_WITH = _request_with
+
+
+def _request_conditional(url: str, accept: str, etag: str | None = None) -> tuple[str | None, str | None, bool]:
+    """Conditional GET with the same credential ladder and anonymous fallback as :func:`_request`."""
+    if _request_with is not _DEFAULT_REQUEST_WITH:
+        return _with_github_auth_fallback(lambda token: (_request_with(url, accept, token), None, False))
+    return _with_github_auth_fallback(lambda token: _request_with_etag(url, accept, token, etag))
+
+
+def _request(url: str, accept: str = "application/vnd.github+json") -> str:
+    """GET an api.github.com resource with the credential ladder in hermes_cli.github_api.
+
+    A token GitHub rejects drops this request to anonymous rather than failing the
+    check on a stale credential: 401, or a 403 that is not a spent rate limit (a
+    suspended or restricted account's token, still printed by ``gh auth token``, #134335).
+    A token that cannot form a header at all is not sent.
+    """
+    return _with_github_auth_fallback(lambda token: _request_with(url, accept, token))
 
 
 def _sendable_token(token: str) -> bool:
     """True when *token* can travel as a Bearer header: printable ASCII, no whitespace."""
     return token.isascii() and token.isprintable() and not any(ch.isspace() for ch in token)
-
-
-def _request_with(url: str, accept: str, token: str | None) -> str:
-    headers = {"Accept": accept, "User-Agent": "hermes-update-check"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=10) as response:
-        return response.read(2 * 1024 * 1024).decode("utf-8-sig").strip()
 
 
 def _branch_tip(repository: str | None, branch: str, root: Path, git: str,
@@ -205,13 +254,31 @@ def _branch_tip(repository: str | None, branch: str, root: Path, git: str,
     failure = None
     if repository:
         from hermes_cli.github_api import describe_github_failure, github_token
+        hint = _ETAG_HINT.get()
+        cached_etag: Optional[str] = None
+        cached_sha: Optional[str] = None
+        if (isinstance(hint, dict) and hint.get("repository") == repository and hint.get("branch") == branch
+                and _is_full_sha(hint.get("targetSha"))):
+            cached_etag = _sanitize_etag(hint.get("etag"))
+            if cached_etag:
+                cached_sha = hint["targetSha"]
         try:
-            sha = _request(f"https://api.github.com/repos/{repository}/commits/{quote(branch, safe='')}",
-                           "application/vnd.github.sha")
+            sha, resp_etag, not_modified = _request_conditional(
+                f"https://api.github.com/repos/{repository}/commits/{quote(branch, safe='')}",
+                "application/vnd.github.sha",
+                cached_etag,
+            )
         except Exception as exc:
-            sha = None
+            sha, resp_etag, not_modified = None, None, False
             failure = describe_github_failure(exc, authenticated=github_token() is not None)
+        if not_modified and cached_etag and cached_sha and isinstance(hint, dict):
+            hint["notModified"] = True
+            hint["responseEtag"] = resp_etag or cached_etag
+            return cached_sha, False, None
         if _is_full_sha(sha):
+            if isinstance(hint, dict):
+                hint["notModified"] = False
+                hint["responseEtag"] = resp_etag
             return sha, False, None
         if failure is None:
             failure = "api.github.com returned no commit for the branch."
@@ -335,11 +402,49 @@ def _cached_status(cache_file: Path, identity: dict, now: float) -> Optional[dic
     return status if isinstance(ts, (float, int)) and 0 <= now - ts < ttl else None
 
 
-def _write_cache(cache_file: Path, identity: dict, now: float, result: dict) -> None:
+def _cached_branch_validator(
+    cache_file: Path, *, repository: Optional[str], branch: Optional[str], head: Optional[str], channel: str,
+) -> tuple[Optional[dict], Optional[tuple[int, list]]]:
+    """Read a prior branch ETag + optional reusable ``(behind, commits)`` even after TTL expiry or ``force=True``."""
+    if not repository or not branch:
+        return None, None
+    cached = _read_json(cache_file)
+    if not isinstance(cached, dict):
+        return None, None
+    entry = cached.get("etag")
+    if not (isinstance(entry, dict) and entry.get("repository") == repository and entry.get("branch") == branch
+            and _is_full_sha(entry.get("targetSha"))):
+        return None, None
+    etag = _sanitize_etag(entry.get("etag"))
+    if not etag:
+        return None, None
+    hint: dict = {"repository": repository, "branch": branch, "etag": etag, "targetSha": entry["targetSha"]}
+    status = cached.get("status")
+    expected_channel = None if channel == "main" else channel
+    commits = status.get("commits") if isinstance(status, dict) else None
+    valid_commits = isinstance(commits, list) and all(
+        isinstance(row, dict) and isinstance(row.get("sha"), str) for row in commits
+    )
+    if (isinstance(status, dict) and status.get("supported") is True and not status.get("error")
+            and not status.get("held")
+            and status.get("currentSha") == head and status.get("targetSha") == entry["targetSha"]
+            and status.get("branch") == branch and status.get("channel") == expected_channel
+            and isinstance(status.get("behind"), int) and not isinstance(status.get("behind"), bool)
+            and status["behind"] >= 0 and valid_commits):
+        return hint, (status["behind"], commits)
+    return hint, None
+
+
+def _write_cache(
+    cache_file: Path, identity: dict, now: float, result: dict, *, etag_record: Optional[dict] = None,
+) -> None:
     try:
         from utils import atomic_json_write
         cache_file.parent.mkdir(parents=True, exist_ok=True)
-        atomic_json_write(cache_file, {"identity": identity, "ts": now, "status": result})
+        payload: dict = {"identity": identity, "ts": now, "status": result}
+        if etag_record and (not result.get("error") or result.get("error") == "fetch-failed"):
+            payload["etag"] = etag_record
+        atomic_json_write(cache_file, payload)
     except OSError as exc:
         logger.debug("Could not cache source check: %s", exc)
 
@@ -604,31 +709,53 @@ def _behind_count(co: _Checkout, target: str) -> tuple[int, list[dict]]:
 
 
 def _check_branch(result: dict, co: _Checkout, selected_branch: str, *,
-                  heal: Optional[tuple[Path, dict]]) -> None:
+                  heal: Optional[tuple[Path, dict]],
+                  etag_hint: Optional[dict] = None,
+                  reusable_behind: Optional[tuple[int, list]] = None) -> Optional[dict]:
     """Compare the checkout with ``selected_branch``'s remote tip, falling back to main if it was deleted."""
     result["branch"] = selected_branch
     remote = _branch_remote(co, selected_branch)
-    target, missing, failure = _branch_tip(co.repository, selected_branch, co.root, co.git, remote)
-    reason = _unhealable_reason(co, selected_branch) if missing and selected_branch != "main" else None
-    if reason:
-        detail = ("has never been pushed" if reason == "never-pushed"
-                  else "is gone from the remote but has commits that are not in main")
-        result.update(error="branch-local-only", localOnly=True,
-                      message=f"Branch '{selected_branch}' {detail}; keeping it instead of switching to main.")
-        return
-    if missing and selected_branch != "main":
-        result["branch"] = "main"
-        if heal:
-            _heal_deleted_branch(*heal)
-        target, _, failure = _branch_tip(co.repository, "main", co.root, co.git, remote if co.embedded else "origin")
+    active_hint: dict = dict(etag_hint) if etag_hint is not None else {
+        "repository": co.repository, "branch": selected_branch,
+    }
+    token = _ETAG_HINT.set(active_hint)
+    try:
+        target, missing, failure = _branch_tip(co.repository, selected_branch, co.root, co.git, remote)
+        reason = _unhealable_reason(co, selected_branch) if missing and selected_branch != "main" else None
+        if reason:
+            detail = ("has never been pushed" if reason == "never-pushed"
+                      else "is gone from the remote but has commits that are not in main")
+            result.update(error="branch-local-only", localOnly=True,
+                          message=f"Branch '{selected_branch}' {detail}; keeping it instead of switching to main.")
+            return None
+        if missing and selected_branch != "main":
+            result["branch"] = "main"
+            reusable_behind = None
+            if heal:
+                _heal_deleted_branch(*heal)
+            active_hint.clear()
+            active_hint.update(repository=co.repository, branch="main")
+            target, _, failure = _branch_tip(co.repository, "main", co.root, co.git, remote if co.embedded else "origin")
+    finally:
+        _ETAG_HINT.reset(token)
     if target is None:
         result.update(error="fetch-failed",
                       message=f"Could not resolve the remote branch tip: {failure}" if failure
                       else "Could not resolve the remote branch tip.")
-        return
-    behind, commits = _behind_count(co, target)
+        if (etag_hint is not None and etag_hint.get("repository") == co.repository
+                and etag_hint.get("branch") == result["branch"]):
+            return dict(etag_hint)
+        return None
+    if active_hint.get("notModified") and reusable_behind is not None:
+        behind, commits = reusable_behind
+    else:
+        behind, commits = _behind_count(co, target)
     result["commits"] = commits
     result.update(targetSha=target, behind=behind, updateAvailable=behind != 0)
+    resp_etag = _sanitize_etag(active_hint.get("responseEtag"))
+    if co.repository and resp_etag and _is_full_sha(target):
+        return {"repository": co.repository, "branch": result["branch"], "etag": resp_etag, "targetSha": target}
+    return None
 
 
 def check_for_updates(*, install_root: Path | None = None, home: Path | None = None,
@@ -703,12 +830,17 @@ def check_for_updates(*, install_root: Path | None = None, home: Path | None = N
         if source_target is not None and not source_target.commit:
             # The record supplies a default, not permission to leave the user's branch.
             selected_branch = configured_branch or _checked_out_branch(co.current_branch, source_target.branch)
+    etag_record = None
     if "error" not in result and (source_target is None or source_target.branch is not None):
         # Only a Desktop-configured branch the caller did not override is healed.
         heal = branch_config_path and not branch and configured_branch == selected_branch
-        _check_branch(result, co, selected_branch,
-                      heal=(branch_config_path, desktop_config) if heal else None)
-    _write_cache(cache_file, identity, now, result)
+        etag_hint, reusable_behind = _cached_branch_validator(
+            cache_file, repository=co.repository, branch=selected_branch, head=co.head, channel=channel)
+        etag_record = _check_branch(
+            result, co, selected_branch,
+            heal=(branch_config_path, desktop_config) if heal else None,
+            etag_hint=etag_hint, reusable_behind=reusable_behind)
+    _write_cache(cache_file, identity, now, result, **({"etag_record": etag_record} if etag_record else {}))
     if result.get("channel"):
         _hold_refused_release(result, co, home)
     return result
