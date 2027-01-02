@@ -33,6 +33,11 @@ before skipping that child, so a current checkout cannot hide unfinished work.
 event hook with conditional GitHub `ETag` (`304 Not Modified`) probes,
 trailing-edge burst coalescing, cooldown, failed-SHA skipping, and a
 consecutive-failure circuit breaker.
+`update_candidate_preflight.py` implements opt-in staged candidate preflight
+(`--stage-preflight` / `updates.auto.staged_preflight`) before the commit-point
+gateway pause: `git archive` extraction, isolated `pm.operations.build_environment`
+when dependency manifests changed, and a secret-scrubbed disposable-home boot
+probe that never touches live locks, pollers, or `state.db`.
 
 User-facing behaviour (receipts, `--plan`, snapshot modes) is in
 [Updating](../getting-started/updating.md); `hermes_cli/AGENTS.md` carries the short form of the rules.

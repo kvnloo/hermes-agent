@@ -535,6 +535,7 @@ UPDATE_FAILURE_CLASSES = frozenset({
 UPDATE_STOP_CLASSES = frozenset({
     "branch_missing",         # the target branch exists neither locally nor on origin
     "branch_unsupported",     # --branch on the Windows ZIP fallback
+    "candidate_preflight_failed", "candidate_preflight_timeout", "candidate_preflight_unsupported",
     "channel_unresolved",     # the update channel could not be resolved
     "checkout_move_failed",   # git could not move the checkout (ff refused, reset or switch failed)
     "commit_point_refused",   # the commit point could not be armed durably; nothing moved

@@ -161,7 +161,24 @@ def _invoke(context: AutoUpdateContext, argv: list[str], environment: dict, corr
 def run_update(context: AutoUpdateContext, status: dict, args) -> int:
     require_source_install(context)
     correlation = uuid.uuid4().hex
+    from hermes_cli.config_backend import ConfigBackendUnavailable
+    from hermes_cli.update_candidate_preflight import is_posix_host, staged_preflight_enabled
+
     arguments = ["update", "--yes", "--require-backup"]
+    if is_posix_host():
+        try:
+            if staged_preflight_enabled(context.home):
+                arguments.append("--stage-preflight")
+        except (ConfigBackendUnavailable, OSError, RuntimeError, ValueError) as exc:
+            status.update(status="update_failed", error=str(exc), runPending=False,
+                          pendingRunKind=None, pendingTargetSha=None, finishedAt=utc_now(),
+                          outcomeSource="config_error")
+            write_status(context, status)
+            try:
+                append_log(context, "end", result="update_failed", error=str(exc))
+            except (OSError, ValueError):
+                pass
+            return 12
     for option in ("branch", "channel"):
         value = getattr(args, option, None)
         if value:

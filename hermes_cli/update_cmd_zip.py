@@ -650,6 +650,10 @@ def _update_via_zip(args, *, had_desktop_app_before_update: bool = False,
     A supplied commit keeps the archive on the target selected before Git failed.
     """
     from hermes_cli.update_cmd import _m, _complete_source_update, _mark_posix_swap_committed
+    if getattr(args, "stage_preflight", False):
+        print("✗ --stage-preflight requires a POSIX git source checkout (not supported for ZIP updates).")
+        _record_stop("candidate_preflight_unsupported")
+        _m().sys.exit(1)
     # The static archive would silently ignore --branch — the exact silent-divergence bug it exists to
     # prevent. Refuse rather than lie.
     branch = _m()._resolve_update_branch(args)

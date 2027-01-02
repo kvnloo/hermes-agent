@@ -416,7 +416,7 @@ _HANDLERS = {"enable": _enable, "disable": _disable, "migrate": _migrate, "plan"
 def _validate_options(args) -> None:
     unsupported = ("no_backup", "keep_stash", "force", "force_venv", "switch_branch",
                    "set_channel", "no_gateway_restart", "gateway", "check", "plan", "install_id",
-                   "list_venv_holders")
+                   "list_venv_holders", "stage_preflight")
     if any(getattr(args, option, False) for option in unsupported):
         raise ValueError("Auto-update does not accept manual updater override flags")
     if args.auto_subcommand not in {"plan", "run-now"} and (

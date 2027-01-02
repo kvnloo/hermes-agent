@@ -49,6 +49,10 @@ def build_update_parser(subparsers, *, cmd_update: Callable) -> None:
         help="Require complete pre-update backups for every affected profile before changing code; used by auto-update",
     )
     update_parser.add_argument(
+        "--stage-preflight", action="store_true", default=False,
+        help="POSIX source installs: stage and boot-verify the candidate commit off the live checkout before stopping gateways",
+    )
+    update_parser.add_argument(
         "--yes", "-y", action="store_true", default=False,
         help="Run without blocking on prompts: accepts the config-migration and stash-restore prompts, skips the fork-upstream prompt without adding a remote. API-key entry is skipped; run 'hermes config migrate' separately for those.",
     )

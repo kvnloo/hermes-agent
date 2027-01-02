@@ -337,3 +337,40 @@ def hold_channel_release_behind_runtime(git_cmd, target_ref: str, channel: str) 
     print(f"  Hermes stays on {head[:12]} until a newer {channel} release ships. "
           "To follow every commit instead: `hermes update --set-channel main`.")
     return head
+
+
+def require_supported_stage_preflight(args) -> None:
+    """Refuse ``--stage-preflight`` before pausing Windows gateways or running pre-update backups."""
+    from hermes_cli.update_candidate_preflight import is_posix_host
+    from hermes_cli.update_cmd_common import _record_stop
+
+    if getattr(args, "stage_preflight", False) and not is_posix_host():
+        print("✗ --stage-preflight requires a POSIX git source checkout.")
+        _record_stop("candidate_preflight_unsupported")
+        _uc()._m().sys.exit(1)
+
+
+def commit_point_refusal(
+    git_cmd,
+    root: Path,
+    check_ref: str,
+    critical_files,
+    *,
+    preflight_refusal,
+    stage_preflight: bool = False,
+) -> tuple[str | None, str | None]:
+    """Run pre-commit-point refusal checks; return ``(stop_class, message)`` or ``(None, None)``."""
+    if (reason := preflight_refusal(git_cmd, root, check_ref, critical_files)) is not None:
+        return None, reason
+    from hermes_cli.update_downgrade_guard import downgrade_refusal
+    if (reason := downgrade_refusal(git_cmd, root, check_ref)) is not None:
+        return "downgrade_refused", reason
+    from hermes_cli.update_state_compat import state_compat_refusal_for_git_ref, warn_dangling_profiles
+    if refused := state_compat_refusal_for_git_ref(git_cmd, root, check_ref):
+        return refused
+    warn_dangling_profiles()
+    if stage_preflight:
+        from hermes_cli.update_candidate_preflight import candidate_preflight_refusal
+        if refused := candidate_preflight_refusal(git_cmd, root, check_ref):
+            return refused
+    return None, None
