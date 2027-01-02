@@ -46,11 +46,21 @@ def render(spec: SchedulerSpec) -> tuple[bytes, bytes]:
         f"StandardOutput={stdout.replace('%', '%%')}",
         f"StandardError={stderr.replace('%', '%%')}", "",
     ])
-    intervals = calendar_intervals(spec)
+    if spec.interval_seconds is not None:
+        timer_lines = [
+            f"OnActiveSec={spec.interval_seconds}s",
+            f"OnUnitInactiveSec={spec.interval_seconds}s",
+            "AccuracySec=15s",
+        ]
+    else:
+        intervals = calendar_intervals(spec)
+        timer_lines = [
+            *[f"OnCalendar=*-*-* {item['Hour']:02d}:{item['Minute']:02d}:00" for item in intervals],
+            "Persistent=true",
+        ]
     timer = "\n".join([
         "[Unit]", "Description=Run Hermes Agent auto-update", "", "[Timer]",
-        *[f"OnCalendar=*-*-* {item['Hour']:02d}:{item['Minute']:02d}:00" for item in intervals],
-        "Persistent=true", "", "[Install]", "WantedBy=timers.target", "",
+        *timer_lines, "", "[Install]", "WantedBy=timers.target", "",
     ])
     return service.encode("utf-8"), timer.encode("utf-8")
 

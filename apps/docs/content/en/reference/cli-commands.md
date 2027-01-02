@@ -2448,6 +2448,8 @@ hermes update auto status
 hermes update auto plan
 hermes update auto run-now
 hermes update auto enable --time 04:00 --plan-time 21:00
+hermes update auto enable --every 5m        # continuous ETag-conditional watch
+hermes update auto trigger                  # immediate check+apply for webhook/event hooks
 hermes update auto migrate  # once, for matching legacy profile schedules
 hermes update auto disable
 ```
@@ -2479,9 +2481,21 @@ hermes update auto disable
   updater path so unfinished completion/restart work is not silently abandoned.
 - `enable --time HH:MM` uses the host's local clock. Repeat `--plan-time HH:MM`
   for multiple check-only times; none may equal the update time. After sleep or
-  login, a caught-up firing uses the most recent configured daily slot. The
-  schedule follows the install's saved update channel. `--branch` and `--channel`
-  overrides are available only for manual `plan` and `run-now`.
+  login, a caught-up firing uses the most recent configured daily slot.
+- `enable --every DURATION` (e.g. `5m`, `15m`, `1h`; range `1m..24h`, mutually
+  exclusive with `--time` and `--plan-time`) installs an interval LaunchAgent
+  (`StartInterval`) or systemd timer (`OnActiveSec` / `OnUnitInactiveSec`). On GitHub source
+  branches such as `main`, each tick sends a conditional `If-None-Match` request
+  (`304 Not Modified` uses zero GitHub API rate-limit quota), coalesces merge
+  bursts for `updates.auto.settle_minutes` (capped by `max_defer_minutes`),
+  enforces `cooldown_minutes`, skips a commit SHA that already failed until a
+  newer commit lands, and pauses after `max_consecutive_failures` consecutive
+  failures until recovered with `run-now` or re-enabled.
+- `trigger` runs one immediate watch cycle (bypassing `settle_minutes` while
+  keeping cooldown, failed-SHA skip, circuit breaker, and idle gate) for webhook
+  relays or external event hooks, with or without a background timer enabled.
+  All scheduled and triggered runs follow the install's saved update channel;
+  `--branch` and `--channel` overrides apply only to manual `plan` and `run-now`.
 - `migrate` replaces matching legacy profile timers with one installation timer,
   preserving their update and check-only times. It runs from a terminal while the
   old services are idle; an old timer's own firing reports this command and

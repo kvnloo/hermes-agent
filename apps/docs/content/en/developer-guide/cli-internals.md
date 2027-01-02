@@ -29,6 +29,10 @@ explicit choice, and running services are never unloaded for self-migration.
 The wrapper's mutex is separate from the canonical checkout lock, which its
 fresh updater child acquires. A scheduled no-op checks durable recovery evidence
 before skipping that child, so a current checkout cannot hide unfinished work.
+`update_auto_watch.py` powers `--every` interval schedules and the `trigger`
+event hook with conditional GitHub `ETag` (`304 Not Modified`) probes,
+trailing-edge burst coalescing, cooldown, failed-SHA skipping, and a
+consecutive-failure circuit breaker.
 
 User-facing behaviour (receipts, `--plan`, snapshot modes) is in
 [Updating](../getting-started/updating.md); `hermes_cli/AGENTS.md` carries the short form of the rules.

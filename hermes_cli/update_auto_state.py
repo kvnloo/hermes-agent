@@ -65,6 +65,7 @@ def utc_now() -> str:
 def default_status(context: AutoUpdateContext) -> dict:
     return {
         "schema": 3, "enabled": False, "mode": "manual", "schedule": None,
+        "interval": None, "intervalSeconds": None,
         "planSchedule": [], "schedulerIdentity": context.identity,
         "installationRoot": str(context.install), "dataRoot": str(context.home),
         "status": "not_configured", "logPath": str(context.log_path),

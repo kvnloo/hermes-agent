@@ -38,16 +38,20 @@ def _run(args: list[str]):
 
 
 def render(spec: SchedulerSpec) -> bytes:
-    intervals = calendar_intervals(spec)
     log_dir = spec.log_directory or (spec.home / "logs")
-    return plistlib.dumps({
+    payload: dict[str, Any] = {
         "Label": _label(spec), "ProgramArguments": list(spec.command),
-        "StartCalendarInterval": intervals[0] if len(intervals) == 1 else intervals,
         "EnvironmentVariables": {"HERMES_HOME": str(spec.home), "HOME": str(Path.home())},
         "StandardOutPath": str(log_dir / "update-auto.out.log"),
         "StandardErrorPath": str(log_dir / "update-auto.err.log"),
         "RunAtLoad": False,
-    }, sort_keys=True)
+    }
+    if spec.interval_seconds is not None:
+        payload["StartInterval"] = spec.interval_seconds
+    else:
+        intervals = calendar_intervals(spec)
+        payload["StartCalendarInterval"] = intervals[0] if len(intervals) == 1 else intervals
+    return plistlib.dumps(payload, sort_keys=True)
 
 
 def _state(target: str, label: str) -> dict[str, Any]:

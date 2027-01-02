@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from contextlib import nullcontext
 
 from hermes_cli import update_auto_schedule as scheduler
 from hermes_cli.update_auto_run import check_update, command, reconcile_run, require_source_install, run_update
 from hermes_cli.update_auto_idle import idle_wait_minutes, wait_for_idle
 from hermes_cli.update_auto_precheck import recovery_needed, recovery_owed
+from hermes_cli.update_auto_watch import (
+    circuit_breaker_reason, evaluate_watch_gate, probe_watch_target, read_watch_policy,
+    record_watch_outcome, reset_watch_failures,
+)
 from hermes_cli.update_auto_state import (
     AutoUpdateContext, append_log, operation_lock, read_status, utc_now, write_status,
 )
@@ -24,24 +29,37 @@ from hermes_cli.update_auto_migrate import (
 )
 
 
-def _spec(context: AutoUpdateContext, schedule: str, plan_times) -> scheduler.SchedulerSpec:
+def _spec(
+    context: AutoUpdateContext,
+    schedule: str | None,
+    plan_times=(),
+    *,
+    interval_seconds: int | None = None,
+) -> scheduler.SchedulerSpec:
     return scheduler.SchedulerSpec(
         identity=context.identity, command=command(context, ["update", "auto", "run-scheduled",
                                                             "--scheduler-identity", context.identity]),
         home=context.home, schedule=schedule, plan_times=plan_times,
-        log_directory=context.log_path.parent,
+        log_directory=context.log_path.parent, interval_seconds=interval_seconds,
     )
 
 
 def _configured_spec(context: AutoUpdateContext, status: dict) -> scheduler.SchedulerSpec:
-    if status.get("mode") != "scheduled" or not isinstance(status.get("planSchedule"), list):
+    mode = status.get("mode")
+    if mode not in {"scheduled", "watch"} or not isinstance(status.get("planSchedule"), list):
         raise ValueError("Invalid persisted scheduler mode or planSchedule")
     if status.get("status") == "recovery_required":
         raise ValueError("Scheduler recovery is required; inspect the saved recovery receipt")
-    schedule = status.get("schedule")
-    if not isinstance(schedule, str) or not schedule:
-        raise ValueError("Invalid persisted scheduler schedule")
-    spec = _spec(context, schedule, status["planSchedule"])
+    if mode == "watch":
+        interval_seconds = status.get("intervalSeconds")
+        if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, int):
+            raise ValueError("Invalid persisted scheduler intervalSeconds")
+        spec = _spec(context, None, (), interval_seconds=interval_seconds)
+    else:
+        schedule = status.get("schedule")
+        if not isinstance(schedule, str) or not schedule:
+            raise ValueError("Invalid persisted scheduler schedule")
+        spec = _spec(context, schedule, status["planSchedule"])
     actual = scheduler.paths(spec)
     if status.get("schedulerType") != actual["backend"] or status.get("schedulerPath") != str(actual["path"]):
         raise ValueError("Persisted scheduler does not match this installation")
@@ -61,30 +79,58 @@ def _save_scheduler(context: AutoUpdateContext, status: dict, handle, fields: di
         raise
 
 
+def _spec_from_enable_args(context: AutoUpdateContext, args) -> tuple[scheduler.SchedulerSpec, str | None]:
+    every = getattr(args, "every", None)
+    plan_times = getattr(args, "plan_time", ()) or ()
+    if every is not None:
+        if plan_times:
+            raise ValueError("--plan-time cannot be combined with --every")
+        seconds, label = scheduler.validate_interval(every)
+        return _spec(context, None, (), interval_seconds=seconds), label
+    return _spec(context, args.time, plan_times), None
+
+
 def _enable(context: AutoUpdateContext, status: dict, args) -> int:
     from hermes_cli.update_auto_schedule_common import snapshot_file
 
     require_source_install(context)
     if status["enabled"]:
         _configured_spec(context, status)
-    spec = _spec(context, args.time, args.plan_time)
+    spec, interval_label = _spec_from_enable_args(context, args)
+    is_watch = spec.interval_seconds is not None
+    if is_watch:
+        read_watch_policy(context.home)
     legacy = legacy_schedules(context)
     check_legacy_channels(context, legacy)
     if not status["enabled"] and any(snapshot_file(path) is not None for key, path in scheduler.paths(spec).items()
                                      if key in {"path", "service_path"}):
         raise ValueError("An installation scheduler exists without its saved activation; inspect its owning data root before enabling")
+    watch_fields: dict = {"watch": reset_watch_failures(status.get("watch"))} if status.get("watch") else {}
     if legacy:
         replace_legacy_schedulers(context, status, legacy, spec)
     else:
         handle = scheduler.enable(spec)
-        _save_scheduler(context, status, handle, {
-            "enabled": True, "mode": "scheduled", "schedule": spec.schedule,
-            "planSchedule": list(spec.plan_times), "schedulerType": handle.scheduler_type,
-            "schedulerPath": str(handle.path), "error": None,
-        })
-    print(f"Auto-update enabled at {spec.schedule} local time.")
-    if spec.plan_times:
-        print(f"Check-only plan time(s): {', '.join(spec.plan_times)}")
+        fields = {
+            "enabled": True,
+            "mode": "watch" if is_watch else "scheduled",
+            "schedule": spec.schedule,
+            "interval": interval_label,
+            "intervalSeconds": spec.interval_seconds,
+            "planSchedule": list(spec.plan_times),
+            "schedulerType": handle.scheduler_type,
+            "schedulerPath": str(handle.path),
+            "error": None,
+            **watch_fields,
+        }
+        if status.get("status") == "paused_failures":
+            fields["status"] = "not_configured"
+        _save_scheduler(context, status, handle, fields)
+    if is_watch:
+        print(f"Continuous auto-update watch enabled every {interval_label}.")
+    else:
+        print(f"Auto-update enabled at {spec.schedule} local time.")
+        if spec.plan_times:
+            print(f"Check-only plan time(s): {', '.join(spec.plan_times)}")
     print(f"Scheduler: {scheduler.paths(spec)['path']}")
     return 0
 
@@ -100,7 +146,8 @@ def _disable(context: AutoUpdateContext, status: dict, _args) -> int:
         return 0
     handle = scheduler.disable(_configured_spec(context, status))
     _save_scheduler(context, status, handle, {
-        "enabled": False, "mode": "manual", "schedule": None, "planSchedule": [],
+        "enabled": False, "mode": "manual", "schedule": None,
+        "interval": None, "intervalSeconds": None, "planSchedule": [],
         "schedulerType": None, "schedulerPath": None, "error": None,
     })
     print("Auto-update disabled.")
@@ -136,21 +183,159 @@ def _plan(context: AutoUpdateContext, status: dict, args) -> int:
     append_log(context, "plan", result=verdict, targetSha=result.get("targetSha"))
     if result["updateAvailable"]:
         print(f"Hermes update available: {result.get('currentSha')} → {result.get('targetSha')}")
-        print(f"Scheduled time: {status.get('schedule') or 'not configured'}")
+        cadence = (
+            f"every {status['interval']}"
+            if status.get("mode") == "watch" and status.get("interval")
+            else (status.get("schedule") or "not configured")
+        )
+        print(f"Scheduled time: {cadence}")
         print("Advisory check only; the updater resolves the selected channel again when it runs.")
     else:
         print("Hermes is up to date.")
     return 0
 
 
-def _run(context: AutoUpdateContext, status: dict, args) -> int:
+def _run(
+    context: AutoUpdateContext,
+    status: dict,
+    args,
+    *,
+    manual: bool = True,
+    run_kind: str | None = None,
+    target_sha: str | None = None,
+) -> int:
+    kind = run_kind if run_kind is not None else ("manual" if manual else "scheduled")
+    status["pendingRunKind"] = kind
+    status["pendingTargetSha"] = target_sha
     code = run_update(context, status, args)
+    if manual and status.get("status") in {"success", "up_to_date"} and status.get("watch"):
+        status["watch"] = reset_watch_failures(status.get("watch"))
+        write_status(context, status)
     print(f"Auto-update: {status['status']}. Log: {context.log_path}")
     if status.get("receiptPath"):
         print(f"Receipt: {status['receiptPath']}")
     if status.get("error"):
         print(status["error"], file=sys.stderr)
     return code
+
+
+def _watch_probe(context: AutoUpdateContext, status: dict):
+    try:
+        return probe_watch_target(context, status.get("watch"))
+    except (OSError, ValueError, RuntimeError) as exc:
+        status.update(status="check_failed", lastRunAt=utc_now(), error=str(exc), outcomeSource="availability_check")
+        write_status(context, status)
+        append_log(context, "check", result="check_failed", error=str(exc))
+        raise
+
+
+def _run_and_record_watch(
+    context: AutoUpdateContext,
+    status: dict,
+    args,
+    *,
+    target_sha: str | None,
+    policy,
+    owed_recovery: bool = False,
+) -> int:
+    kind = "watch_owed" if owed_recovery else "watch"
+    code = _run(context, status, args, manual=False, run_kind=kind, target_sha=target_sha)
+    verdict = str(status.get("status") or "")
+    updated_watch, tripped = record_watch_outcome(
+        status.get("watch"), target_sha, verdict, policy, now_ts=time.time(), owed_recovery=owed_recovery,
+    )
+    status["watch"] = updated_watch
+    status["watchOutcomeRecorded"] = bool(status.get("runPending"))
+    if tripped:
+        prev_error = status.get("error")
+        paused = updated_watch["pausedReason"]
+        status["status"] = "paused_failures"
+        status["error"] = f"{paused} (last error: {prev_error})" if prev_error and prev_error != paused else paused
+        append_log(context, "circuit_breaker", result="paused_failures",
+                   consecutiveFailures=updated_watch["consecutiveFailures"], failedSha=updated_watch["failedSha"])
+        print(paused, file=sys.stderr)
+    write_status(context, status)
+    return code
+
+
+def _persist_watch_hold(
+    context: AutoUpdateContext,
+    status: dict,
+    *,
+    action: str,
+    reason: str,
+    check_dict: dict | None,
+    current_sha: str | None,
+    target_sha: str | None,
+    not_modified: bool,
+    remaining_s: float,
+) -> int:
+    checked_at = utc_now()
+    updates: dict = {
+        "status": action,
+        "lastRunAt": checked_at,
+        "finishedAt": checked_at,
+        "outcomeSource": "watch_gate" if action != "up_to_date" else "availability_check",
+    }
+    if check_dict is not None:
+        updates["lastCheck"] = check_dict
+    if action in {"paused_failures", "skipped_failed_sha"}:
+        # Preserve prior failure receipt/error diagnostics so the user can inspect what failed.
+        if action == "paused_failures" and not status.get("error"):
+            updates["error"] = reason
+    else:
+        updates.update(error=None, runPending=False, correlationId=None,
+                       receiptPath=None, terminalReceipt=None, exitCode=0)
+    status.update(updates)
+    write_status(context, status)
+    append_log(context, "watch", result=action, currentSha=current_sha,
+               targetSha=target_sha, notModified=not_modified, remainingS=round(remaining_s, 1))
+    print(reason)
+    return 0
+
+
+def _run_watch_cycle(context: AutoUpdateContext, status: dict, args, *, bypass_settle: bool) -> int:
+    policy = read_watch_policy(context.home)
+    raw_watch = status.get("watch")
+    watch_state: dict = raw_watch if isinstance(raw_watch, dict) else {}
+    if recovery_owed(context) and not watch_state.get("owedRecoveryPaused"):
+        return _run_and_record_watch(context, status, args, target_sha=None, policy=policy, owed_recovery=True)
+    paused = circuit_breaker_reason(watch_state, policy)
+    if paused is not None:
+        status["watch"] = {**watch_state, "pausedReason": paused}
+        return _persist_watch_hold(
+            context, status, action="paused_failures", reason=paused, check_dict=None,
+            current_sha=None, target_sha=watch_state.get("targetSha"), not_modified=False, remaining_s=0.0,
+        )
+    probe = _watch_probe(context, status)
+    rec_pending = (not probe.update_available) and recovery_needed(context, probe.current_sha)
+    decision = evaluate_watch_gate(
+        status.get("watch"), probe, policy, now_ts=time.time(),
+        bypass_settle=bypass_settle, recovery_pending=rec_pending,
+    )
+    check_dict = probe.as_check_dict()
+    status["watch"] = decision.watch_state
+    if decision.action != "apply":
+        return _persist_watch_hold(
+            context, status, action=decision.action, reason=decision.reason, check_dict=check_dict,
+            current_sha=probe.current_sha, target_sha=probe.target_sha,
+            not_modified=probe.not_modified, remaining_s=decision.remaining_s,
+        )
+    write_status(context, status)
+    if _deferred_busy(context, status, check_dict):
+        return 0
+    effective_sha = probe.target_sha if probe.update_available else probe.current_sha
+    return _run_and_record_watch(context, status, args, target_sha=effective_sha, policy=policy)
+
+
+def _trigger(context: AutoUpdateContext, status: dict, _args) -> int:
+    from types import SimpleNamespace
+
+    if legacy_schedules(context):
+        raise ValueError("Legacy profile schedules still exist; run hermes update auto migrate before triggering")
+    if status.get("status") == "running":
+        raise ValueError("An earlier auto-update has no recorded terminal result; inspect its receipt before running again")
+    return _run_watch_cycle(context, status, SimpleNamespace(branch=None, channel=None), bypass_settle=True)
 
 
 def _scheduled(context: AutoUpdateContext, status: dict, args) -> int:
@@ -168,6 +353,9 @@ def _scheduled(context: AutoUpdateContext, status: dict, args) -> int:
     from types import SimpleNamespace
 
     selected = SimpleNamespace(branch=None, channel=None)
+    if getattr(spec, "interval_seconds", None) is not None:
+        return _run_watch_cycle(context, status, selected, bypass_settle=False)
+    assert spec.schedule is not None
     action = scheduler.scheduled_action(spec.schedule, spec.plan_times)
     if action == "plan":
         return _plan(context, status, selected)
@@ -222,7 +410,7 @@ def _scheduled_check(context: AutoUpdateContext, status: dict, args) -> dict:
 
 
 _HANDLERS = {"enable": _enable, "disable": _disable, "migrate": _migrate, "plan": _plan,
-             "run-now": _run, "run-scheduled": _scheduled}
+             "run-now": _run, "trigger": _trigger, "run-scheduled": _scheduled}
 
 
 def _validate_options(args) -> None:
@@ -248,7 +436,7 @@ def cmd_update_auto(args) -> None:
                 status.update(legacySchedules=legacy_summary(legacy), migrationRequired=True)
             print(json.dumps(status, indent=2, ensure_ascii=False))
             return
-        if args.auto_subcommand in {"enable", "migrate", "plan", "run-now"}:
+        if args.auto_subcommand in {"enable", "migrate", "plan", "run-now", "trigger"}:
             from hermes_cli.update_installation_owner import ensure_installation_home
 
             require_source_install(context)

@@ -129,6 +129,8 @@ def migration_times(schedules: list[LegacySchedule]) -> tuple[str, list[str]]:
         raise ValueError(f"Conflicting legacy auto-update schedules: {choices}. "
                          "Choose one installation schedule with hermes update auto enable --time HH:MM [--plan-time HH:MM].")
     time, plans = settings.pop()
+    if not isinstance(time, str):
+        raise ValueError("Legacy auto-update schedule is missing a valid HH:MM time")
     return time, list(plans)
 
 
@@ -203,12 +205,22 @@ def _replace_locked(context, status, schedules, spec) -> None:
             atomic_json_write(item.path, {**item.status, "enabled": False, "mode": "manual",
                                          "status": "migrated", "migratedTo": str(context.status_path)},
                               indent=2, mode=0o600, fsync_dir=True)
-        fields = {"enabled": False, "mode": "manual", "schedule": None, "planSchedule": [],
-                  "schedulerType": None, "schedulerPath": None}
+        from hermes_cli.update_auto_schedule_common import format_interval
+
+        fields = {"enabled": False, "mode": "manual", "schedule": None, "interval": None,
+                  "intervalSeconds": None, "planSchedule": [], "schedulerType": None, "schedulerPath": None}
         if spec is not None:
-            fields.update(enabled=True, mode="scheduled", schedule=spec.schedule,
-                          planSchedule=list(spec.plan_times), schedulerType=handles[-1].scheduler_type,
-                          schedulerPath=str(handles[-1].path))
+            from hermes_cli.update_auto_watch import reset_watch_failures
+
+            is_watch = spec.interval_seconds is not None
+            fields.update(
+                enabled=True, mode="watch" if is_watch else "scheduled", schedule=spec.schedule,
+                interval=format_interval(spec.interval_seconds) if is_watch and spec.interval_seconds is not None else None,
+                intervalSeconds=spec.interval_seconds, planSchedule=list(spec.plan_times),
+                schedulerType=handles[-1].scheduler_type, schedulerPath=str(handles[-1].path),
+            )
+            if status.get("watch"):
+                fields["watch"] = reset_watch_failures(status.get("watch"))
         migration["finishedAt"] = utc_now()
         status.update(fields, status="migrated", migration=migration, error=None)
         write_status(context, status)

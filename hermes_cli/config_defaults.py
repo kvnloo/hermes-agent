@@ -2280,8 +2280,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Refresh an installed cua-driver during `hermes update` (best-effort, macOS only). Turn off
         # e.g. on non-admin accounts where /Applications isn't writable.
         "refresh_cua_driver": True,
-        # Opt-in `hermes update auto` slots wait this long for idle gateways, else skip (0 = no gate).
-        "auto": {"idle_wait_minutes": 30},
+        # Opt-in `hermes update auto` gate, coalescing, cooldown, and failure-pause defaults (0 disables each).
+        "auto": {"idle_wait_minutes": 30, "settle_minutes": 5, "cooldown_minutes": 30, "max_defer_minutes": 120, "max_consecutive_failures": 2},
     },
     # LSP diagnostics (pyright, gopls, rust-analyzer...) in the post-write lint check of
     # write_file/patch. Runs only when the cwd or edited file is inside a git worktree; otherwise

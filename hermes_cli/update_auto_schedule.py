@@ -22,9 +22,10 @@ class SchedulerSpec:
     identity: str
     command: Sequence[str]
     home: Path
-    schedule: str
+    schedule: str | None = None
     plan_times: Sequence[str] = ()
     log_directory: Path | None = None
+    interval_seconds: int | None = None
 
     def __post_init__(self) -> None:
         from hermes_cli.update_auto_schedule_common import validate_spec
@@ -66,6 +67,12 @@ def validate_time(value: str) -> str:
     from hermes_cli.update_auto_schedule_common import parse_time
 
     return parse_time(value)[2]
+
+
+def validate_interval(value: str) -> tuple[int, str]:
+    from hermes_cli.update_auto_schedule_common import parse_interval
+
+    return parse_interval(value)
 
 
 def scheduled_action(

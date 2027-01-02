@@ -90,6 +90,39 @@ def receipt_result(receipt: dict, returncode: int) -> tuple[str, int]:
     return "update_failed", returncode if returncode > 0 else 12
 
 
+def _apply_reconciled_watch(context: AutoUpdateContext, status: dict, receipt: dict, verdict: str, code: int) -> None:
+    import time
+    from hermes_cli.update_auto_watch import read_watch_policy, record_watch_outcome, reset_watch_failures
+
+    kind = status.get("pendingRunKind")
+    if kind == "manual":
+        if verdict in {"success", "up_to_date"} and status.get("watch"):
+            status["watch"] = reset_watch_failures(status.get("watch"))
+        return
+    if kind not in {"watch", "watch_owed"}:
+        return
+    already_counted = status.get("watchOutcomeRecorded") is True
+    watch_state = status.get("watch")
+    if verdict in {"success", "up_to_date"}:
+        policy = read_watch_policy(context.home)
+        updated, _ = record_watch_outcome(watch_state, None, verdict, policy, now_ts=time.time())
+        status["watch"] = updated
+        return
+    if already_counted:
+        return
+    target_sha = status.get("pendingTargetSha") or (receipt.get("post_update") or {}).get("sha")
+    policy = read_watch_policy(context.home)
+    updated, tripped = record_watch_outcome(
+        watch_state, target_sha, verdict, policy, now_ts=time.time(), owed_recovery=(kind == "watch_owed"),
+    )
+    status["watch"] = updated
+    if tripped:
+        stop_reason = receipt.get("stop_reason") if code else None
+        paused = updated["pausedReason"]
+        status["status"] = "paused_failures"
+        status["error"] = f"{paused} (last error: {stop_reason})" if stop_reason else paused
+
+
 def reconcile_run(context: AutoUpdateContext, status: dict) -> bool:
     """Settle a parent interrupted after the updater finished; never guess from latest.json."""
     if not status.get("runPending") and status.get("status") != "running":
@@ -103,10 +136,13 @@ def reconcile_run(context: AutoUpdateContext, status: dict) -> bool:
     if not isinstance(exit_code, int):
         exit_code = receipt.get("exit_code")
     exit_code = exit_code if isinstance(exit_code, int) else 0
-    verdict, _code = receipt_result(receipt, exit_code)
+    verdict, code = receipt_result(receipt, exit_code)
     status.update(status=verdict, terminalReceipt=receipt, receiptPath=str(path),
-                  runPending=False, finishedAt=receipt["finished_at"], exitCode=exit_code, error=None,
+                  runPending=False, finishedAt=receipt["finished_at"], exitCode=exit_code,
+                  error=receipt.get("stop_reason") if code else None,
                   outcomeSource="updater_receipt")
+    _apply_reconciled_watch(context, status, receipt, verdict, code)
+    status.update(pendingRunKind=None, pendingTargetSha=None, watchOutcomeRecorded=False)
     write_status(context, status)
     return False
 
@@ -137,13 +173,16 @@ def run_update(context: AutoUpdateContext, status: dict, args) -> int:
     environment = build_subprocess_env(scrub_secrets=False, inherit_profile_home=False, extra={
         "HERMES_HOME": str(context.home), "HERMES_UPDATE_CORRELATION_ID": correlation})
     status.update(status="running", lastRunAt=utc_now(), correlationId=correlation, runPending=True,
+                  pendingRunKind=status.get("pendingRunKind") or "manual",
+                  pendingTargetSha=status.get("pendingTargetSha"), watchOutcomeRecorded=False,
                   error=None, receiptPath=None, terminalReceipt=None, exitCode=None, finishedAt=None,
                   outcomeSource="updater")
     write_status(context, status)
     try:
         returncode = _invoke(context, argv, environment, correlation)
     except (OSError, ValueError) as exc:
-        status.update(status="update_failed", error=str(exc), runPending=False, finishedAt=utc_now(),
+        status.update(status="update_failed", error=str(exc), runPending=False,
+                      pendingRunKind=None, pendingTargetSha=None, finishedAt=utc_now(),
                       outcomeSource="launch_failure")
         write_status(context, status)
         return 12
@@ -156,6 +195,7 @@ def run_update(context: AutoUpdateContext, status: dict, args) -> int:
         receipt_path, receipt = found
         verdict, code = receipt_result(receipt, returncode)
         status.update(status=verdict, terminalReceipt=receipt, receiptPath=str(receipt_path), runPending=False,
+                      pendingRunKind=None, pendingTargetSha=None,
                       error=receipt.get("stop_reason") if code else None, outcomeSource="updater_receipt")
     status.update(finishedAt=utc_now(), exitCode=returncode)
     write_status(context, status)

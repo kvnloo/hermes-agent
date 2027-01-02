@@ -16,7 +16,10 @@ from hermes_platform.host.facts import os_family
 from hermes_platform.resolver import locate_command
 
 COMMAND_TIMEOUT = 30
+MIN_INTERVAL_SECONDS = 60
+MAX_INTERVAL_SECONDS = 24 * 3600
 FileSnapshot = tuple[bytes, int] | None
+_INTERVAL_UNITS = {"s": 1, "m": 60, "h": 3600}
 
 
 def parse_time(value: str) -> tuple[int, int, str]:
@@ -26,6 +29,26 @@ def parse_time(value: str) -> tuple[int, int, str]:
     if hour > 23 or minute > 59:
         raise ValueError("time must be a valid 24-hour HH:MM value")
     return hour, minute, value
+
+
+def format_interval(seconds: int) -> str:
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not (MIN_INTERVAL_SECONDS <= seconds <= MAX_INTERVAL_SECONDS):
+        raise ValueError(f"interval must be between {MIN_INTERVAL_SECONDS}s (1m) and {MAX_INTERVAL_SECONDS}s (24h)")
+    if seconds % 3600 == 0:
+        return f"{seconds // 3600}h"
+    if seconds % 60 == 0:
+        return f"{seconds // 60}m"
+    return f"{seconds}s"
+
+
+def parse_interval(value: str) -> tuple[int, str]:
+    if not isinstance(value, str):
+        raise ValueError("interval must use <N>s, <N>m, or <N>h format, for example 5m or 1h")
+    match = re.fullmatch(r"([1-9][0-9]*)([smh])", value)
+    if not match:
+        raise ValueError("interval must use <N>s, <N>m, or <N>h format, for example 5m or 1h")
+    seconds = int(match.group(1)) * _INTERVAL_UNITS[match.group(2)]
+    return seconds, format_interval(seconds)
 
 
 def validate_spec(spec) -> None:
@@ -47,6 +70,17 @@ def validate_spec(spec) -> None:
     if not log_directory.is_absolute() or any(ord(char) < 32 for char in str(log_directory)):
         raise ValueError("scheduler log directory must be an absolute path without control characters")
     object.__setattr__(spec, "log_directory", log_directory)
+    has_schedule = spec.schedule is not None
+    has_interval = spec.interval_seconds is not None
+    if has_schedule == has_interval:
+        raise ValueError("scheduler must specify either a daily HH:MM schedule or an interval_seconds cadence")
+    if has_interval:
+        if spec.plan_times:
+            raise ValueError("plan times cannot be combined with an interval schedule")
+        format_interval(spec.interval_seconds)
+        object.__setattr__(spec, "schedule", None)
+        object.__setattr__(spec, "plan_times", ())
+        return
     object.__setattr__(spec, "schedule", parse_time(spec.schedule)[2])
     plan_times = tuple(dict.fromkeys(parse_time(t)[2] for t in spec.plan_times))
     if spec.schedule in plan_times:
