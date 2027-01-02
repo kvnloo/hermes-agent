@@ -47,9 +47,28 @@ _CONTENT_CLAUSES = frozenset({
 # Nothing was committed (main's busy-queue cap); /retry answers it before rewriting (#139257).
 QUEUE_FULL_REPLY = ('⏳ Too many messages are already waiting in this conversation; '
                     'send this again after the current reply.')
+# Nothing was committed: the shared disk gate refused new work before spending a model call.
+DISK_FULL_REPLY = ('⚠️ The Hermes host is critically low on disk space, so this message was not saved or '
+                   'answered. Ask the operator to free disk space (`hermes worktree prune --emergency`), '
+                   'then send it again.')
 # Nothing new was committed: the message id is already admitted with other content.
 ALREADY_ADMITTED_REPLY = ('⚠️ Hermes already received a different message under this message id, so this '
                           'version was not saved. Send it again as a new message to continue.')
+
+
+def require_storage_headroom(authority):
+    """Refuse NEW input before commit while the shared disk gate reads critical.
+
+    ``storage_unavailable`` is an owner-state refusal, so a resend admits once space is freed.
+    """
+    from pathlib import Path
+    from storage_space import disk_admission_refusal
+
+    owner = Path(str(authority.profile_id))
+    home = owner if owner.is_absolute() and owner.is_dir() else None
+    detail = disk_admission_refusal(home=home)
+    if detail is not None:
+        raise AuthorityRefusal('storage_unavailable', field='disk', detail=detail)
 
 
 async def admit_message(authority, event):
@@ -84,6 +103,9 @@ async def admit_message(authority, event):
             logger.warning('Native message %s refused: its id is already admitted with other content',
                            getattr(event, 'message_id', None))
             return ALREADY_ADMITTED_REPLY
+        if exc.reason == 'storage_unavailable' and exc.field == 'disk':
+            logger.warning('Native message refused before commit: %s', exc.detail)
+            return DISK_FULL_REPLY
         if exc.reason != 'queue_full':
             raise
         # Nothing was committed (main's busy-queue cap): say so instead of a generic turn error.

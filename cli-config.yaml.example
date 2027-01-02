@@ -48,10 +48,19 @@ database:
 # disk_reserve_mb is the size of the file Hermes keeps in its root directory and
 # deletes when the disk fills, so it can still start and clean up. 0, false, or
 # null = no reserve. Default: 16.
+#
+# disk_critical_free_mb and disk_critical_used_percent configure the shared
+# pre-work disk admission gate (checked before admitting turns, firing cron jobs,
+# or spawning Kanban workers across HERMES_HOME and the temp root). Default:
+# refuse below 256 MB free (or >= 95% used with < 1024 MB free). Set
+# disk_critical_used_percent (1-100) for a strict used-percent ceiling, or set
+# both to 0 / false / null to disable the gate.
 runtime:
   nofile_soft_limit: 4096
   malloc_arena_max: 4
   disk_reserve_mb: 16
+  disk_critical_free_mb: 256
+  disk_critical_used_percent: null
 
 # =============================================================================
 # Attachments

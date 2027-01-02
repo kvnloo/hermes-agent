@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_NOFILE_SOFT_LIMIT = int(DEFAULT_CONFIG["runtime"]["nofile_soft_limit"])
 DEFAULT_MALLOC_ARENA_MAX = int(DEFAULT_CONFIG["runtime"]["malloc_arena_max"])
+DEFAULT_DISK_CRITICAL_FREE_MB = int(DEFAULT_CONFIG["runtime"]["disk_critical_free_mb"])
 _M_ARENA_MAX = -8  # glibc <malloc.h> mallopt parameter
 _MISSING = object()
 
@@ -64,6 +65,46 @@ def configured_disk_reserve_mb() -> int:
 
     config = load_user_config_effective(get_default_hermes_root() / "config.yaml")
     return _runtime_int(config, "disk_reserve_mb", DEFAULT_CONFIG["runtime"]["disk_reserve_mb"]) or 0
+
+
+def configured_disk_admission_thresholds(
+    config: Mapping[str, Any] | None = None,
+    *,
+    home: os.PathLike | str | None = None,
+) -> tuple[int | None, float | None]:
+    """``(free_mb_floor, max_used_percent)`` for the shared pre-work disk admission gate.
+
+    Missing keys keep safe defaults ``(256, None)``. Explicit ``0``/``false``/``null`` disables
+    each threshold; disabling both disables the gate.
+    """
+    if config is None:
+        from pathlib import Path
+        from hermes_cli.config_effective import load_user_config_effective
+        from hermes_constants import get_hermes_home
+
+        target_home = Path(home) if home is not None else get_hermes_home()
+        config = load_user_config_effective(target_home / "config.yaml")
+    if not isinstance(config, Mapping):
+        return DEFAULT_DISK_CRITICAL_FREE_MB, None
+    runtime = config.get("runtime", _MISSING)
+    if runtime is _MISSING or not isinstance(runtime, Mapping):
+        return DEFAULT_DISK_CRITICAL_FREE_MB, None
+    from hermes_cli.config_schema import RuntimeSection
+
+    parsed = RuntimeSection.parse(runtime)
+    free_mb = (
+        parsed.disk_critical_free_mb
+        if isinstance(parsed.disk_critical_free_mb, int) and parsed.disk_critical_free_mb > 0
+        else None
+    )
+    used_pct = (
+        float(parsed.disk_critical_used_percent)
+        if isinstance(parsed.disk_critical_used_percent, (int, float))
+        and not isinstance(parsed.disk_critical_used_percent, bool)
+        and parsed.disk_critical_used_percent > 0
+        else None
+    )
+    return free_mb, used_pct
 
 
 def apply_nofile_soft_limit(config: Mapping[str, Any] | None = None) -> bool:
@@ -191,5 +232,6 @@ def server_process_argv(argv: list[str]) -> bool:
 
 
 __all__ = [
-    "DEFAULT_MALLOC_ARENA_MAX", "DEFAULT_NOFILE_SOFT_LIMIT", "apply_malloc_arena_max",
-    "apply_nofile_soft_limit", "configured_nofile_soft_limit", "glibc_malloc", "server_process_argv"]
+    "DEFAULT_DISK_CRITICAL_FREE_MB", "DEFAULT_MALLOC_ARENA_MAX", "DEFAULT_NOFILE_SOFT_LIMIT",
+    "apply_malloc_arena_max", "apply_nofile_soft_limit", "configured_disk_admission_thresholds",
+    "configured_nofile_soft_limit", "glibc_malloc", "server_process_argv"]

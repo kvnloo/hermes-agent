@@ -142,7 +142,17 @@ gateway keeps a small file of real data, `.disk_reserve`, in the Hermes root dir
 ```yaml
 runtime:
   disk_reserve_mb: 16
+  disk_critical_free_mb: 256
+  disk_critical_used_percent: null
 ```
+
+Before admitting a new turn, dispatching a due cron job, or spawning a Kanban worker, Hermes
+also checks free space on the volumes holding `HERMES_HOME` and the temp directory. By default
+(`runtime.disk_critical_free_mb: 256`), new work is refused when free space drops below 256 MB
+(or at `>= 95%` used with under 1024 MB free) so Hermes does not spend model calls whose output
+cannot be saved. Set `runtime.disk_critical_used_percent` to a number from `1` to `100` to
+enforce a strict used-percent ceiling regardless of disk size, or set both keys to `0`, `false`,
+or `null` to disable the gate. Unreadable mounts fail open.
 
 When a command starts, a session write fails or the gateway's housekeeping runs and finds the
 disk full, Hermes deletes that file, says so, and carries on in the room it gave back. That is

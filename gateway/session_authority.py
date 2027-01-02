@@ -8,15 +8,16 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import sqlite3
+import threading
+import time
+import uuid
 from contextvars import ContextVar, copy_context
 from dataclasses import asdict, dataclass, field
 from functools import partial
 from itertools import count
-import sqlite3
-import threading
-import time
 from types import SimpleNamespace
-import uuid
+from gateway.session_ingress import require_storage_headroom
 
 from gateway.session_contract import (
     CANONICAL_GATEWAY_PROTOCOL, SUBSCRIPTION_REQUIRED, AdmissionReceipt, PendingAdmission, SessionActor, SessionHandle,
@@ -336,9 +337,7 @@ class SessionAuthority:
         touch_restored(self, ref.session_id)  # a rename or a read brought a retired one back
 
     def _require_admission_open(self, *, queue_only=False):
-        """``queue_only``: the caller only COMMITS a queued row (never claims or runs it). A restart's
-        after-turn wait accepts those (#139041): the row is durable FIFO input the next owner runs
-        exactly once, while this owner's claim path stays refused."""
+        """``queue_only``: commits queued FIFO input only (allowed during restart after-turn wait, #139041)."""
         if self.retiring:
             raise AuthorityRefusal('runtime_draining')
         if self.runner._draining:
@@ -347,10 +346,7 @@ class SessionAuthority:
                 raise AuthorityRefusal('runtime_draining')
 
     def gate_refusal(self, check=None, *, queue_only=False):
-        """The admission gate as the ``gate`` an admission or claim verb takes, decided when this is called
-        (callers call it in the write's own thread right before the verb): the refusal
-        ``_require_admission_open`` (then *check*, a route fence) raises now, else None. A drain that
-        begins after this returns does not refuse the write."""
+        """Admission gate called right before a write: returns the current refusal, else None."""
         try:
             self._require_admission_open(queue_only=queue_only)
             if check is not None:
@@ -874,6 +870,7 @@ class SessionAuthority:
         import json
         from gateway.session_envelope import prepare_native, restore_native_source
         self._require_admission_open()
+        await asyncio.to_thread(require_storage_headroom, self)
         payload = await prepare_native(self.runner, event)
         if after_prepare is not None:
             after_prepare(self.runner, event)
@@ -1087,6 +1084,8 @@ class SessionAuthority:
     async def _submit(self, actor, request, *, stops, queue_only=False, _kanban_card=None, replaces=None, supersedes=None,
                       api_target=None, hosted=None, resumes_hold=False, _trace=None):
         self._require_admission_open(queue_only=queue_only)
+        if not queue_only:
+            await asyncio.to_thread(require_storage_headroom, self)
         if (request.intent != 'queue' or not {'text'} <= set(request.payload) <= {
                 'text', 'attachments', 'finite', 'unattended', 'hermes_launched', 'surface', 'voice_context', 'interrupted',
                 'voice_turn', 'voice_aside', 'hud_origin', 'display_kind', 'title_preview', 'reply_to', 'turn_author', 'api_text', 'goal_resume', 'model_override',

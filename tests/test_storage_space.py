@@ -143,3 +143,120 @@ def test_the_reserve_stays_with_its_root_out_of_backups_and_clones(tmp_path, mon
         assert not [name for name in archive.namelist() if name.endswith(".disk_reserve")]
     clone = create_profile("coder", clone_all=True, no_alias=True)
     assert (clone / "config.yaml").exists() and not (clone / ".disk_reserve").exists()
+
+
+@pytest.mark.real_disk_guard
+class TestDiskAdmissionGate:
+    """Shared pre-work disk-critical admission gate (#158790, #176805, #161296)."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_gate(self):
+        storage_space.reset_admission_cache()
+        yield
+        storage_space.reset_admission_cache()
+
+    @staticmethod
+    def _fake_volumes(monkeypatch, table):
+        calls = []
+
+        def sample(path):
+            calls.append(str(path))
+            return table[str(path)]
+
+        monkeypatch.setattr(storage_space, "_volume_sample", sample)
+        return calls
+
+    def test_default_critical_tiers_and_large_volume_headroom(self, reserve, monkeypatch):
+        gb = 1024
+        # 425 MiB free on 460 GiB (>= 95% used AND < 1024 MiB headroom) -> critical.
+        self._fake_volumes(monkeypatch, {"/vol/hermes": (1, 425, 460 * gb)})
+        verdict = storage_space.storage_pressure(["/vol/hermes"], now=0.0)
+        assert verdict["pressure"] == "critical"
+        refusal = storage_space.disk_admission_refusal(["/vol/hermes"], now=0.0)
+        assert refusal is not None and "425 MB free" in refusal and "worktree prune --emergency" in refusal
+
+        # 20 GiB free on 460 GiB (95.7% used, ample headroom) -> ok under safe default.
+        storage_space.reset_admission_cache()
+        self._fake_volumes(monkeypatch, {"/vol/hermes": (1, 20 * gb, 460 * gb)})
+        assert storage_space.storage_pressure(["/vol/hermes"], now=0.0)["pressure"] == "ok"
+        assert storage_space.disk_admission_refusal(["/vol/hermes"], now=0.0) is None
+
+    def test_configurable_mb_and_percent_floors_and_disable(self, reserve, monkeypatch):
+        gb = 1024
+        home = reserve.parent
+        self._fake_volumes(monkeypatch, {str(home): (1, 1500, 100 * gb)})
+
+        # Default (256 MB floor) admits 1500 MB free.
+        assert storage_space.disk_admission_refusal([home], home=home, now=0.0) is None
+
+        # Raising MB floor to 2048 fails closed immediately (mtime-invalidated config cache).
+        (home / "config.yaml").write_text("runtime:\n  disk_critical_free_mb: 2048\n", encoding="utf-8")
+        refusal = storage_space.disk_admission_refusal([home], home=home, now=1.0)
+        assert refusal is not None and "below 2048 MB floor" in refusal
+
+        # Explicit percent limit (90%) triggers at 98.5% used even when MB floor is disabled.
+        (home / "config.yaml").write_text(
+            "runtime:\n  disk_critical_free_mb: 0\n  disk_critical_used_percent: 90\n",
+            encoding="utf-8",
+        )
+        refusal = storage_space.disk_admission_refusal([home], home=home, now=2.0)
+        assert refusal is not None and "90% limit" in refusal
+
+        # Disabling both thresholds admits cleanly.
+        (home / "config.yaml").write_text(
+            "runtime:\n  disk_critical_free_mb: false\n  disk_critical_used_percent: null\n",
+            encoding="utf-8",
+        )
+        assert storage_space.disk_admission_refusal([home], home=home, now=3.0) is None
+
+    def test_worst_volume_wins_dedups_by_device_and_fails_open_when_unreadable(self, reserve, monkeypatch):
+        gb = 1024
+        self._fake_volumes(
+            monkeypatch,
+            {
+                "/vol/home": (1, 50 * gb, 460 * gb),
+                "/vol/home2": (1, 50 * gb, 460 * gb),
+                "/vol/scratch": (2, 100, 20 * gb),
+            },
+        )
+        verdict = storage_space.storage_pressure(["/vol/home", "/vol/home2", "/vol/scratch"], now=0.0)
+        assert verdict["pressure"] == "critical" and verdict["path"] == "/vol/scratch"
+
+        storage_space.reset_admission_cache()
+        self._fake_volumes(monkeypatch, {"/vol/broken": None})
+        assert storage_space.storage_pressure(["/vol/broken"], now=0.0)["pressure"] == "unknown"
+        assert storage_space.disk_admission_refusal(["/vol/broken"], now=0.0) is None
+
+    def test_sample_cache_and_single_transition_logs(self, reserve, monkeypatch, caplog):
+        gb = 1024
+        table = {"/vol/home": (1, 100, 460 * gb)}
+        calls = self._fake_volumes(monkeypatch, table)
+        caplog.set_level("INFO", logger="storage_space")
+
+        storage_space.storage_pressure(["/vol/home"], now=100.0)
+        storage_space.storage_pressure(["/vol/home"], now=102.0)
+        assert len(calls) == 1
+
+        for tick in range(1, 4):
+            storage_space.storage_pressure(["/vol/home"], now=100.0 + tick * 10.0)
+        table["/vol/home"] = (1, 30 * gb, 460 * gb)
+        storage_space.storage_pressure(["/vol/home"], now=200.0)
+
+        messages = [r.getMessage() for r in caplog.records if r.name == "storage_space"]
+        assert sum("deferred" in m for m in messages) == 1, messages
+        assert sum("recovered" in m for m in messages) == 1, messages
+
+    def test_critical_gate_does_not_disturb_disk_reserve(self, reserve):
+        from storage_errors import is_disk_full_error
+
+        ensure_reserve(1)
+        assert reserve.exists() and reserve.stat().st_size == MB
+        unreachable_mb = (shutil.disk_usage(reserve.parent).free // MB) + 1024
+        (reserve.parent / "config.yaml").write_text(
+            f"runtime:\n  disk_critical_free_mb: {unreachable_mb}\n", encoding="utf-8"
+        )
+        with pytest.raises(storage_space.DiskCriticalError) as exc_info:
+            storage_space.require_disk_headroom(home=reserve.parent)
+        assert is_disk_full_error(exc_info.value)
+        assert reserve.exists() and reserve.stat().st_size == MB
+        assert release_reserve() and not reserve.exists()

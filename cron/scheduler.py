@@ -4115,16 +4115,16 @@ def _submit_with_guard(job: dict, pool: concurrent.futures.ThreadPoolExecutor, p
     def _not_dispatched_shutdown() -> None:
         logger.warning("Job '%s' not dispatched — interpreter is shutting down", job_label)
 
-    # During interpreter shutdown pool.submit raises; skip — the job fires on the next tick.
-    # If the interpreter is finalizing (gateway SIGTERM / restart / OOM), scheduling any new delivery is
-    # futile — asyncio.run and a fresh ThreadPoolExecutor both raise "cannot schedule new futures after
-    # interpreter shutdown". Skip gracefully with a warning rather than emitting an ERROR traceback on every
-    # restart-race (#58720, #55924).
-    # A tick can race gateway teardown: once the interpreter is finalizing, ``pool.submit`` raises "cannot
-    # schedule new futures after interpreter shutdown" and crashes the tick. Skip cleanly — the job stays
-    # due and will fire on the next healthy tick (#58720, #55924).
+    # Skip cleanly during interpreter shutdown (gateway SIGTERM / restart): pool.submit raises
+    # after finalization; the job stays due and fires on the next healthy tick (#58720, #55924).
     if _interpreter_shutting_down():
         _not_dispatched_shutdown()
+        _clear_run_claim_best_effort()
+        return None
+    # Disk guard: hold due jobs before creating execution rows while free space is critical (#158790).
+    from storage_space import disk_admission_refusal
+    if disk_refusal := disk_admission_refusal():
+        logger.warning("Job '%s' deferred, not dispatched: %s", job_label, disk_refusal)
         _clear_run_claim_best_effort()
         return None
     registration_owner = object()

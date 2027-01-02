@@ -565,6 +565,21 @@ def _neutralize_kanban_memory_guard(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _neutralize_disk_guard(request, monkeypatch):
+    """Pin the shared disk admission gate to 'may start' so tests never flake on runner disk space.
+
+    Tests that exercise the disk gate opt out with ``@pytest.mark.real_disk_guard``.
+    """
+    if request.node.get_closest_marker("real_disk_guard"):
+        return
+    try:
+        import storage_space as _storage_mod
+    except Exception:
+        return
+    monkeypatch.setattr(_storage_mod, "disk_admission_refusal", lambda *a, **k: None, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _neutralize_git_safe_directory_read(request, monkeypatch):
     """Skip the ``git config --get-all safe.directory`` pre-read in ``noninteractive_git_env()``.
 
@@ -1457,6 +1472,11 @@ def pytest_configure(config):
         "require_symlinks: skip the test if symbolic links cannot be "
         "created in the current environment (needs admin/developer mode "
         "on Windows).",
+    )
+    config.addinivalue_line(
+        "markers",
+        "real_disk_guard: bypass the autouse fixture that pins the shared disk "
+        "admission gate (storage_space.disk_admission_refusal) to 'may start'.",
     )
     config.addinivalue_line(
         "markers",

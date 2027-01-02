@@ -435,10 +435,33 @@ class RuntimeSection(SectionSchema):
             min_value=0,
             hint="Set runtime.disk_reserve_mb to a non-negative integer, false, or null.",
         ),
+        FieldSpec(
+            "disk_critical_free_mb",
+            256,
+            FieldKind.INT,
+            nullable=True,
+            false_as_none=True,
+            strict_type=True,
+            min_value=0,
+            hint="Set runtime.disk_critical_free_mb to a non-negative integer, false, or null.",
+        ),
+        FieldSpec(
+            "disk_critical_used_percent",
+            None,
+            FieldKind.FLOAT,
+            nullable=True,
+            false_as_none=True,
+            invalid_value=None,
+            min_value=0.0,
+            max_value=100.0,
+            hint="Set runtime.disk_critical_used_percent to a number between 0 and 100, false, or null.",
+        ),
     )
     nofile_soft_limit: Optional[int]
     malloc_arena_max: Optional[int]
     disk_reserve_mb: Optional[int]
+    disk_critical_free_mb: Optional[int]
+    disk_critical_used_percent: Optional[float]
 
 
 class SessionSection(SectionSchema):
