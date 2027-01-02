@@ -379,6 +379,8 @@ def _create_cron_job_sync(body: CronJobCreate, profile: Optional[str] = None, dr
             timezone=_cron_optional_text(body.timezone),
             grace_minutes=body.grace_minutes,
             wrap_response=body.wrap_response,
+            requires_tool_work=body.requires_tool_work,
+            delivery_contract=body.delivery_contract,
             **{key: getattr(body, key) for key in ("paused", "paused_reason", "catch_up")
                if key in body.model_fields_set})
     except HTTPException:

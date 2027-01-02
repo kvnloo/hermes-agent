@@ -807,6 +807,7 @@ def _action_create(a: dict[str, Any]) -> str:
             pinned=bool(a["pinned"]),
             failure_deliver=_resolve_cron_context_deliver(_normalize_deliver_param(a["failure_deliver"])),
             catch_up=a["catch_up"], wrap_response=_wrap_response_override(a["wrap_response"]),
+            requires_tool_work=a["requires_tool_work"], delivery_contract=a["delivery_contract"],
             # A model-initiated create asks inside create_job, once the record is final and valid.
             approve=(job_consent := consent.NewJobConsent(a["raw_args"] or {})) if a["approve"] else None,
             **({"owner_plugin": a["_owner_plugin"]} if a.get("_owner_plugin") else {}),
@@ -986,6 +987,10 @@ def _update_core_fields(job: dict[str, Any], a: dict[str, Any], updates: dict[st
         updates["catch_up"] = a["catch_up"]
     if a["wrap_response"] is not None:
         updates["wrap_response"] = _wrap_response_override(a["wrap_response"])
+    if a["requires_tool_work"] is not None:
+        updates["requires_tool_work"] = a["requires_tool_work"]
+    if a["delivery_contract"] is not None:
+        updates["delivery_contract"] = a["delivery_contract"]
     if skills is not None or skill is not None:
         canonical_skills = _canonical_skills(skill, skills)
         updates["skills"] = canonical_skills
@@ -1234,6 +1239,8 @@ def cronjob(
     failure_deliver: Optional[str | list[str]] = None,
     catch_up: Optional[bool] = None,
     wrap_response: Optional[bool | str] = None,  # bool, or the tool's on / off / inherit
+    requires_tool_work: Optional[bool] = None,
+    delivery_contract: Optional[bool] = None,
     session_id: Optional[str] = None,
     paused: bool = False,
     paused_reason: Optional[str] = None,

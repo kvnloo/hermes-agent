@@ -558,7 +558,7 @@ from cron.fire_claim_loss import adopt_worker_fire_claim, record_discarded_resul
 from cron.cancellation import (CancelRequest, _CancelEventLike, _CombinedCancelEvent, cancel_reason,
                                clear_cancel, finish_lost_execution,
                                run_job_unless_cancelled as _run_job_unless_cancelled)
-from cron.scheduler_turn_verdict import CRON_FAILURE_MARKER, _cron_failure_marker_error, useless_turn_error
+from cron.scheduler_turn_verdict import CRON_FAILURE_MARKER, _cron_failure_marker_error, post_turn_verdict, useless_turn_error
 
 # Response marker that suppresses delivery (output is still saved locally for audit).
 SILENT_MARKER = "[SILENT]"
@@ -1990,7 +1990,7 @@ def _run_agent_with_watchdog(
     return result
 
 
-def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgent) -> str:
+def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgent, *, job: Optional[dict] = None) -> str:
     """Deliverable final response from a ``run_conversation`` result. Raises RuntimeError on
     `failed=True`/`completed=False`: the error text may sit in `final_response` and would otherwise
     be delivered as the reply with the job marked ok."""
@@ -2004,14 +2004,6 @@ def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgen
     max_iteration_summary = is_max_iteration_handoff(result)
     if result.get("failed") is True or (result.get("completed") is False and not max_iteration_summary):
         raise _ur.failed_turn_error(result, final_response_text)
-    if (err := useless_turn_error(result, result.get("final_response") or "")):
-        raise RuntimeError(err)
-    if max_iteration_summary:
-        logger.warning(
-            "Job '%s' reached the iteration limit but produced a final fallback response; "
-            "delivering the response instead of failing the cron run",
-            job_name)
-
     final_response = result.get("final_response", "") or ""
     # Repair model-mangled computer_use media paths before delivery (fail-open, as in gateway).
     if final_response:
@@ -2033,6 +2025,13 @@ def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgen
                 "Job '%s': abnormal empty turn (%s) — suppressing explainer for cron delivery",
                 job_id, turn_exit_reason)
             final_response = ""
+    if (err := useless_turn_error(result, final_response, job=job, is_silent=_is_cron_silence_response(final_response))):
+        raise RuntimeError(err)
+    if max_iteration_summary:
+        logger.warning(
+            "Job '%s' reached the iteration limit but produced a final fallback response; "
+            "delivering the response instead of failing the cron run",
+            job_name)
     return final_response
 
 
@@ -2463,7 +2462,7 @@ def run_job(
         result = _run_agent_with_watchdog(
             agent, prompt, job, job_id, job_name, scope.task_id, cancel_event,
             worker_state=_worker_state)
-        final_response = _final_response_from_result(result, job_id, job_name, AIAgent)
+        final_response = _final_response_from_result(result, job_id, job_name, AIAgent, job=job)
         if (setup.fallback_notice and final_response.strip() and not _is_cron_silence_response(final_response)
                 and _cron_failure_marker_error(final_response) is None):
             # Pre-agent provider switch (#74349) rides with the delivered report; silence and the
@@ -3096,11 +3095,8 @@ def _apply_agent_failure_marker(job: dict, success: bool, error, final_response)
     and notification routing instead of recording a false healthy result.
 
     Returns ``(success, error, agent_declared)``."""
-    if success and not job.get("no_agent"):
-        marker_error = _cron_failure_marker_error(final_response)
-        if marker_error is not None:
-            return False, marker_error, True
-    return success, error, False
+    return post_turn_verdict(
+        job, success, error, final_response or "", is_silent=_is_cron_silence_response(final_response or ""))
 
 
 def _run_one_job_body(

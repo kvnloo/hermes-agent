@@ -36,7 +36,7 @@ from cron.constants import CLAIM_TTL_INACTIVITY_HEADROOM, FIRE_CLAIM_SKEW_SECOND
 from cron.env_settings import cron_env_setting
 from cron.output_retention import prune_job_output
 from cron.jobs_invariants import _validate_job_mode_invariants, validate_pause_options, validate_schedule_knobs
-from cron.jobs_tristate import normalize_catch_up as _normalize_catch_up, normalize_wrap_response
+from cron.jobs_tristate import TRISTATE_NORMALIZERS, normalize_catch_up as _normalize_catch_up
 from cron.jobs_model_pin import _main_model_pin
 from cron.jobs_normalize import (
     _normalize_base_url, _normalize_context_from, _normalize_enabled_toolsets, _normalize_failure_deliver,
@@ -1740,8 +1740,7 @@ _CREATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "timezone": jobs_time.normalize_timezone,
     "grace_minutes": jobs_time.normalize_grace_minutes,
     "jitter_seconds": jobs_time.normalize_jitter_seconds,
-    "catch_up": _normalize_catch_up,
-    "wrap_response": normalize_wrap_response,
+    **TRISTATE_NORMALIZERS,
 }
 _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     # [] is an explicit zero-tool allowlist and must survive the update path as [] too (#82010).
@@ -1756,8 +1755,7 @@ _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "timezone": jobs_time.normalize_timezone,
     "grace_minutes": jobs_time.normalize_grace_minutes,
     "jitter_seconds": jobs_time.normalize_jitter_seconds,
-    "catch_up": _normalize_catch_up,
-    "wrap_response": normalize_wrap_response,
+    **TRISTATE_NORMALIZERS,
 }
 
 
@@ -1813,7 +1811,7 @@ def create_job(
     timezone: Optional[str] = None,
     grace_minutes: Optional[int] = None,
     jitter_seconds: Optional[int] = None,
-    wrap_response: Optional[bool] = None,
+    wrap_response: Optional[bool] = None, requires_tool_work: Optional[bool] = None, delivery_contract: Optional[bool] = None,
     _paused_draft: Optional[dict[str, str]] = None,
     approve: Optional[Callable[[dict[str, Any]], None]] = None,
     owner_plugin: Optional[str] = None,
@@ -1915,6 +1913,7 @@ def create_job(
         ("failure_deliver", f["failure_deliver"]), ("interpreter", f["interpreter"]),
         ("timezone", f["timezone"]), ("grace_minutes", f["grace_minutes"]),
         ("jitter_seconds", f["jitter_seconds"]), ("catch_up", f["catch_up"]), ("wrap_response", f["wrap_response"]),
+        ("requires_tool_work", f["requires_tool_work"]), ("delivery_contract", f["delivery_contract"]),
         ("paused_draft", _paused_draft), ("owner_plugin", owner_plugin),
     ):
         if value is not None:

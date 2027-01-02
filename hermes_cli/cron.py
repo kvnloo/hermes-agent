@@ -859,7 +859,8 @@ _JOB_ARG_FIELDS = (("name", "name"), ("deliver", "deliver"), ("failure_deliver",
                    ("continuity", "continuity"), ("reasoning_effort", "reasoning_effort"),
                    ("interpreter", "interpreter"), ("timezone", "timezone"),
                    ("grace_minutes", "grace_minutes"), ("jitter_seconds", "jitter_seconds"),
-                   ("catch_up", "catch_up"), ("wrap_response", "wrap_response"))
+                   ("catch_up", "catch_up"), ("wrap_response", "wrap_response"),
+                   ("requires_tool_work", "requires_tool_work"), ("delivery_contract", "delivery_contract"))
 
 
 def _job_api_kwargs(args) -> dict[str, Any]:

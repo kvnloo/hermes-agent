@@ -3,7 +3,7 @@
 ``None`` means "inherit the default"; anything but a real bool or None raises, because
 ``bool("false")`` is True and a coerced string would silently flip the override.
 """
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 
 def normalize_catch_up(value: Any) -> Optional[bool]:
@@ -19,3 +19,25 @@ def normalize_wrap_response(value: Any) -> Optional[bool]:
     if value is None or isinstance(value, bool):
         return value
     raise ValueError("wrap_response must be true, false, or null (inherit cron.wrap_response).")
+
+
+def normalize_requires_tool_work(value: Any) -> Optional[bool]:
+    """``requires_tool_work``: True fails turns with 0 tool calls attempted; False/None = default."""
+    if value is None or isinstance(value, bool):
+        return value
+    raise ValueError("requires_tool_work must be true, false, or null.")
+
+
+def normalize_delivery_contract(value: Any) -> Optional[bool]:
+    """``delivery_contract``: True fails empty or [SILENT] replies; False/None = default."""
+    if value is None or isinstance(value, bool):
+        return value
+    raise ValueError("delivery_contract must be true, false, or null.")
+
+
+TRISTATE_NORMALIZERS: dict[str, Callable[[Any], Optional[bool]]] = {
+    "catch_up": normalize_catch_up,
+    "wrap_response": normalize_wrap_response,
+    "requires_tool_work": normalize_requires_tool_work,
+    "delivery_contract": normalize_delivery_contract,
+}

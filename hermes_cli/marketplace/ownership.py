@@ -62,6 +62,7 @@ GROUPS = {
         "origin",
         "attach_to_session",
         "wrap_response",
+        "delivery_contract",
     },
 }
 GROUPS["prompt"] = set(JOB_DEFINITION_FIELDS).difference(*GROUPS.values())

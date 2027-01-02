@@ -26,6 +26,21 @@ def _add_catch_up(parser) -> None:
              "cron.catch_up_missed for recurring jobs; one-shots skip.")
 
 
+def _add_turn_contract_flags(parser) -> None:
+    parser.add_argument(
+        "--require-tool-work", dest="requires_tool_work", action="store_const", const=True, default=None,
+        help="Fail the run if the agent finishes with 0 tool calls attempted.")
+    parser.add_argument(
+        "--no-require-tool-work", dest="requires_tool_work", action="store_const", const=False,
+        help="Allow runs that finish without calling tools (default).")
+    parser.add_argument(
+        "--delivery-contract", dest="delivery_contract", action="store_const", const=True, default=None,
+        help="Fail the run if the agent replies empty or with [SILENT] instead of a deliverable report.")
+    parser.add_argument(
+        "--no-delivery-contract", dest="delivery_contract", action="store_const", const=False,
+        help="Allow [SILENT] responses to suppress delivery (default).")
+
+
 def _add_wrap_response(parser, *, allow_inherit: bool = False) -> None:
     parser.add_argument(
         "--wrap-response", dest="wrap_response", action="store_const", const=True, default=None,
@@ -68,6 +83,7 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
     cron_create.add_argument("--repeat", type=int, help="Optional repeat count")
     _add_catch_up(cron_create)
     _add_wrap_response(cron_create)
+    _add_turn_contract_flags(cron_create)
     cron_create.add_argument("--skill", dest="skills", action="append",
         help="Attach a skill. Repeat to add multiple skills.")
     cron_create.add_argument("--script",
@@ -147,6 +163,7 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
     cron_edit.add_argument("--repeat", type=int, help="New repeat count")
     _add_catch_up(cron_edit)
     _add_wrap_response(cron_edit, allow_inherit=True)
+    _add_turn_contract_flags(cron_edit)
     cron_edit.add_argument("--skill", dest="skills", action="append",
         help="Replace the job's skills with this set. Repeat to attach multiple skills.")
     cron_edit.add_argument("--add-skill", dest="add_skills", action="append",
