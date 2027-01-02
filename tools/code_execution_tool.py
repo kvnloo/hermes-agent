@@ -259,6 +259,9 @@ def retry(fn, max_attempts=3, delay=2):
     for attempt in range(max_attempts):
         try:
             return fn()
+        except ToolCallError:
+            # A refused or denied call: repeating it would ask the user again.
+            raise
         except Exception as e:
             last_err = e
             if attempt < max_attempts - 1:

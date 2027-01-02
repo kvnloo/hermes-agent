@@ -111,6 +111,22 @@ LOCAL_SOURCES = pytest.mark.parametrize("source", ["cli", "tui", "gui", "acp"])
 
 
 @pytest.mark.platforms("posix")
+def test_retry_does_not_ask_again_after_a_denial(child_env, turn):
+    victim = child_env / "victim"
+    victim.mkdir()
+    command = f"rm -rf {victim}"
+    prompts = turn(source="tui", execute_code="once")
+    code = ("import json\nfrom hermes_tools import terminal, retry, ToolCallError\n"
+            f"try:\n    retry(lambda: terminal({command!r}), delay=0)\n"
+            "except ToolCallError as refused:\n    print(json.dumps(refused.result))")
+
+    run_code(code, enabled_tools=("terminal",))
+
+    assert len(prompts) == 1
+    assert victim.exists()
+
+
+@pytest.mark.platforms("posix")
 @LOCAL_SOURCES
 def test_terminal_inside_script_reaches_local_session_prompt(child_env, turn, source):
     """The safety T2 relies on: a dangerous terminal() the script issues raises the per-command
