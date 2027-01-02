@@ -331,6 +331,10 @@ _NONRETRYABLE_COPY: dict[str, str] = {
         "{label} requires user and assistant turns to strictly alternate and rejected this "
         "conversation's shape. Start a clean session with /new or switch models with /model."
     ),
+    FailoverReason.disk_space.value: (
+        "Local storage is full or its disk quota is exhausted. "
+        "Free disk space or increase the disk quota on the filesystem used by Hermes, then retry."
+    ),
     FailoverReason.ssl_cert_verification.value: (
         "Hermes couldn't verify {label}'s security certificate, so the connection was refused. "
         "This is usually a corporate proxy or an outdated certificate store on this computer — "
@@ -422,6 +426,7 @@ CONTENT_POLICY_NEXT_STEPS = (
 # Reasons absent here are NOT provider-shaped; callers fall back to the raw error text.
 FAILURE_CAUSE_GLOSS: dict[str, str] = {
     FailoverReason.timeout.value: "the AI model service did not respond in time",
+    FailoverReason.disk_space.value: "local storage is full or its disk quota is exhausted",
     FailoverReason.rate_limit.value: "the AI model service was rate-limited (too many requests)",
     FailoverReason.upstream_rate_limit.value: "the AI model service was rate-limited (too many requests)",
     FailoverReason.overloaded.value: "the AI model service is overloaded right now",
@@ -770,7 +775,8 @@ def nonretryable_copy(
     relogin = oauth_relogin_command(provider) if "{relogin}" in template else ""
     body = template.format(label=label, model=model, home=display_hermes_home(), prefix_hint=prefix_hint,
                            relogin=relogin, remedy=remedy)
-    return f"{body}\n\nProvider said: {summary}"
+    detail_label = "Details" if classified.reason is FailoverReason.disk_space else "Provider said"
+    return f"{body}\n\n{detail_label}: {summary}"
 
 
 def content_policy_copy(*, label: str, summary: str) -> str:
@@ -799,6 +805,7 @@ _NONRETRYABLE_LABELS = {
     FailoverReason.upstream_blocked: "A firewall/CDN in front of the provider blocked this request",
     FailoverReason.region_blocked: "The provider does not serve requests from your region",
     FailoverReason.guardrail_blocked: "The provider's prompt-injection guardrail rejected this request",
+    FailoverReason.disk_space: "Local storage is full or its disk quota is exhausted",
     FailoverReason.ssl_cert_verification: "The provider's security certificate could not be verified",
     # Only reached after the one-shot image shrink ran (recover_after_classification sets the flag first).
     FailoverReason.image_too_large: "Request still exceeded the provider's size limit after shrinking images",

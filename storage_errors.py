@@ -6,6 +6,7 @@ A persistence contract error answers by its type: its ``cause`` (or its class, f
 import errno
 import re
 import sqlite3
+from urllib.error import URLError
 
 from persistence.core.errors import PERSISTENCE_ERROR_CAUSES, DiskFull, PersistenceError, StoreContention
 
@@ -15,6 +16,7 @@ __all__ = [
     "fts_index_in_finding",
     "is_disk_full_error",
     "is_fts_scoped_corruption_error",
+    "is_local_disk_space_oserror",
     "is_lock_contention",
     "is_malformed_db_error",
     "is_sqlite_lock_error",
@@ -86,6 +88,35 @@ _DISK_FULL_MARKERS = (
 )
 # EDQUOT: a quota is a full disk for this user (absent on Windows).
 _DISK_FULL_ERRNOS = frozenset({errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)})
+_LOCAL_DISK_SPACE_WINERRORS = frozenset({39, 112})  # ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL
+_LOCAL_DISK_SPACE_PATTERNS = (
+    "no space left on device", "disk quota exceeded", "not enough space on the disk",
+)
+
+
+def is_local_disk_space_oserror(exc: BaseException | None) -> bool:
+    """True when *exc* or an explicit ``__cause__`` is local disk/quota exhaustion.
+
+    Restricted to ``DiskFull`` and ``OSError`` along explicit ``__cause__`` links (never
+    implicit ``__context__`` or generic exception text) so a remote HTTP 507 or an unrelated
+    suppressed local error cannot hijack provider classification or disable failover.
+    """
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, DiskFull):
+            return True
+        if isinstance(current, OSError) and not isinstance(current, URLError) and getattr(current, "status_code", None) is None:
+            if getattr(current, "errno", None) in _DISK_FULL_ERRNOS:
+                return True
+            if getattr(current, "winerror", None) in _LOCAL_DISK_SPACE_WINERRORS:
+                return True
+            lowered = str(current).lower()
+            if any(pattern in lowered for pattern in _LOCAL_DISK_SPACE_PATTERNS):
+                return True
+        current = getattr(current, "__cause__", None)
+    return False
 
 
 def is_disk_full_error(exc: BaseException | str | None) -> bool:

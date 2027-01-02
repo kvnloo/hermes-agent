@@ -41,6 +41,7 @@ LAYER_DISK = "disk"
 _REASON_TO_LAYER = {
     CLAUDE_CODE_REFRESH_BLOCKED: LAYER_AUTH,
     "auth": LAYER_AUTH, "auth_permanent": LAYER_AUTH, "billing": LAYER_BILLING, "billing_unverified": LAYER_BILLING,
+    "disk_space": LAYER_DISK,
     "loop_error": LAYER_GATEWAY, "interpreter_shutdown": LAYER_GATEWAY, "session_busy": LAYER_GATEWAY,
     "gateway_connection": LAYER_GATEWAY, "host_error": LAYER_GATEWAY, "workspace_unavailable": LAYER_GATEWAY,
     "launch_credentials_unavailable": LAYER_GATEWAY,
@@ -63,7 +64,7 @@ _FREE_TIER_RETRYABLE_KINDS = {"rate_limited", "at_capacity", "outage"}
 # only: current backends stamp the classifier's verdict in ``failure_retryable``.
 # Kept in sync with ``classify_api_error``'s retryable=False verdicts.
 _NON_RETRYABLE_REASONS = {
-    "auth", "auth_permanent", "billing", "billing_unverified", "content_policy_blocked",
+    "auth", "auth_permanent", "billing", "billing_unverified", "disk_space", "content_policy_blocked",
     "provider_policy_blocked", "data_policy_denied", "model_not_found", "format_error", "ssl_cert_verification",
     "context_overflow", "interpreter_shutdown", "upstream_blocked", "region_blocked",
     "guardrail_blocked", "reasoning_configuration", "malformed_tool_call",

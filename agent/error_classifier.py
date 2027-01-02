@@ -21,9 +21,9 @@ from agent.google_quota_errors import google_quota_wall
 from agent.image_count_limit import IMAGE_COUNT_LIMIT_RE
 from agent.provider_error_resets import body_reset, names_spent_minute_window
 from agent.retry_utils import (
-    _from_cause_chain, _status_of, in_flight_credit_hold, parse_retry_after_seconds, provider_error_source, reset_delay_from_message,
-    reset_envelope, unwrap_error_list, zero_model_allowance,
-)
+    _from_cause_chain, _status_of, in_flight_credit_hold, parse_retry_after_seconds, provider_error_source,
+    reset_delay_from_message, reset_envelope, unwrap_error_list, zero_model_allowance)
+from storage_errors import is_local_disk_space_oserror
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ class FailoverReason(enum.Enum):
     overloaded = "overloaded"            # 503/529 — provider overloaded, backoff
     server_error = "server_error"        # 500/502 — internal server error, retry
     timeout = "timeout"                  # Connection/read timeout — rebuild client + retry
+    disk_space = "disk_space"            # Local filesystem/quota exhausted — abort without retry/rotation/fallback
     ssl_cert_verification = "ssl_cert_verification"  # Deterministic TLS chain failure — fail fast with guidance
     context_overflow = "context_overflow"  # Context too large — compress, not failover
     payload_too_large = "payload_too_large"  # request body over a byte cap (413) — shrink images, then compress
@@ -611,9 +612,8 @@ _V_GUARDRAIL_BLOCKED = _v(_R.guardrail_blocked, **_ABORT_FALLBACK)
 # Another account in the same pool may hold the entitlement; the credential itself is healthy.
 _V_MODEL_ENTITLEMENT = _v(_R.model_entitlement, retryable=False, **_ROTATE_FALLBACK)
 _V_FORMAT_ERROR = _v(_R.format_error, **_ABORT_FALLBACK)
-# A different provider (direct instead of the aggregator; another host's TLS chain) can fix these.
-_V_POLICY_BLOCKED = _v(_R.provider_policy_blocked, **_ABORT_FALLBACK)
-_V_SSL_CERT = _v(_R.ssl_cert_verification, **_ABORT_FALLBACK)
+_V_POLICY_BLOCKED, _V_SSL_CERT = _v(_R.provider_policy_blocked, **_ABORT_FALLBACK), _v(_R.ssl_cert_verification, **_ABORT_FALLBACK)
+_V_DISK_SPACE = _v(_R.disk_space, retryable=False)
 _V_CONTEXT_OVERFLOW = _v(_R.context_overflow, should_compress=True)
 _V_PAYLOAD_TOO_LARGE = _v(_R.payload_too_large, should_compress=True)
 _V_OVERLOADED, _V_SERVER_ERROR, _V_TIMEOUT, _V_UNKNOWN = map(_v, (_R.overloaded, _R.server_error, _R.timeout, _R.unknown))
@@ -1204,11 +1204,11 @@ def _by_status(c: _Ctx) -> Optional[Verdict]:
     return _STATUS_HANDLERS[status](c) if status in _STATUS_HANDLERS else default
 
 
-# Stage order: plugin hooks → the provider's own profile hook → provider-specific special cases →
-# HTTP status → MoA shapes → structured error code → message patterns → SSL → disconnect +
-# large session → transport types → bare stream error type → unknown (retryable with backoff).
+# Stage order: plugin hooks → local disk space → provider profile → provider special cases →
+# status → MoA → structured code → message → transport → bare stream error type → unknown.
 _STAGES: Sequence[Callable[[_Ctx], Optional[Verdict]]] = (
-    _plugin_verdict, _profile_verdict, _provider_special_cases, _by_status, _moa_special_cases,
+    _plugin_verdict, lambda c: _V_DISK_SPACE if is_local_disk_space_oserror(c.error) else None,
+    _profile_verdict, _provider_special_cases, _by_status, _moa_special_cases,
     _by_error_code, _by_message, _by_transport, lambda c: _by_error_code(c, last_resort=True),
 )
 

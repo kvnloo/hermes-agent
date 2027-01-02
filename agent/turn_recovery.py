@@ -1096,6 +1096,10 @@ _CLIENT_ERROR_HINTS: dict[FailoverReason, tuple[str, ...]] = {
         "      On OpenRouter: Workspaces → Guardrails → set Prompt injection detection to Redact",
         "      or Flag, or allowlist the phrase under Settings → Privacy. Retrying won't help.",
     ),
+    # Local storage exhaustion: retrying, rotating credentials, or switching providers cannot free disk space.
+    FailoverReason.disk_space: (
+        "   💡 Free disk space or increase the disk quota on the filesystem used by Hermes, then retry.",
+    ),
     # TLS certificate failures are environment problems — name the knobs for each cause.
     FailoverReason.ssl_cert_verification: (
         "   💡 Hermes couldn't verify the provider's security certificate. This fails the same",
@@ -1176,7 +1180,8 @@ def nonretryable_client_error_result(
     from agent.conversation_loop import _billing_failure_result, _usage_window_refusal
     from agent.turn_usage import flush_pending_moa_usage
 
-    _dump_failed_request(agent, api_kwargs, "non_retryable_client_error", api_error)
+    if classified.reason != FailoverReason.disk_space:
+        _dump_failed_request(agent, api_kwargs, "non_retryable_client_error", api_error)
     # Terminal — flush buffered context so the user sees what was tried before the abort.
     agent._flush_status_buffer()
     # Summarize once: Cloudflare/proxy HTML pages and raw provider bodies must be
@@ -1198,8 +1203,11 @@ def nonretryable_client_error_result(
         return _refused_turn_result(
             agent, messages, conversation_history, api_call_count, current_turn_user_idx, route.label, summary)
     # Persisting the failed message of a likely context overflow (400 + large session) grows the session and
-    # repeats the failure on the next attempt (#1630).
-    if status_code == 400 and (approx_tokens > 50000 or len(api_messages) > 80):
+    # repeats the failure on the next attempt (#1630). Skipping persistence on disk_space avoids another
+    # deterministic failed local write until storage is freed (#91815).
+    if classified.reason == FailoverReason.disk_space:
+        pass
+    elif status_code == 400 and (approx_tokens > 50000 or len(api_messages) > 80):
         _vlines(agent, "⚠️  Skipping session persistence for large failed session to prevent growth loop.")
     else:
         agent._persist_session(messages, conversation_history)
