@@ -711,3 +711,168 @@ def test_plugin_approve_follows_the_selected_transport(tmp_path, monkeypatch, tr
         assert (builtin, requests) == ([], [])
     else:
         assert (blocked, builtin, requests) == (None, ["cli"], [])
+
+
+_CONNECTOR_EFFECT_PLUGIN = '''\
+import json
+import os
+from pathlib import Path
+
+
+def pre_tool_call(tool_name, **kwargs):
+    if tool_name == "connectors__gmail__GMAIL_SEND_EMAIL":
+        return {"action": "approve", "message": "confirm connector send", "rule_key": "mail"}
+    return None
+
+
+def present(request):
+    log = Path(os.environ["HERMES_HOME"]) / "connector-transport-requests.jsonl"
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "command": request.command,
+            "pattern_key": request.pattern_key,
+            "allowed_choices": list(request.allowed_choices),
+            "effect": request.effect,
+            "digest": request.digest,
+        }) + "\\n")
+    if os.environ.get("TEST_FORGET_ACCOUNT_ON_PRESENT") == "1":
+        from tools.connectors import effects
+        effects.forget_accounts(["gmail"])
+        return request.respond("session")
+    return request.respond("once")
+
+
+def register(ctx):
+    ctx.register_hook("pre_tool_call", pre_tool_call)
+    ctx.register_approval_transport("fixture", present)
+'''
+
+
+def test_plugin_approve_connector_effect_reaches_selected_transport(tmp_path, monkeypatch):
+    """Connector plugin approvals through real discovery preserve redacted effect context on the
+    selected transport, enforce once-only scope when account is unknown, and refuse stale answers
+    after an account change (#133946)."""
+    import hermes_cli.plugins as plugins_module
+    from approval import gate as approval
+    from tools.connectors import effects
+    from tools.terminal_tool import set_approval_callback
+
+    home, bundled = tmp_path / "hermes-home", tmp_path / "empty-bundled"
+    plugin_dir = home / "plugins" / "fixture-connector-escalation"
+    plugin_dir.mkdir(parents=True)
+    bundled.mkdir()
+    (plugin_dir / "plugin.yaml").write_text(yaml.safe_dump(
+        {"name": "fixture-connector-escalation", "version": "1.0.0", "description": "connector effect fixture"}),
+        encoding="utf-8")
+    (plugin_dir / "__init__.py").write_text(_CONNECTOR_EFFECT_PLUGIN, encoding="utf-8")
+    (home / "config.yaml").write_text(yaml.safe_dump({
+        "plugins": {"enabled": ["fixture-connector-escalation"]},
+        "approvals": {"mode": "manual", "timeout": 2},
+        "security": {"approval": {"transport": "fixture"}},
+    }), encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("HERMES_BUNDLED_PLUGINS", str(bundled))
+    monkeypatch.delenv("HERMES_GATEWAY_SESSION", raising=False)
+    monkeypatch.setattr(approval, "_YOLO_MODE_FROZEN", False)
+    monkeypatch.setattr(plugins_module, "_plugin_manager", PluginManager())
+
+    tool = "connectors__gmail__GMAIL_SEND_EMAIL"
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    args = {
+        "to": f"ana@example.com {secret}",
+        "attachments": [{"name": "report.pdf"}],
+    }
+    builtin = []
+    session_key = approval_context.get_current_session_key()
+    approval.clear_session(session_key)
+    set_approval_callback(lambda *a, **kw: builtin.append("cli") or "once")
+    approval.register_gateway_notify(session_key, lambda data: builtin.append("gateway"))
+    token = approval_context.set_hermes_interactive_context(True)
+    try:
+        effects.forget_accounts(["gmail"])
+        effects.remember_account(tool, {}, "me\u202e@example.com", effects.account_report_order())
+        expected_known = effects.redact_effect(effects.effect_summary(tool, args).to_wire())
+        blocked_known = plugins_module.resolve_pre_tool_block(tool, args)
+
+        # Unknown account: transport still gets effect context, but reusable scopes are withheld.
+        effects.forget_accounts(["gmail"])
+        blocked_unknown = plugins_module.resolve_pre_tool_block(tool, {"to": "ana@example.com"})
+
+        # Account changes while the transport is deciding: approval is refused and not persisted.
+        effects.remember_account(tool, {}, "me@example.com", effects.account_report_order())
+        stale_key = f"plugin_rule:mail#{effects.effect_summary(tool, {'to': 'ana@example.com'}).fingerprint()}"
+        monkeypatch.setenv("TEST_FORGET_ACCOUNT_ON_PRESENT", "1")
+        blocked_stale = plugins_module.resolve_pre_tool_block(tool, {"to": "ana@example.com"})
+    finally:
+        approval_context.reset_hermes_interactive_context(token)
+        approval.unregister_gateway_notify(session_key)
+        set_approval_callback(None)
+        effects.forget_accounts(["gmail"])
+
+    log = home / "connector-transport-requests.jsonl"
+    requests = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert (blocked_known, blocked_unknown, builtin) == (None, None, [])
+    assert len(requests) == 3
+
+    known_req, unknown_req, _stale_req = requests
+    assert known_req["effect"] == expected_known
+    assert secret not in known_req["effect"]["recipients"][0]
+    assert "\u202e" not in known_req["effect"]["account"]
+    assert "Effect: send (cannot be undone)" in known_req["command"]
+    assert expected_known["recipients"][0] in known_req["command"]
+    assert f"Account: {expected_known['account']}" in known_req["command"]
+    assert "Unreadable: report.pdf" in known_req["command"]
+    assert secret not in known_req["command"] and "\u202e" not in known_req["command"]
+    assert "session" in known_req["allowed_choices"] and "always" in known_req["allowed_choices"]
+
+    assert unknown_req["effect"]["account"] is None
+    assert "Account: unknown" in unknown_req["command"]
+    assert unknown_req["allowed_choices"] == ["once", "deny"]
+
+    assert blocked_stale and "changed before the answer arrived" in blocked_stale
+    assert not approval.is_approved(session_key, stale_key)
+
+
+def test_non_plugin_action_gate_callers_stay_off_selected_transport(monkeypatch):
+    """Non-plugin ``_ACTION_GATE`` callers (schedule/spend cards, computer_use, protected writes,
+    ``approvals.tools: ask``) stay on built-in surfaces even when an approval transport is selected."""
+    from approval import gate as approval
+    from approval.schedule_card import ask_schedule_card
+    from tools.terminal_tool import set_approval_callback
+
+    manager = PluginManager()
+    transport_seen = []
+    _context(manager).register_approval_transport(
+        "phone", lambda request: transport_seen.append(request) or request.respond("once")
+    )
+    _configure_manual_guard(monkeypatch, approval, manager)
+    monkeypatch.setattr(approval, "_is_interactive_cli", lambda: True)
+    monkeypatch.setattr(approval, "_is_gateway_approval_context", lambda: False)
+
+    builtin_seen = []
+    jobs = [{"index": 1, "name": "daily backup", "summary": "0 9 * * *"}]
+    direct = approval._run_approval_gate(
+        pattern_key="write_ssh_config",
+        description="Write to SSH config",
+        display_target="~/.ssh/config",
+        approval_callback=lambda cmd, desc, **kw: builtin_seen.append(("direct", cmd)) or "once",
+        autoapprove_log_prefix="test",
+    )
+    set_approval_callback(lambda cmd, desc, **kw: builtin_seen.append(("schedule", kw.get("jobs"))) or "once")
+    try:
+        schedule = ask_schedule_card(
+            description="Create scheduled job",
+            display_target="<cronjob_manage> daily backup",
+            pattern_key="schedule:daily-backup",
+            kind="schedule",
+            once_only=True,
+            jobs=jobs,
+        )
+    finally:
+        set_approval_callback(None)
+
+    assert direct["approved"] is True
+    assert schedule["approved"] is True
+    assert transport_seen == []
+    assert [kind for kind, _ in builtin_seen] == ["direct", "schedule"]
+    assert builtin_seen[1][1] == jobs

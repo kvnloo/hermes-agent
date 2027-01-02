@@ -65,6 +65,8 @@ def approval_presenter(
             "timeout_seconds": request.timeout_seconds,
             "allowed_choices": request.allowed_choices,
         }
+        if request.effect is not None:
+            display["effect"] = request.effect
         return decode(callback(display))
 
     return present

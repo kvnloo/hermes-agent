@@ -225,9 +225,26 @@ def _attempt(name: str, choice, failure, fallback) -> dict:
     return {"selected": True, "choice": choice, "failure": failure, "fallback": fallback, "name": name}
 
 
+def _format_effect_context(effect: dict) -> str:
+    """Compact redacted connector-effect lines appended for text-only approval transports."""
+    action = effect.get("action") or "action"
+    reversible = effect.get("reversible")
+    if reversible is False:
+        action = f"{action} (cannot be undone)"
+    elif reversible is True:
+        action = f"{action} (reversible)"
+    recipients = ", ".join(effect.get("recipients") or ()) or "unknown"
+    account = effect.get("account") or "unknown"
+    lines = [f"Effect: {action}", f"Recipients: {recipients}", f"Account: {account}"]
+    if unreadable := effect.get("unreadable"):
+        lines.append(f"Unreadable: {', '.join(unreadable)}")
+    return "\n".join(lines)
+
+
 def _present_with_selected_transport(*, command: str, description: str, pattern_key: str,
                                      pattern_keys: list[str], session_key: str, surface: str,
-                                     allow_session: bool, allow_permanent: bool, is_command: bool = True) -> dict:
+                                     allow_session: bool, allow_permanent: bool, is_command: bool = True,
+                                     effect: dict | None = None) -> dict:
     """Present through an explicitly selected plugin transport, if any. A selected
     transport replaces every built-in prompt surface; detection, allowed scopes,
     persistence, timeout, and final authorization stay host-owned. A failed
@@ -251,12 +268,19 @@ def _present_with_selected_transport(*, command: str, description: str, pattern_
         from agent.redact import redact_approval_display
         from hermes_cli.approval_transport import ApprovalRequest, invoke_approval_transport
 
+        redacted_effect = None
+        if effect is not None:
+            from tools.connectors.effects import redact_effect  # health: allow PLC0415 -- imports agent.redact (reads security.redact_secrets on import)
+            redacted_effect = redact_effect(effect)
+        display_command = redact_approval_display(command, force=True, is_command=is_command)
+        if redacted_effect is not None:
+            display_command = f"{display_command}\n{_format_effect_context(redacted_effect)}"
         timeout_seconds = _ctx._get_approval_timeout()
         request = ApprovalRequest.create(
-            command=redact_approval_display(command, force=True, is_command=is_command),
+            command=display_command,
             description=redact_approval_display(description, force=True), pattern_key=pattern_key,
             pattern_keys=tuple(pattern_keys), session_key=session_key, surface=surface, allow_session=allow_session,
-            allow_permanent=allow_permanent, timeout_seconds=timeout_seconds,
+            allow_permanent=allow_permanent, timeout_seconds=timeout_seconds, effect=redacted_effect,
         )
     except Exception:
         # Never fall back to raw text if redaction or request construction fails:

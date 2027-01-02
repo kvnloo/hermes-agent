@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Literal
+from typing import Any, Awaitable, Callable, Literal
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +51,13 @@ class ApprovalRequest:
     surface: str
     timeout_seconds: float
     allowed_choices: tuple[ApprovalChoice, ...]
+    effect: dict[str, Any] | None = None
 
     @classmethod
     def create(
         cls, *, command: str, description: str, pattern_key: str, pattern_keys: tuple[str, ...],
         session_key: str, surface: str, allow_session: bool, allow_permanent: bool,
-        timeout_seconds: float = 300,
+        timeout_seconds: float = 300, effect: dict[str, Any] | None = None,
     ) -> ApprovalRequest:
         choices: list[ApprovalChoice] = ["once"]
         if allow_session:
@@ -64,14 +65,22 @@ class ApprovalRequest:
         if allow_permanent:
             choices.append("always")
         choices.append("deny")
-        fields = dict(
-            schema_version=1, request_id=uuid.uuid4().hex, command=command,
+        request_id = uuid.uuid4().hex
+        fields: dict[str, Any] = dict(
+            schema_version=1, request_id=request_id, command=command,
             description=description, pattern_key=pattern_key, pattern_keys=list(pattern_keys),
             surface=surface, timeout_seconds=timeout_seconds, allowed_choices=choices,
         )
+        if effect is not None:
+            fields["effect"] = effect
         canonical = json.dumps({**fields, "session_key": session_key}, sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-        return cls(**{**fields, "pattern_keys": pattern_keys, "allowed_choices": tuple(choices)}, digest=digest)
+        return cls(
+            schema_version=1, request_id=request_id, digest=digest, command=command,
+            description=description, pattern_key=pattern_key, pattern_keys=pattern_keys,
+            surface=surface, timeout_seconds=timeout_seconds, allowed_choices=tuple(choices),
+            effect=effect,
+        )
 
     def respond(self, choice: ApprovalChoice | str) -> ApprovalDecision:
         """Build the correlated response a transport should return."""

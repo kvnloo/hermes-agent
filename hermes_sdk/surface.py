@@ -2,7 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 from .services import Services
 
@@ -48,6 +48,7 @@ class ApprovalRequest:
     surface: str
     timeout_seconds: float
     allowed_choices: tuple[ApprovalChoice, ...]
+    effect: dict[str, Any] | None = None
 
     def respond(self, choice: ApprovalChoice) -> ApprovalDecision:
         """Return the human's choice. Hermes checks scope, deadline and correlation."""

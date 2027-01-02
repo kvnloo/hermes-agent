@@ -1,5 +1,6 @@
 """SDK surface declarations through actual discovery and the native approval policy."""
 
+import json
 import os
 
 import pytest
@@ -12,6 +13,7 @@ from tests.hermes_cli.plugin_host_support import _home_with_plugins
 
 
 _PACKAGE = """
+import json
 import os
 from dataclasses import replace
 from hermes_sdk import Plugin
@@ -20,12 +22,14 @@ from hermes_sdk.surface import ApprovalRequest, PromptSession
 plugin = Plugin()
 group = Plugin()
 seen = ''
+seen_effect = ''
 
 async def register(request: ApprovalRequest):
-    global seen
+    global seen, seen_effect
     assert isinstance(request, ApprovalRequest) and not hasattr(request, 'session_key')
     assert request.allowed_choices == ('once', 'deny') and request.pattern_keys == ('rule',)
     seen = f'{os.getpid()} {request.command} {request.description}'
+    seen_effect = json.dumps(request.effect) if request.effect is not None else ''
     answer = request.respond('once')
     if request.pattern_key == 'stale':
         return replace(answer, request_digest='wrong')
@@ -41,10 +45,10 @@ def section(info: PromptSession):
     return f'{info.session_id}/{info.client}@{os.getpid()}'
 
 def env(session_id):
-    return {'PANEL': f'{session_id}@{os.getpid()}', 'SEEN': seen, 'OTHER': 'not declared'}
+    return {'PANEL': f'{session_id}@{os.getpid()}', 'SEEN': seen, 'SEEN_EFFECT': seen_effect, 'OTHER': 'not declared'}
 
 group.approval_transport('panel', register)
-group.session_env(['PANEL', 'SEEN'], env)
+group.session_env(['PANEL', 'SEEN', 'SEEN_EFFECT'], env)
 group.system_prompt_section('intro', ' Welcome ')
 group.system_prompt_section('session', section, max_chars=30)
 group.redaction_patterns([r'panel-[a-z]{20}', '.*'])
@@ -99,6 +103,32 @@ def test_approval_display_and_correlated_decision(installed):
     assert decide("scope") == ("deny", "invalid")
     assert decide("malformed") == ("deny", "error")
     assert decide("ok") == ("once", None)
+    effect_res = prompt._present_with_selected_transport(
+        command="<connectors__gmail__GMAIL_SEND_EMAIL> (plugin approval rule)",
+        description="confirm mail",
+        pattern_key="ok",
+        pattern_keys=["rule"],
+        session_key="private",
+        surface="gateway",
+        allow_session=False,
+        allow_permanent=False,
+        is_command=False,
+        effect={
+            "action": "send",
+            "recipients": [f"ana@example.com {_TOKEN}"],
+            "account": "me\u202e@example.com",
+            "reversible": False,
+            "unreadable": ["report.pdf"],
+        },
+    )
+    assert (effect_res["choice"], effect_res["failure"]) == ("once", None)
+    sdk_env = resolve_session_env("s")
+    assert _TOKEN not in sdk_env["SEEN"] and "ana@example.com" in sdk_env["SEEN"]
+    assert "report.pdf" in sdk_env["SEEN"]
+    effect_seen = json.loads(sdk_env["SEEN_EFFECT"])
+    assert effect_seen["action"] == "send" and effect_seen["reversible"] is False
+    assert effect_seen["unreadable"] == ["report.pdf"]
+    assert _TOKEN not in effect_seen["recipients"][0] and "\u202e" not in effect_seen["account"]
     manager.unload("panel")
     assert manager.get_approval_transport("panel") is None
     assert decide("ok") == ("deny", "unavailable")
@@ -111,7 +141,7 @@ def test_session_outputs_and_additive_redaction(installed):
         "Welcome",
         f"s/terminal@{pid}",
     ]
-    assert resolve_session_env("s") == {"PANEL": f"s@{pid}", "SEEN": ""}
+    assert resolve_session_env("s") == {"PANEL": f"s@{pid}", "SEEN": "", "SEEN_EFFECT": ""}
     oversize = manager.render_system_prompt_sections({**facts, "client": "x" * 31})
     assert oversize[0].content == "Welcome" and "is not shown" in oversize[1].content
     builtin = "sk-proj-" + "x" * 32
