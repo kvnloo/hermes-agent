@@ -1359,7 +1359,7 @@ def detect_crashed_workers(conn: sqlite3.Connection, board: Optional[str] = None
             # Lost the fence (claim superseded between sweep and block): the card stays
             # ``running`` and still claimed — its lock and pid are intact, so the next
             # tick's sweep re-books it — nothing respawns unbudgeted.
-            logger.warning(
+            _kb._log.warning(
                 "needs_input block skipped for %s: run %s no longer current", task_id, run_id)
             continue
         sweep.needs_input.append(task_id)  # only successes surface in DispatchResult

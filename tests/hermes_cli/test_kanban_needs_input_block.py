@@ -220,7 +220,7 @@ def test_envelope_with_trailing_text_still_classifies():
 def test_unattended_config_deny_does_not_book_needs_input():
     """A deny-mode denial is the operator's config answering the question — the model
     routes around it, so it must NOT park the card on a human (#160963 round-4)."""
-    from tools.approval import _CRON_CTX
+    from approval.gate import _CRON_CTX
     text = _CRON_CTX.block_message(
         "dangerous command flagged", noun="flagged actions",
         advice="Find an alternative approach that avoids this command.")
@@ -250,7 +250,7 @@ def test_real_gate_text_classifies_end_to_end(tmp_path, monkeypatch):
     home = tmp_path / ".hermes"
     home.mkdir()
     monkeypatch.setenv("HERMES_HOME", str(home))
-    from tools.file_tools_write_guards import _request_protected_instruction_approval
+    from tools.builtin.files.guards import _request_protected_instruction_approval
     from tools.registry import tool_error
 
     gate_text = _request_protected_instruction_approval(["AGENTS.md"], task_id="test")
