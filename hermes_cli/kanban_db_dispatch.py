@@ -1389,7 +1389,7 @@ def detect_crashed_workers(conn: sqlite3.Connection, board: Optional[str] = None
     # requeues did NOT count a failure and are NOT crashes.
     detect_crashed_workers._last_auto_blocked = auto_blocked  # type: ignore[attr-defined]
     detect_crashed_workers._last_rate_limited = sweep.rate_limited  # type: ignore[attr-defined]
-    detect_crashed_workers._last_needs_input = sweep.needs_input  # type: ignore[attr-defined]
+    detect_crashed_workers._last_needs_input = sweep.needs_input  # ty: ignore[unresolved-attribute, missing-attribute]
     # Fired only now, after the reclaim txn AND breaker accounting have
     # committed, so subscribers always observe fully durable board state.
     if sweep.exited_hook_payloads and _kb._kanban_observer_consumed("on_kanban_worker_exited"):

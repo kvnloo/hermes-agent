@@ -243,6 +243,12 @@ def _rollback_interrupted_preflight_display(agent, interrupted) -> None:
             _rollback_fn(_preflight_snapshot)
 
 
+def _consent_refused(messages) -> bool:
+    """Whether a consent gate refused a tool call this turn (#160963). Read before the guarded
+    persist step, so a raise there cannot lose the answer."""
+    return any(isinstance(m, dict) and m.get("_consent_refusal") for m in messages)
+
+
 def _drop_transcript_scaffolding(agent, messages) -> None:
     """Strip private retry scaffolding first, or a later "continue" replays
     assistant("(empty)") / recovery nudges into the same empty-response loop. Only
@@ -768,12 +774,7 @@ def finalize_turn(
         "cleanup_task_resources", lambda: agent._cleanup_task_resources(effective_task_id),
         _cleanup_errors, logger,
     )
-    # The consent flag latches here — after tool execution, before the fallible
-    # persist steps below — so a raise in any of them (all swallowed by
-    # _guarded_cleanup) cannot lose the flag (#160963). The guarded steps above do
-    # not touch ``messages``.
-    consent_refused = any(
-        isinstance(m, dict) and m.get("_consent_refusal") for m in messages)
+    consent_refused = _consent_refused(messages)
 
     # Persist only after the transcript tail is shaped and scaffolding removed. Each
     # sub-step runs in the same order as the original inline block, and the
