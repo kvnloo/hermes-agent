@@ -181,6 +181,16 @@ def _build(agent, **overrides):
     return build_turn_context(**kwargs)
 
 
+def test_an_earlier_turns_consent_stamp_does_not_reach_the_new_turn():
+    history = [{"role": "user", "content": "write it"},
+               {"role": "tool", "tool_call_id": "c1", "content": "BLOCKED", "_consent_refusal": True},
+               {"role": "assistant", "content": "I was refused."}]
+
+    ctx = _build(_FakeAgent(), conversation_history=history)
+
+    assert not any(m.get("_consent_refusal") for m in ctx.messages)
+
+
 def test_returns_turn_context_with_user_message_appended():
     agent = _FakeAgent()
     ctx = _build(agent)

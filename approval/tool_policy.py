@@ -358,7 +358,8 @@ def _ask(tool_name: str, args: Any, approval_callback, rules: str) -> str | None
         advice="Find an alternative approach.", require_human=True,
         autoapprove_log_prefix=f"approvals.tools ask for '{tool_name}'",
         no_human_block_message=(f"BLOCKED: '{tool_name}' matches the approvals.tools ask rule {rules} and no user is "
-                                "present to approve it. Do NOT retry; report that it needs the user's approval."),
+                                "present to approve it. The user has NOT consented to this call. Do NOT retry; report that "
+                                "it needs the user's approval."),
     )
     if result.get("approved"):
         return None

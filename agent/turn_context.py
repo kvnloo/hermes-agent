@@ -1663,6 +1663,11 @@ def build_turn_context(
 
     # Copy so the caller's list is never mutated.
     messages = list(conversation_history) if conversation_history else []
+    # A consent stamp belongs to the turn that hit the gate. Left on reused history rows, a later
+    # clean turn would book ``needs_input`` again (#160963).
+    for message in messages:
+        if isinstance(message, dict):
+            message.pop("_consent_refusal", None)
     # Repair merges adjacent user rows by rewriting the survivor's fields in place.
     agent._pre_turn_history = [dict(m) if isinstance(m, dict) and m.get("role") == "user" else m for m in messages]
     user_msg, pending_cli_message = _stage_turn_user_message(

@@ -637,8 +637,8 @@ surfaces it as *Provider rejected this agent's credential or model — blocked
 after one attempt*; fix the assignee agent's provider (`hermes -p <profile>
 auth` / `setup`), then `hermes kanban unblock <id>`. A consent refusal — an
 approval prompt or protected-write gate no headless worker can answer — exits
-`79` instead: the dispatcher blocks the card as `needs_input` with the gate's
-refusal in the block reason and spends no retry budget, because only a human
+`79` instead: the dispatcher blocks the card as `needs_input` with the worker's
+last output in the block reason and spends no retry budget, because only a human
 answer heals it (unblocking alone re-runs into the same gate — do the action
 yourself, change the task, or set the approvals mode). Deny-mode command
 denials are not booked: the config answered, and the worker routes around
