@@ -44,6 +44,11 @@ def _missing_command_hint(missing: str) -> str:
         "or use an absolute path instead of retrying the same command.")
 
 
+# OpenSSH's refusal lists whole auth method names, comma-separated; a vendor method is ``name@domain``.
+# Anything looser also matches a local denial that names a file, e.g. "(password.txt)".
+_SSH_AUTH_METHOD = (r"(?:publickey|password|keyboard-interactive|gssapi-with-mic|gssapi-keyex|gssapi|hostbased"
+                    r"|[\w-]+@[\w-]+(?:\.[\w-]+)+)")
+
 # Ordered by production frequency — first match wins.
 _OUTPUT_HINTS: list[Callable[[str, str], Optional[str]]] = [
     # gh version drift; gh already prints the valid field list.
@@ -67,6 +72,11 @@ _OUTPUT_HINTS: list[Callable[[str, str], Optional[str]]] = [
     _regex_hint(r"API rate limit|was submitted too quickly",
                 "GitHub API rate limit hit — immediate retries will keep failing. Continue with "
                 "other work and retry this operation later."),
+    # ssh/scp/rsync/git-over-ssh name the refused auth methods in parentheses. Must precede the
+    # file-permission hint, which sends the model to chmod a path that has nothing to do with it.
+    _regex_hint(rf"Permission denied \({_SSH_AUTH_METHOD}(?:,{_SSH_AUTH_METHOD})*\)",
+                "SSH rejected the login; this is not a permission on your target path. Check the user, host and "
+                "offered key (`ssh -v <host>`, `ssh-add -l`, private key mode 600) — retrying unchanged will fail."),
     _regex_hint(r"Permission denied|EACCES",
                 "Permission denied. Check ownership/mode of the target path (`ls -la`); prefer a "
                 "user-writable location. Only escalate to sudo if the task genuinely requires it."),

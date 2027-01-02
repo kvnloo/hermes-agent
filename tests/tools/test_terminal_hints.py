@@ -83,6 +83,44 @@ class TestGitShapes:
         assert "rate limit" in hint.lower()
 
 
+class TestSshLoginRejected:
+    """A server refusing the login is not a file-mode problem on a local path."""
+
+    _FILE_HINT = annotate_failure("touch x", 1, "touch: cannot touch 'x': Permission denied")
+
+    @pytest.mark.parametrize("command, code, output", [
+        ("ssh build-box uptime", 255, "kev@build-box: Permission denied (publickey)."),
+        ("scp a.txt box:", 255, "kev@box: Permission denied (publickey,keyboard-interactive).\nlost connection"),
+        ("git push origin main", 128,
+         "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."),
+        ("ssh box true", 255, "kev@box: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password)."),
+        ("ssh box true", 255, "kev@box: Permission denied (password)."),
+        ("ssh box true", 255, "kev@box: Permission denied (keyboard-interactive)."),
+        ("ssh box true", 255, "kev@box: Permission denied (hostbased)."),
+        ("ssh box true", 255, "kev@box: Permission denied (gssapi-with-mic)."),
+        ("ssh box true", 255, "kev@box: Permission denied (publickey@example.com)."),
+        ("ssh box true", 255, "kev@box: Permission denied (publickey,securid@ssh.com)."),
+        ("ssh box true", 255, "kev@box: Permission denied (securid@ssh.com)."),
+        ("ssh box true", 255, "kev@box: Permission denied (securid@ssh.com,publickey)."),
+    ])
+    def test_rejected_login_gets_ssh_advice(self, command, code, output):
+        hint = annotate_failure(command, code, output)
+        assert hint != self._FILE_HINT
+        assert "SSH" in hint and "ssh-add -l" in hint
+
+    @pytest.mark.parametrize("output", [
+        "cat: /etc/shadow: Permission denied",
+        "rg: /root: Permission denied (os error 13)",
+        "Error: EACCES: permission denied, open '/etc/hosts'",
+        "bash: ./run.sh: Permission denied",
+        "[Errno 13] Permission denied (password.txt)",
+        "[Errno 13] Permission denied (publickeyring)",
+        "[Errno 13] Permission denied (publickey,password.txt)",
+    ])
+    def test_local_denial_keeps_file_advice(self, output):
+        assert annotate_failure("./run.sh", 1, output) == self._FILE_HINT
+
+
 class TestPermissionDenied:
     def test_permission_denied(self):
         hint = annotate_failure("touch /etc/x", 1, "touch: cannot touch '/etc/x': Permission denied")
