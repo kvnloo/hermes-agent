@@ -29,6 +29,8 @@ print(summary)
 
 **脚本内可用工具：** `web_search`、`web_extract`、`read_file`、`write_file`、`search_files`、`patch`、`terminal`（仅前台模式）。
 
+返回错误的调用会抛出 `ToolCallError`,而不是返回错误字典。捕获它即可处理失败;`e.result` 保存完整结果。
+
 ## Agent 何时使用此功能
 
 当存在以下情况时，agent 会使用 `execute_code`：
@@ -82,20 +84,22 @@ print(json.dumps(summaries, indent=2))
 ### 批量文件重构
 
 ```python
-from hermes_tools import search_files, read_file, patch
+from hermes_tools import search_files, read_file, patch, ToolCallError
 
 # Find all Python files using deprecated API and fix them
 matches = search_files("old_api_call", path="src/", file_glob="*.py")
 fixed = 0
 for match in matches.get("matches", []):
-    result = patch(
-        path=match["path"],
-        old_string="old_api_call(",
-        new_string="new_api_call(",
-        replace_all=True
-    )
-    if "error" not in str(result):
+    try:
+        result = patch(
+            path=match["path"],
+            old_string="old_api_call(",
+            new_string="new_api_call(",
+            replace_all=True
+        )
         fixed += 1
+    except ToolCallError as e:
+        print(f"Skipped {match['path']}: {e}")
 
 print(f"Fixed {fixed} files out of {len(matches.get('matches', []))} matches")
 ```

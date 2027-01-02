@@ -774,7 +774,8 @@ class TestInScriptToolErrors(unittest.TestCase):
         with _kernel_config(max_tool_calls=1):
             over = _run(code * 3 + "print('done')", enabled_tools=["read_file"])
             exact = _run(code, enabled_tools=["read_file"])
-        self.assertEqual(over["status"], "success", over)
+        self.assertEqual(over["status"], "error", over)
+        self.assertNotIn("done", over["output"])
         self.assertEqual(over["tool_calls_made"], 1)
         self.assertEqual(len(over["tool_errors"]), 1)
         self.assertEqual(over["tool_errors"][0]["tool"], "read_file")
@@ -783,7 +784,7 @@ class TestInScriptToolErrors(unittest.TestCase):
         self.assertNotIn("tool_errors", exact)
 
     def test_ignored_helper_error_is_reported_for_that_cell_only(self):
-        """A script that drops a helper's {"error": ...} return must not read as a clean success."""
+        """A refused call the script does not catch fails that cell, and only that cell."""
         def _handle(tool_name, tool_args, task_id=None):
             if tool_name == "write_file":
                 return json.dumps({"error": "Refusing to overwrite a.py: never read"})
@@ -792,7 +793,9 @@ class TestInScriptToolErrors(unittest.TestCase):
         with _kernel_config(), patch("tools.calls.handle_function_call", new=_handle):
             failed = _run("import hermes_tools\nhermes_tools.write_file('a.py', 'x')\nprint('done')\n")
             clean = _run("import hermes_tools\nhermes_tools.web_search(query='q')\n")
-        self.assertEqual(failed["status"], "success", failed)
+        self.assertEqual(failed["status"], "error", failed)
+        self.assertNotIn("done", failed["output"])
+        self.assertEqual(clean["status"], "success", clean)
         self.assertEqual(failed["tool_errors"], [{"tool": "write_file", "error": "Refusing to overwrite a.py: never read"}])
         self.assertNotIn("tool_errors", clean)
 

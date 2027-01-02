@@ -102,8 +102,9 @@ def turn(monkeypatch, tmp_path):
 def _rm_script(victim) -> tuple[str, str]:
     command = f"rm -rf {victim}"
     assert detect_dangerous_command(command)[0], "probe command must trip a per-command guard"
-    return command, ("import json\nfrom hermes_tools import terminal\n"
-                     f"print(json.dumps(terminal({command!r})))")
+    return command, ("import json\nfrom hermes_tools import terminal, ToolCallError\n"
+                     f"try:\n    print(json.dumps(terminal({command!r})))\n"
+                     "except ToolCallError as refused:\n    print(json.dumps(refused.result))")
 
 
 LOCAL_SOURCES = pytest.mark.parametrize("source", ["cli", "tui", "gui", "acp"])

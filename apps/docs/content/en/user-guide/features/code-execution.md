@@ -29,6 +29,8 @@ print(summary)
 
 **Available tools inside scripts:** `web_search`, `web_extract`, `read_file`, `write_file`, `search_files`, `patch`, `terminal` (foreground only).
 
+A call that comes back with an error raises `ToolCallError` instead of returning the error dict. Catch it to handle the failure; `e.result` holds the full result.
+
 ## When the Agent Uses This
 
 The agent uses `execute_code` when there are:
@@ -82,20 +84,22 @@ print(json.dumps(summaries, indent=2))
 ### Bulk File Refactoring
 
 ```python
-from hermes_tools import search_files, read_file, patch
+from hermes_tools import search_files, read_file, patch, ToolCallError
 
 # Find all Python files using deprecated API and fix them
 matches = search_files("old_api_call", path="src/", file_glob="*.py")
 fixed = 0
 for match in matches.get("matches", []):
-    result = patch(
-        path=match["path"],
-        old_string="old_api_call(",
-        new_string="new_api_call(",
-        replace_all=True
-    )
-    if "error" not in str(result):
+    try:
+        result = patch(
+            path=match["path"],
+            old_string="old_api_call(",
+            new_string="new_api_call(",
+            replace_all=True
+        )
         fixed += 1
+    except ToolCallError as e:
+        print(f"Skipped {match['path']}: {e}")
 
 print(f"Fixed {fixed} files out of {len(matches.get('matches', []))} matches")
 ```

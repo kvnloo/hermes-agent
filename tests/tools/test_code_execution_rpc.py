@@ -160,10 +160,12 @@ class TestSandboxRpcAuthorization(unittest.TestCase):
                         Callable[[str, dict[str, str]], dict[str, Any]],
                         namespace["_call"],
                     )
-                    responses = [
-                        call(tool_name, args)
-                        for tool_name, args in requests
-                    ]
+                    responses = []
+                    for tool_name, args in requests:
+                        try:
+                            responses.append(call(tool_name, args))
+                        except namespace["ToolCallError"] as refused:
+                            responses.append(refused.result)
             finally:
                 client_sock = cast(Any, namespace.get("_sock"))
                 if client_sock is not None:
@@ -228,10 +230,12 @@ class TestSandboxRpcAuthorization(unittest.TestCase):
                         Callable[[str, dict[str, str]], dict[str, Any]],
                         namespace["_call"],
                     )
-                    responses = [
-                        call(tool_name, args)
-                        for tool_name, args in requests
-                    ]
+                    responses = []
+                    for tool_name, args in requests:
+                        try:
+                            responses.append(call(tool_name, args))
+                        except namespace["ToolCallError"] as refused:
+                            responses.append(refused.result)
             finally:
                 stop_event.set()
                 poller_thread.join(timeout=5)

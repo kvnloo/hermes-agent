@@ -111,7 +111,13 @@ def _file_rpc(tmp_path, monkeypatch, counter, log):
                                                            frozenset(ARGS), stop, TOKEN), daemon=True)
     poller.start()
     try:
-        yield namespace["_call"]
+        def call(tool, args):
+            try:
+                return namespace["_call"](tool, args)
+            except namespace["ToolCallError"] as refused:
+                return refused.result
+
+        yield call
     finally:
         stop.set()
         poller.join(timeout=10)

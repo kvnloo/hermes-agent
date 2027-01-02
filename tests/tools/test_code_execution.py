@@ -375,7 +375,7 @@ print(result.get("output", ""))
                 function_name, function_args, task_id=task_id, user_task=user_task
             )
 
-        with patch("model_tools.handle_function_call", side_effect=refusing_mock):
+        with patch("tools.calls.handle_function_call", side_effect=refusing_mock):
             raw = execute_code(
                 code=code,
                 task_id="test-tool-error",
@@ -643,10 +643,18 @@ def test_session_schema_matches_configured_execution_limits(tmp_path, monkeypatc
     assert definition is not None
     desc = definition["function"]["description"]
     assert "90-second timeout, max 2 tool calls per call" in desc
-    result = json.loads(execute_code(
-        f"from hermes_tools import read_file\nprint([bool(read_file({__file__!r}).get('error')) for _ in range(3)])",
-        task_id="limits", enabled_tools=["read_file"],
-    ))
+    script = f"""
+from hermes_tools import read_file, ToolCallError
+refused = []
+for _ in range(3):
+    try:
+        read_file({__file__!r})
+        refused.append(False)
+    except ToolCallError:
+        refused.append(True)
+print(refused)
+"""
+    result = json.loads(execute_code(script, task_id="limits", enabled_tools=["read_file"]))
     assert result["tool_calls_made"] == 2
     assert result["output"].strip() == "[False, False, True]"
 
