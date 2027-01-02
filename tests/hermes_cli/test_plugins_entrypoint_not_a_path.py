@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from hermes_cli import (
+    config_set_scalars,
     plugin_oauth,
     plugins_cmd,
     plugins_cmd_catalog,
@@ -106,7 +107,22 @@ def _dashboard_catalog(capsys):
     assert isinstance(result, dict)
 
 
-_SURFACES = [_hub, _list, _show, _config, _oauth, _rpc_rows, _rpc_settings, _recall, _dashboard_catalog]
+def _config_set_scalar(capsys):
+    assert config_set_scalars.is_plugin_text(["plugins", "entries", "ep-demo", "settings", "decoy_setting"]) is False
+
+
+_SURFACES = [
+    _hub,
+    _list,
+    _show,
+    _config,
+    _oauth,
+    _rpc_rows,
+    _rpc_settings,
+    _recall,
+    _dashboard_catalog,
+    _config_set_scalar,
+]
 
 
 def _install_spies(monkeypatch):

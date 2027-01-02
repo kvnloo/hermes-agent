@@ -89,7 +89,12 @@ def is_plugin_text(segments: list[str]) -> bool:
 
     at = segments.index("settings", 3)
     found = _find_plugin_entry(".".join(segments[2:at]))
-    spec = _manifest_config_schema(Path(str(found[4]))).get(".".join(segments[at + 1:])) if found and found[4] else None
+    # Entry-point rows hold ``module:attr``, not a directory on disk (#170767).
+    spec = (
+        _manifest_config_schema(Path(str(found[4]))).get(".".join(segments[at + 1:]))
+        if found and found[3] != "entrypoint" and found[4]
+        else None
+    )
     if not spec or spec.get("type"):
         return bool(spec) and str(spec["type"]).lower() in ("str", "string")
     # Without a type, its choices or its default say what it holds.
